@@ -24,8 +24,10 @@ import com.example.ui.CrewPinViewModel
 import com.example.ui.screens.CrewAuthScreen
 import com.example.ui.theme.CrewPinTheme
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.flow.flowOf
 import java.util.Currency
 import java.util.Locale
 
@@ -35,9 +37,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             CrewPinTheme {
-                val auth = Firebase.auth
-                val currentUser by auth.authStateFlow()
-                    .collectAsStateWithLifecycle(initialValue = auth.currentUser)
+                val firebaseReady = FirebaseApp.getApps(this).isNotEmpty()
+                val currentUser by (if (firebaseReady) Firebase.auth.authStateFlow() else flowOf(null))
+                    .collectAsStateWithLifecycle(initialValue = if (firebaseReady) Firebase.auth.currentUser else null)
                 var isGuestMode by rememberSaveable { mutableStateOf(false) }
 
                 val user = currentUser
