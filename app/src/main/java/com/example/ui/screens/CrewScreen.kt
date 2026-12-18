@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -92,6 +91,7 @@ fun CrewScreen(
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     var showProfileDialog by remember { mutableStateOf(false) }
+    var showMusicConnectDialog by remember { mutableStateOf(false) }
     var showAddFriendDialog by remember { mutableStateOf(false) }
     var showExpenseDialog by remember { mutableStateOf(false) }
     var showCreateCrewDialog by remember { mutableStateOf(false) }
@@ -101,7 +101,8 @@ fun CrewScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 700.dp),
+                .widthIn(max = 700.dp)
+                .testTag("crew_lazy_column"),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -126,7 +127,12 @@ fun CrewScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            EmojiAvatar(emoji = uiState.settings.myEmoji, colorIndex = 0, size = 50.dp)
+                            EmojiAvatar(
+                                emoji = uiState.settings.myEmoji,
+                                colorIndex = 0,
+                                size = 50.dp,
+                                photoUri = uiState.settings.profilePhotoUri
+                            )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -259,6 +265,15 @@ fun CrewScreen(
                         }
                     }
                 }
+            }
+
+            // Personal Account Card (Profile Picture, Status Vibe, Bio & Music Links)
+            item {
+                AccountProfileCard(
+                    uiState = uiState,
+                    onEditAccount = { showProfileDialog = true },
+                    onEditMusicProfile = { showMusicConnectDialog = true }
+                )
             }
 
             // Cute Animated Crew Pet Mascot Picker (Cat, Dog, Bunny, Bear)
@@ -446,18 +461,34 @@ fun CrewScreen(
                 }
             }
 
-            if (!uiState.settings.showBeginnerGuide) {
-                item {
-                    OutlinedButton(
-                        onClick = { viewModel.restoreBeginnerGuide() },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Lightbulb, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Show Beginner Quick Tips Again")
+            // Crew Snapshot & Recap Export
+            item {
+                CrewSnapshotAndToolsCard(
+                    uiState = uiState,
+                    onExportRecap = {
+                        CrewShareHelper.shareText(
+                            context,
+                            "${uiState.settings.crewName} Recap",
+                            CrewShareHelper.formatFullCrewRecap(uiState)
+                        )
                     }
-                }
+                )
             }
+
+            // App Settings (Theme, Default Hits Region, Beginner Guide, Compact Mode, Cache)
+            item {
+                AppSettingsCard(
+                    settings = uiState.settings,
+                    onSelectThemeMode = { mode -> viewModel.setThemeMode(mode) },
+                    onSelectHitsRegion = { region -> viewModel.setPreferredHitsRegion(region) },
+                    onToggleBeginnerGuide = { show ->
+                        if (show) viewModel.restoreBeginnerGuide() else viewModel.dismissBeginnerGuide()
+                    },
+                    onToggleCompactCards = { compact -> viewModel.setCompactCards(compact) },
+                    onClearMusicCache = { viewModel.clearMusicArtworkCache() }
+                )
+            }
+
             item { LocalModeBanner(isGuestMode = uiState.isGuestMode) }
             item { Spacer(modifier = Modifier.height(16.dp)) }
         }
@@ -485,16 +516,34 @@ fun CrewScreen(
     }
 
     if (showProfileDialog) {
-        EditCrewProfileDialog(
-            crewName = uiState.settings.crewName,
-            myName = uiState.settings.myName,
-            myEmoji = uiState.settings.myEmoji,
-            currency = uiState.settings.currencySymbol,
+        EditAccountAndProfileDialog(
+            settings = uiState.settings,
             canEditCrew = uiState.isCrewOwner,
             onDismiss = { showProfileDialog = false },
-            onSave = { cName, mName, mEmoji, cur ->
-                viewModel.updateCrewSettings(cName, mName, mEmoji, cur)
+            onSave = { cName, mName, mEmoji, cur, bio, statusLine, pickedPhotoUri, clearPhoto ->
+                viewModel.saveAccountProfile(
+                    crewName = cName,
+                    myName = mName,
+                    myEmoji = mEmoji,
+                    currency = cur,
+                    bio = bio,
+                    statusLine = statusLine,
+                    pickedPhotoUri = pickedPhotoUri,
+                    clearPhoto = clearPhoto
+                )
                 showProfileDialog = false
+            }
+        )
+    }
+
+    if (showMusicConnectDialog) {
+        ConnectMusicAccountsDialog(
+            currentSettings = uiState.settings,
+            currentUserEmail = uiState.currentUserEmail,
+            onDismiss = { showMusicConnectDialog = false },
+            onSave = { spotify, youtube, genres, artists, anthem ->
+                viewModel.updateMusicConnections(spotify, youtube, genres, artists, anthem)
+                showMusicConnectDialog = false
             }
         )
     }
@@ -622,53 +671,7 @@ private fun FriendCard(friend: FriendEntity, onDelete: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun EditCrewProfileDialog(
-    crewName: String,
-    myName: String,
-    myEmoji: String,
-    currency: String,
-    canEditCrew: Boolean,
-    onDismiss: () -> Unit,
-    onSave: (String, String, String, String) -> Unit
-) {
-    var cName by remember { mutableStateOf(crewName) }
-    var mName by remember { mutableStateOf(myName) }
-    var mEmoji by remember { mutableStateOf(myEmoji) }
-    var cur by remember { mutableStateOf(currency) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Profile & Crew Settings") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (canEditCrew) {
-                    OutlinedTextField(value = cName, onValueChange = { cName = it }, label = { Text("Crew Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                }
-                OutlinedTextField(value = mName, onValueChange = { mName = it }, label = { Text("Your Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("😎", "😄", "🥳", "🫶", "🎧", "🔥", "🌙", "☕").forEach { e ->
-                        FilterChip(selected = mEmoji == e, onClick = { mEmoji = e }, label = { Text(e) })
-                    }
-                }
-                if (canEditCrew) {
-                    Text("Currency for Splits", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("₱", "$", "€", "£", "¥").forEach { sym ->
-                            FilterChip(selected = cur == sym, onClick = { cur = sym }, label = { Text(sym) })
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { Button(onClick = { onSave(cName, mName, mEmoji, cur) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
-}
+// (EditAccountAndProfileDialog lives in AccountAndSettingsComponents.kt)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

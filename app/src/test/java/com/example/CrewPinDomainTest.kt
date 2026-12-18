@@ -106,4 +106,53 @@ class CrewPinDomainTest {
         assertTrue(text.contains("Spotify:"))
         assertTrue(text.contains("YouTube:"))
     }
+
+    @Test
+    fun crewShareHelper_formatsMusicTasteChartsAndChatSummaryWithinLimits() {
+        assertTrue(com.example.ui.CrewShareHelper.youtubeChartsUrl().startsWith("https://charts.youtube.com"))
+        assertTrue(com.example.ui.CrewShareHelper.spotifyChartsUrl().startsWith("https://open.spotify.com/"))
+        assertEquals(
+            "https://www.youtube.com/@lofigirl",
+            com.example.ui.CrewShareHelper.youtubeChannelUrl("@lofigirl")
+        )
+        assertEquals(
+            "https://open.spotify.com/user/alex",
+            com.example.ui.CrewShareHelper.spotifyProfileUrl("https://open.spotify.com/user/alex")
+        )
+
+        val tracks = (1..12).map { idx ->
+            JamTrackEntity(id = "t$idx", title = "Track Number $idx With Long Title", artist = "Artist $idx", mood = "Chill")
+        }
+        val chatSummary = com.example.ui.CrewShareHelper.formatSoundtripChatSummary("Night Owls", tracks)
+        assertTrue(chatSummary.length <= 1000)
+        assertTrue(chatSummary.contains("Night Owls Soundtrip Playlist (12 songs)"))
+        assertTrue(chatSummary.contains("+6 more"))
+
+        val settings = com.example.data.prefs.CrewSettings(
+            crewName = "Night Owls",
+            myName = "Alex",
+            myEmoji = "🎧",
+            spotifyAccount = "https://open.spotify.com/user/alex",
+            youtubeAccount = "@alexmusic",
+            favoriteGenres = "OPM, R&B",
+            favoriteArtists = "SZA, Ben&Ben",
+            signatureAnthem = "Good Days"
+        )
+        val taste = com.example.ui.CrewShareHelper.formatMusicTasteText("Alex", "🎧", settings)
+        assertTrue(taste.contains("Alex's Music Taste"))
+        assertTrue(taste.contains("OPM, R&B"))
+        assertTrue(taste.contains("SZA, Ben&Ben"))
+        assertTrue(taste.contains("Good Days"))
+        assertTrue(taste.contains("https://open.spotify.com/user/alex"))
+        assertTrue(taste.contains("https://www.youtube.com/@alexmusic"))
+
+        val uiState = com.example.ui.CrewPinUiState(
+            settings = settings,
+            jamTracks = tracks.take(2),
+            quotes = listOf(QuoteEntity(id = "q1", quoteText = "Wait for me!", speakerName = "Sam"))
+        )
+        val recap = com.example.ui.CrewShareHelper.formatFullCrewRecap(uiState)
+        assertTrue(recap.contains("Night Owls — CrewPin Recap"))
+        assertTrue(recap.contains("Wait for me!"))
+    }
 }

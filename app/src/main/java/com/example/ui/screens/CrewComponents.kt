@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -28,11 +29,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.ui.theme.CrewPalette
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -69,6 +72,7 @@ fun EmojiAvatar(
     emoji: String,
     colorIndex: Int = 0,
     size: Dp = 42.dp,
+    photoUri: String? = null,
     modifier: Modifier = Modifier
 ) {
     val accent = CrewPalette[colorIndex.coerceIn(0, CrewPalette.lastIndex)]
@@ -80,7 +84,16 @@ fun EmojiAvatar(
             .border(1.5.dp, accent.copy(alpha = 0.65f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        Text(text = emoji, fontSize = (size.value * 0.48f).sp)
+        if (!photoUri.isNullOrBlank()) {
+            AsyncImage(
+                model = photoUri,
+                contentDescription = "Profile photo",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Text(text = emoji, fontSize = (size.value * 0.48f).sp)
+        }
     }
 }
 

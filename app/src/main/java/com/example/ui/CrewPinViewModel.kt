@@ -1,13 +1,17 @@
 package com.example.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.firebase.unwrapFirestoreError
 import com.example.data.local.*
+import com.example.data.music.ChartHitTrack
+import com.example.data.music.MusicLinkMetadata
 import com.example.data.music.MusicSearchRepository
 import com.example.data.music.MusicSearchResult
 import com.example.data.music.PreviewPlayerState
 import com.example.data.music.SoundtripAudioPlayer
+import com.example.data.prefs.AppThemeMode
 import com.example.data.prefs.CrewPetKind
 import com.example.data.prefs.CrewPreferencesRepository
 import com.example.data.prefs.CrewSettings
@@ -36,6 +40,7 @@ data class CrewPinUiState(
     val isLoading: Boolean = true,
     val isGuestMode: Boolean = false,
     val currentUserId: String = "",
+    val currentUserEmail: String? = null,
     val profile: UserProfileDoc? = null,
     val crews: List<CrewDoc> = emptyList(),
     val activeCrew: CrewDoc? = null,
@@ -101,6 +106,25 @@ data class MusicSearchUiState(
     val errorMessage: String? = null
 )
 
+data class ChartHitsUiState(
+    val regionCode: String = "us",
+    val isLoading: Boolean = false,
+    val hits: List<ChartHitTrack> = emptyList(),
+    val errorMessage: String? = null
+)
+
+data class LinkImportUiState(
+    val isLoading: Boolean = false,
+    val imported: MusicLinkMetadata? = null,
+    val errorMessage: String? = null
+)
+
+data class LiveStreamUiState(
+    val tunedInLive: Boolean = false,
+    val autoPlayQueue: Boolean = true,
+    val currentStreamerName: String? = null
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class CrewPinViewModel(
     private val repository: CrewPinRepository?,
@@ -120,14 +144,30 @@ class CrewPinViewModel(
     private val isBootstrappingFlow = MutableStateFlow(!isGuestMode)
     private val selectedPetFlow = MutableStateFlow(CrewPetKind.CAT)
     private val showGuideFlow = MutableStateFlow(true)
+    private val musicProfileFlow = MutableStateFlow(MusicProfileSlice())
+    private val appSettingsFlow = MutableStateFlow(AppSettingsSlice())
 
     private val _musicSearchState = MutableStateFlow(MusicSearchUiState())
     val musicSearchState: StateFlow<MusicSearchUiState> = _musicSearchState.asStateFlow()
+
+    private val _chartHitsState = MutableStateFlow(ChartHitsUiState())
+    val chartHitsState: StateFlow<ChartHitsUiState> = _chartHitsState.asStateFlow()
+
+    private val _linkImportState = MutableStateFlow(LinkImportUiState())
+    val linkImportState: StateFlow<LinkImportUiState> = _linkImportState.asStateFlow()
+
+    private val _liveStreamState = MutableStateFlow(LiveStreamUiState())
+    val liveStreamState: StateFlow<LiveStreamUiState> = _liveStreamState.asStateFlow()
+
+    private var appContext: Context? = null
 
     val audioPlayerState: StateFlow<PreviewPlayerState> = audioPlayer.state
 
     private val _trackMediaCache = MutableStateFlow<Map<String, MusicSearchResult>>(emptyMap())
     val trackMediaCache: StateFlow<Map<String, MusicSearchResult>> = _trackMediaCache.asStateFlow()
+
+    private val _localAudioUriCache = MutableStateFlow<Map<String, String>>(emptyMap())
+    val localAudioUriCache: StateFlow<Map<String, String>> = _localAudioUriCache.asStateFlow()
 
     private val defaultCurrency: String = runCatching {
         Currency.getInstance(Locale.getDefault()).symbol
@@ -188,14 +228,32 @@ class CrewPinViewModel(
     private val messagesFlow = guestStore?.messages ?: crewListFlow({ requireNotNull(repository).observeMessages(it, currentUserId) }, "Failed to load chat")
     private val expensesFlow = guestStore?.expenses ?: crewListFlow({ requireNotNull(repository).observeExpenses(it, currentUserId) }, "Failed to load expenses")
 
+    private val localPrefsFlow = combine(
+        selectedPetFlow,
+        showGuideFlow,
+        musicProfileFlow,
+        appSettingsFlow
+    ) { pet, guide, musicProfile, appExtra ->
+        LocalPrefsSlice(pet, guide, musicProfile, appExtra)
+    }
+
     private val metaFlow = combine(
         profileFlow,
         crewsFlow,
         activeCrewFlow,
         isBootstrappingFlow,
-        combine(selectedPetFlow, showGuideFlow) { pet, guide -> pet to guide }
-    ) { profile, crews, activeCrew, bootstrapping, (pet, guide) ->
-        MetaSlice(profile, crews, activeCrew, bootstrapping, pet, guide)
+        localPrefsFlow
+    ) { profile, crews, activeCrew, bootstrapping, localPrefs ->
+        MetaSlice(
+            profile = profile,
+            crews = crews,
+            activeCrew = activeCrew,
+            bootstrapping = bootstrapping,
+            petKind = localPrefs.petKind,
+            showGuide = localPrefs.showGuide,
+            musicProfile = localPrefs.musicProfile,
+            appExtra = localPrefs.appExtra
+        )
     }
 
     private val socialFlow = combine(friendsFlow, pingsFlow, spotsFlow) { friends, pings, spots ->
@@ -214,6 +272,8 @@ class CrewPinViewModel(
         CommSlice(msg, exp, snack, err)
     }
 
+    private val userEmail: String? = initialEmail
+
     val uiState: StateFlow<CrewPinUiState> = combine(
         metaFlow,
         socialFlow,
@@ -223,19 +283,33 @@ class CrewPinViewModel(
     ) { meta, social, vault, hangout, comm ->
         val crew = meta.activeCrew
         val profile = meta.profile
+        val mp = meta.musicProfile
+        val ax = meta.appExtra
         val derivedSettings = CrewSettings(
             crewName = crew?.name ?: "My Crew",
             myName = profile?.displayName ?: initialDisplayName.ifBlank { "You" },
             myEmoji = profile?.emoji ?: "😎",
+            profilePhotoUri = ax.profilePhotoUri,
+            bio = ax.bio,
+            statusLine = ax.statusLine,
             currencySymbol = crew?.currencySymbol ?: defaultCurrency,
             inviteCode = crew?.inviteCode ?: "",
             petKind = meta.petKind,
-            showBeginnerGuide = meta.showGuide
+            showBeginnerGuide = meta.showGuide,
+            themeMode = ax.themeMode,
+            preferredHitsRegion = ax.preferredHitsRegion,
+            compactCards = ax.compactCards,
+            spotifyAccount = mp.spotifyAccount,
+            youtubeAccount = mp.youtubeAccount,
+            favoriteGenres = mp.favoriteGenres,
+            favoriteArtists = mp.favoriteArtists,
+            signatureAnthem = mp.signatureAnthem
         )
         CrewPinUiState(
             isLoading = meta.bootstrapping,
             isGuestMode = isGuestMode,
             currentUserId = currentUserId,
+            currentUserEmail = userEmail ?: profile?.email?.takeIf { it.isNotBlank() },
             profile = profile,
             crews = meta.crews,
             activeCrew = crew,
@@ -259,7 +333,12 @@ class CrewPinViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = CrewPinUiState(isLoading = !isGuestMode, isGuestMode = isGuestMode, currentUserId = currentUserId)
+        initialValue = CrewPinUiState(
+            isLoading = !isGuestMode,
+            isGuestMode = isGuestMode,
+            currentUserId = currentUserId,
+            currentUserEmail = initialEmail
+        )
     )
 
     init {
@@ -272,11 +351,43 @@ class CrewPinViewModel(
                 }
             }
         }
+        viewModelScope.launch {
+            audioPlayer.completedTrackEvents.collect { completedId ->
+                val live = _liveStreamState.value
+                val state = uiState.value
+                val nowPlaying = state.nowPlaying
+                if (live.tunedInLive && nowPlaying != null && completedId == nowPlaying.id) {
+                    if (live.autoPlayQueue && state.jamTracks.size > 1) {
+                        playNextLiveTrack(appContext)
+                    } else if (live.autoPlayQueue) {
+                        streamTrackForced(nowPlaying, appContext)
+                    }
+                }
+            }
+        }
         if (prefsRepo != null) {
             viewModelScope.launch {
                 prefsRepo.settings.collect { prefs ->
                     selectedPetFlow.value = prefs.petKind
                     showGuideFlow.value = prefs.showBeginnerGuide
+                    musicProfileFlow.value = MusicProfileSlice(
+                        spotifyAccount = prefs.spotifyAccount,
+                        youtubeAccount = prefs.youtubeAccount,
+                        favoriteGenres = prefs.favoriteGenres,
+                        favoriteArtists = prefs.favoriteArtists,
+                        signatureAnthem = prefs.signatureAnthem
+                    )
+                    appSettingsFlow.value = AppSettingsSlice(
+                        profilePhotoUri = prefs.profilePhotoUri,
+                        bio = prefs.bio,
+                        statusLine = prefs.statusLine,
+                        themeMode = prefs.themeMode,
+                        preferredHitsRegion = prefs.preferredHitsRegion,
+                        compactCards = prefs.compactCards
+                    )
+                    if (_chartHitsState.value.hits.isEmpty() && !_chartHitsState.value.isLoading) {
+                        _chartHitsState.update { it.copy(regionCode = prefs.preferredHitsRegion) }
+                    }
                 }
             }
         }
@@ -316,6 +427,76 @@ class CrewPinViewModel(
         showGuideFlow.value = true
         prefsRepo?.let { repo ->
             viewModelScope.launch { repo.setShowBeginnerGuide(true) }
+        }
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        appSettingsFlow.update { it.copy(themeMode = mode) }
+        prefsRepo?.let { repo ->
+            viewModelScope.launch { repo.setThemeMode(mode) }
+        }
+        snackbarFlow.value = "Theme set to ${mode.label}"
+    }
+
+    fun setPreferredHitsRegion(regionCode: String) {
+        val clean = regionCode.lowercase().takeIf { it.length == 2 } ?: "us"
+        appSettingsFlow.update { it.copy(preferredHitsRegion = clean) }
+        prefsRepo?.let { repo ->
+            viewModelScope.launch { repo.setPreferredHitsRegion(clean) }
+        }
+        loadTopHits(regionCode = clean, force = true)
+    }
+
+    fun setCompactCards(compact: Boolean) {
+        appSettingsFlow.update { it.copy(compactCards = compact) }
+        prefsRepo?.let { repo ->
+            viewModelScope.launch { repo.setCompactCards(compact) }
+        }
+    }
+
+    fun clearMusicArtworkCache() {
+        _trackMediaCache.value = emptyMap()
+        snackbarFlow.value = "Cleared cached song artwork & previews"
+    }
+
+    fun saveAccountProfile(
+        crewName: String,
+        myName: String,
+        myEmoji: String,
+        currency: String,
+        bio: String,
+        statusLine: String,
+        pickedPhotoUri: String?,
+        clearPhoto: Boolean
+    ) {
+        val cleanBio = bio.trim().take(160)
+        val cleanStatus = statusLine.trim().ifBlank { "Down to hang!" }.take(60)
+        updateCrewSettings(crewName, myName, myEmoji, currency)
+
+        viewModelScope.launch {
+            val resolvedPhoto = when {
+                clearPhoto -> {
+                    prefsRepo?.clearProfileAvatar()
+                    ""
+                }
+                !pickedPhotoUri.isNullOrBlank() && pickedPhotoUri != appSettingsFlow.value.profilePhotoUri -> {
+                    prefsRepo?.persistProfileAvatarFromPicker(pickedPhotoUri) ?: pickedPhotoUri
+                }
+                else -> appSettingsFlow.value.profilePhotoUri
+            }
+            appSettingsFlow.update {
+                it.copy(
+                    profilePhotoUri = resolvedPhoto,
+                    bio = cleanBio,
+                    statusLine = cleanStatus
+                )
+            }
+            prefsRepo?.updateAccountExtras(
+                profilePhotoUri = resolvedPhoto,
+                bio = cleanBio,
+                statusLine = cleanStatus
+            )
+            snackbarFlow.value = "Account & profile updated"
         }
     }
 
@@ -360,16 +541,28 @@ class CrewPinViewModel(
         }
     }
 
-    fun toggleJamPreview(track: JamTrackEntity) {
+    fun toggleJamPreview(track: JamTrackEntity, context: Context? = null) {
+        if (context != null) appContext = context.applicationContext
         val current = audioPlayerState.value
         if (current.activeTrackId == track.id && (current.isPlaying || current.isBuffering)) {
             audioPlayer.stop()
             return
         }
+        streamTrackForced(track, context ?: appContext)
+    }
+
+    private fun streamTrackForced(track: JamTrackEntity, context: Context? = null) {
+        if (context != null) appContext = context.applicationContext
+        val ctx = context ?: appContext
         val key = trackCacheKey(track.title, track.artist)
+        val localUri = _localAudioUriCache.value[key]
+        if (!localUri.isNullOrBlank()) {
+            audioPlayer.playPreview(track.id, localUri, ctx, toggleIfSame = false)
+            return
+        }
         val cached = _trackMediaCache.value[key]
         if (cached?.previewUrl != null) {
-            audioPlayer.playPreview(track.id, cached.previewUrl)
+            audioPlayer.playPreview(track.id, cached.previewUrl, ctx, toggleIfSame = false)
             return
         }
         viewModelScope.launch {
@@ -379,10 +572,137 @@ class CrewPinViewModel(
             }
             val url = resolved?.previewUrl
             if (url != null) {
-                audioPlayer.playPreview(track.id, url)
+                audioPlayer.playPreview(track.id, url, ctx, toggleIfSame = false)
             } else {
-                snackbarFlow.value = "No 30s audio preview found — tap Spotify or YouTube to listen!"
+                snackbarFlow.value = "No 30s audio preview found for \"${track.title}\" — tap Spotify or YouTube!"
             }
+        }
+    }
+
+    fun toggleLiveStreamSync(enabled: Boolean, context: Context? = null) {
+        if (context != null) appContext = context.applicationContext
+        _liveStreamState.update { it.copy(tunedInLive = enabled) }
+        if (!enabled) {
+            audioPlayer.stop()
+            snackbarFlow.value = "Left Live Stream"
+            return
+        }
+        val state = uiState.value
+        val active = state.nowPlaying
+        if (active != null) {
+            streamTrackForced(active, context ?: appContext)
+            snackbarFlow.value = "Tuned in live to \"${active.title}\"!"
+        } else {
+            val first = state.jamTracks.firstOrNull()
+            if (first != null) {
+                playJamTrack(first.id)
+                streamTrackForced(first, context ?: appContext)
+                snackbarFlow.value = "Started Live Stream with \"${first.title}\"!"
+            } else {
+                snackbarFlow.value = "Live Stream armed — add a song to start!"
+            }
+        }
+    }
+
+    fun setAutoPlayQueue(enabled: Boolean) {
+        _liveStreamState.update { it.copy(autoPlayQueue = enabled) }
+    }
+
+    fun onNowPlayingChangedRemotely(nowPlaying: JamTrackEntity?, context: Context? = null) {
+        if (context != null) appContext = context.applicationContext
+        if (!_liveStreamState.value.tunedInLive) return
+        if (nowPlaying == null) {
+            audioPlayer.stop()
+            return
+        }
+        val currentAudio = audioPlayerState.value
+        if (currentAudio.activeTrackId != nowPlaying.id) {
+            streamTrackForced(nowPlaying, context ?: appContext)
+        }
+    }
+
+    fun broadcastTrackLive(
+        track: JamTrackEntity,
+        context: Context? = null,
+        announceInChat: Boolean = true
+    ) {
+        if (context != null) appContext = context.applicationContext
+        val sender = uiState.value.settings.myName
+        _liveStreamState.update { it.copy(tunedInLive = true, currentStreamerName = sender) }
+        playJamTrack(track.id)
+        streamTrackForced(track, context ?: appContext)
+        if (announceInChat) {
+            val msg = "🔴 $sender is streaming live: \"${track.title}\" by ${track.artist.ifBlank { "Unknown" }} — tap Soundtrip to listen together!"
+            postSoundtripChat(msg, "Live Stream", "Streaming \"${track.title}\" live to your crew!")
+        } else {
+            snackbarFlow.value = "Now streaming \"${track.title}\" live!"
+        }
+    }
+
+    fun broadcastCurrentlyListening(
+        title: String,
+        artist: String,
+        mood: String,
+        linkUrl: String,
+        context: Context? = null
+    ) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isBlank()) return
+        if (context != null) appContext = context.applicationContext
+        val cleanArtist = artist.trim()
+        val cleanMood = mood.trim().ifBlank { "Live Vibe" }
+        val sender = uiState.value.settings.myName
+        val safeLink = linkUrl.trim().ifBlank { CrewShareHelper.spotifyLinkForTrack(cleanTitle, cleanArtist) }
+        _liveStreamState.update { it.copy(tunedInLive = true, currentStreamerName = sender) }
+
+        guestStore?.let { store ->
+            val newId = store.addJamTrack(
+                title = cleanTitle,
+                artist = cleanArtist,
+                addedBy = sender,
+                addedByEmoji = emojiForMember(sender),
+                mood = cleanMood,
+                linkUrl = safeLink,
+                playImmediately = true
+            )
+            streamTrackForced(
+                JamTrackEntity(id = newId, title = cleanTitle, artist = cleanArtist, linkUrl = safeLink),
+                context ?: appContext
+            )
+            snackbarFlow.value = "Streaming \"$cleanTitle\" live to your crew!"
+            return
+        }
+
+        val crewId = activeCrewIdOrWarn() ?: return
+        val repo = repository ?: return
+        viewModelScope.launch {
+            val addRes = repo.addJamTrack(crewId, cleanTitle, cleanArtist, sender, emojiForMember(sender), cleanMood, safeLink)
+            addRes.onSuccess { newId ->
+                repo.setNowPlaying(crewId, newId)
+                streamTrackForced(
+                    JamTrackEntity(id = newId, title = cleanTitle, artist = cleanArtist, linkUrl = safeLink),
+                    context ?: appContext
+                )
+                postSoundtripChat(
+                    "🔴 $sender is listening live to \"$cleanTitle\" by ${cleanArtist.ifBlank { "Unknown" }} — join in Soundtrip!",
+                    "Live Stream",
+                    "Streaming \"$cleanTitle\" live to your crew!"
+                )
+            }.onFailure { err ->
+                errorFlow.value = err.localizedMessage ?: "Couldn't start live stream"
+            }
+        }
+    }
+
+    fun playNextLiveTrack(context: Context? = null) {
+        if (context != null) appContext = context.applicationContext
+        val tracks = uiState.value.jamTracks
+        if (tracks.isEmpty()) return
+        val currentIdx = tracks.indexOfFirst { it.id == uiState.value.nowPlaying?.id }
+        val nextTrack = if (currentIdx >= 0) tracks[(currentIdx + 1) % tracks.size] else tracks.first()
+        playJamTrack(nextTrack.id)
+        if (_liveStreamState.value.tunedInLive) {
+            streamTrackForced(nextTrack, context ?: appContext)
         }
     }
 
@@ -393,6 +713,153 @@ class CrewPinViewModel(
             return
         }
         audioPlayer.playPreview("search_${result.id}", url)
+    }
+
+    fun toggleChartHitPreview(hit: ChartHitTrack) {
+        val url = hit.track.previewUrl
+        if (url.isNullOrBlank()) {
+            snackbarFlow.value = "No 30s audio preview for this hit — tap Spotify or YouTube!"
+            return
+        }
+        audioPlayer.playPreview("hit_${hit.track.id}", url)
+    }
+
+    fun loadTopHits(regionCode: String = _chartHitsState.value.regionCode, force: Boolean = false) {
+        val current = _chartHitsState.value
+        if (!force && current.regionCode == regionCode && current.hits.isNotEmpty()) return
+        if (current.isLoading && current.regionCode == regionCode) return
+        _chartHitsState.update { it.copy(regionCode = regionCode, isLoading = true, errorMessage = null) }
+        viewModelScope.launch {
+            musicRepository.fetchTopHits(countryCode = regionCode, limit = 15)
+                .onSuccess { list ->
+                    _chartHitsState.update { state ->
+                        if (state.regionCode == regionCode) {
+                            state.copy(isLoading = false, hits = list, errorMessage = null)
+                        } else state
+                    }
+                }
+                .onFailure { err ->
+                    _chartHitsState.update { state ->
+                        if (state.regionCode == regionCode) {
+                            state.copy(
+                                isLoading = false,
+                                errorMessage = err.localizedMessage ?: "Couldn't load Top Hits right now"
+                            )
+                        } else state
+                    }
+                }
+        }
+    }
+
+    fun importMusicLink(url: String) {
+        if (url.isBlank()) {
+            _linkImportState.value = LinkImportUiState(errorMessage = "Paste a Spotify or YouTube link first")
+            return
+        }
+        _linkImportState.value = LinkImportUiState(isLoading = true)
+        viewModelScope.launch {
+            musicRepository.resolveMusicLinkMetadata(url)
+                .onSuccess { meta ->
+                    _linkImportState.value = LinkImportUiState(isLoading = false, imported = meta)
+                }
+                .onFailure { err ->
+                    _linkImportState.value = LinkImportUiState(
+                        isLoading = false,
+                        errorMessage = err.localizedMessage ?: "Could not fetch song details from that link"
+                    )
+                }
+        }
+    }
+
+    fun clearImportedLink() {
+        _linkImportState.value = LinkImportUiState()
+    }
+
+    fun uploadLocalSong(title: String, artist: String, localUri: String, mood: String, addedBy: String) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isBlank()) return
+        val cleanArtist = artist.trim().ifBlank { "Uploaded Audio" }
+        val key = trackCacheKey(cleanTitle, cleanArtist)
+        if (localUri.isNotBlank()) {
+            _localAudioUriCache.update { it + (key to localUri) }
+        }
+        addJamTrack(
+            title = cleanTitle,
+            artist = cleanArtist,
+            mood = mood,
+            linkUrl = CrewShareHelper.youtubeLinkForTrack(cleanTitle, cleanArtist),
+            addedBy = addedBy
+        )
+    }
+
+    fun updateMusicConnections(
+        spotify: String,
+        youtube: String,
+        genres: String,
+        artists: String,
+        anthem: String
+    ) {
+        val next = MusicProfileSlice(
+            spotifyAccount = spotify.trim(),
+            youtubeAccount = youtube.trim(),
+            favoriteGenres = genres.trim(),
+            favoriteArtists = artists.trim(),
+            signatureAnthem = anthem.trim()
+        )
+        musicProfileFlow.value = next
+        prefsRepo?.let { repo ->
+            viewModelScope.launch {
+                repo.updateMusicProfile(
+                    spotifyAccount = next.spotifyAccount,
+                    youtubeAccount = next.youtubeAccount,
+                    favoriteGenres = next.favoriteGenres,
+                    favoriteArtists = next.favoriteArtists,
+                    signatureAnthem = next.signatureAnthem
+                )
+            }
+        }
+        snackbarFlow.value = "Saved music profile & links"
+    }
+
+    fun sharePlaylistToChat() {
+        val state = uiState.value
+        if (state.jamTracks.isEmpty()) {
+            snackbarFlow.value = "Add a song to Soundtrip first!"
+            return
+        }
+        val summary = CrewShareHelper.formatSoundtripChatSummary(state.settings.crewName, state.jamTracks)
+        postSoundtripChat(summary, "Playlist", "Shared Soundtrip playlist in Crew Chat!")
+    }
+
+    fun shareMusicTasteToChat() {
+        val state = uiState.value
+        val tasteText = CrewShareHelper.formatMusicTasteText(
+            name = state.settings.myName,
+            emoji = state.settings.myEmoji,
+            settings = state.settings
+        )
+        if (tasteText.lines().size <= 1) {
+            snackbarFlow.value = "Add your favorite vibes, artists, or Spotify/YouTube first!"
+            return
+        }
+        postSoundtripChat(tasteText, "Music Taste", "Shared your Music Taste in Crew Chat!")
+    }
+
+    private fun postSoundtripChat(content: String, refLabel: String, successMessage: String) {
+        val s = uiState.value.settings
+        guestStore?.let {
+            it.postChat(s.myName, s.myEmoji, content, ChatKind.JAM, refLabel)
+            snackbarFlow.value = successMessage
+            return
+        }
+        val crewId = activeCrewIdOrWarn() ?: return
+        val repo = repository ?: return
+        viewModelScope.launch {
+            reportResult(
+                repo.postChatMessage(crewId, s.myName, s.myEmoji, content, ChatKind.JAM, refLabel),
+                successMessage
+            )
+        }
     }
 
     fun stopAudioPreview() {
@@ -973,13 +1440,39 @@ class CrewPinViewModel(
     private fun trackCacheKey(title: String, artist: String): String =
         "${title.trim().lowercase()}|${artist.trim().lowercase()}"
 
+    private data class MusicProfileSlice(
+        val spotifyAccount: String = "",
+        val youtubeAccount: String = "",
+        val favoriteGenres: String = "Pop, R&B, Chill",
+        val favoriteArtists: String = "",
+        val signatureAnthem: String = ""
+    )
+
+    private data class AppSettingsSlice(
+        val profilePhotoUri: String = "",
+        val bio: String = "",
+        val statusLine: String = "Down to hang!",
+        val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+        val preferredHitsRegion: String = "us",
+        val compactCards: Boolean = false
+    )
+
+    private data class LocalPrefsSlice(
+        val petKind: CrewPetKind,
+        val showGuide: Boolean,
+        val musicProfile: MusicProfileSlice,
+        val appExtra: AppSettingsSlice
+    )
+
     private data class MetaSlice(
         val profile: UserProfileDoc?,
         val crews: List<CrewDoc>,
         val activeCrew: CrewDoc?,
         val bootstrapping: Boolean,
         val petKind: CrewPetKind,
-        val showGuide: Boolean
+        val showGuide: Boolean,
+        val musicProfile: MusicProfileSlice,
+        val appExtra: AppSettingsSlice
     )
 
     private data class SocialSlice(

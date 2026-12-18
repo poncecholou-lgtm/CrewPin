@@ -1,10 +1,12 @@
 package com.example
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import com.google.firebase.FirebaseApp
 import org.junit.Before
 import org.junit.Rule
@@ -40,11 +42,22 @@ class CrewPinLaunchRobolectricTest {
         composeRule.onNodeWithTag("nav_hangout").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("search_real_music_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("upload_song_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("share_playlist_chat_button").assertIsDisplayed()
         composeRule.onNodeWithTag("share_soundtrip_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("hangout_lazy_column").performScrollToNode(hasTestTag("live_stream_room_card"))
+        composeRule.onNodeWithTag("live_stream_room_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("live_stream_toggle_button").assertIsDisplayed()
+
         composeRule.onNodeWithTag("nav_chat").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("nav_crew").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("guest_sign_in_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("crew_lazy_column").performScrollToNode(hasTestTag("account_profile_card"))
+        composeRule.onNodeWithTag("account_profile_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("edit_account_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("crew_lazy_column").performScrollToNode(hasTestTag("app_settings_card"))
+        composeRule.onNodeWithTag("app_settings_card").assertIsDisplayed()
     }
 }

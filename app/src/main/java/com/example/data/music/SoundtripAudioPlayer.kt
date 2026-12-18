@@ -1,14 +1,19 @@
 package com.example.data.music
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.net.Uri
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -29,13 +34,21 @@ class SoundtripAudioPlayer {
     private val _state = MutableStateFlow(PreviewPlayerState())
     val state: StateFlow<PreviewPlayerState> = _state.asStateFlow()
 
-    fun playPreview(trackId: String, previewUrl: String) {
+    private val _completedTrackEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val completedTrackEvents: SharedFlow<String> = _completedTrackEvents.asSharedFlow()
+
+    fun playPreview(
+        trackId: String,
+        previewUrl: String,
+        context: Context? = null,
+        toggleIfSame: Boolean = true
+    ) {
         if (previewUrl.isBlank()) {
             _state.value = PreviewPlayerState(errorMessage = "No 30s preview URL available for this song")
             return
         }
         val current = _state.value
-        if (current.activeTrackId == trackId && (current.isPlaying || current.isBuffering)) {
+        if (toggleIfSame && current.activeTrackId == trackId && (current.isPlaying || current.isBuffering)) {
             stop()
             return
         }
@@ -55,7 +68,11 @@ class SoundtripAudioPlayer {
                         .setUsage(AudioAttributes.USAGE_MEDIA)
                         .build()
                 )
-                setDataSource(previewUrl)
+                if ((previewUrl.startsWith("content://") || previewUrl.startsWith("file://")) && context != null) {
+                    setDataSource(context.applicationContext, Uri.parse(previewUrl))
+                } else {
+                    setDataSource(previewUrl)
+                }
                 setOnPreparedListener { mp ->
                     if (mediaPlayer !== mp) {
                         runCatching { mp.release() }
@@ -68,6 +85,7 @@ class SoundtripAudioPlayer {
                 setOnCompletionListener {
                     stopInternal()
                     _state.value = PreviewPlayerState()
+                    _completedTrackEvents.tryEmit(trackId)
                 }
                 setOnErrorListener { _, _, _ ->
                     stopInternal()

@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -17,7 +18,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.firebase.authStateFlow
+import com.example.data.prefs.AppThemeMode
 import com.example.data.prefs.CrewPreferencesRepository
+import com.example.data.prefs.CrewSettings
 import com.example.data.repository.CrewPinRepository
 import com.example.data.repository.GUEST_USER_ID
 import com.example.data.repository.GuestCrewPinStore
@@ -38,7 +41,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            CrewPinTheme {
+            val appPrefsRepo = remember(this) { CrewPreferencesRepository(applicationContext) }
+            val appSettings by appPrefsRepo.settings.collectAsStateWithLifecycle(initialValue = CrewSettings())
+            val useDarkTheme = when (appSettings.themeMode) {
+                AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+                AppThemeMode.DARK -> true
+                AppThemeMode.LIGHT -> false
+            }
+            CrewPinTheme(darkTheme = useDarkTheme) {
                 val firebaseAuth = remember(this) {
                     if (FirebaseApp.getApps(this).isNotEmpty()) {
                         runCatching { Firebase.auth }.getOrNull()

@@ -2,7 +2,12 @@ package com.example.data.music
 
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.GET
@@ -51,6 +56,19 @@ data class MusicSearchResult(
         URLEncoder.encode(value.trim(), "UTF-8").replace("+", "%20")
 }
 
+data class ChartHitTrack(
+    val rank: Int,
+    val track: MusicSearchResult
+)
+
+data class MusicLinkMetadata(
+    val platform: String,
+    val title: String,
+    val artist: String,
+    val thumbnailUrl: String?,
+    val canonicalUrl: String
+)
+
 private interface ItunesSearchApi {
     @GET("search")
     suspend fun searchSongs(
@@ -62,14 +80,17 @@ private interface ItunesSearchApi {
 }
 
 class MusicSearchRepository {
-    private val api: ItunesSearchApi by lazy {
-        val client = OkHttpClient.Builder()
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(12, TimeUnit.SECONDS)
             .build()
+    }
+
+    private val api: ItunesSearchApi by lazy {
         Retrofit.Builder()
             .baseUrl("https://itunes.apple.com/")
-            .client(client)
+            .client(httpClient)
             .addConverterFactory(MoshiConverterFactory.create())
             .build()
             .create(ItunesSearchApi::class.java)
@@ -100,6 +121,150 @@ class MusicSearchRepository {
             }
         }
     }
+
+    suspend fun fetchTopHits(countryCode: String = "us", limit: Int = 20): Result<List<ChartHitTrack>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val cc = countryCode.lowercase().takeIf { it.length == 2 } ?: "us"
+                val req = Request.Builder()
+                    .url("https://itunes.apple.com/$cc/rss/topsongs/limit=$limit/json")
+                    .build()
+                val body = httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) error("Top hits feed returned HTTP ${resp.code}")
+                    resp.body?.string() ?: error("Empty chart response")
+                }
+                val root = JSONObject(body)
+                val feed = root.getJSONObject("feed")
+                val entries = feed.optJSONArray("entry") ?: JSONArray().apply {
+                    feed.optJSONObject("entry")?.let { put(it) }
+                }
+                val out = mutableListOf<ChartHitTrack>()
+                for (i in 0 until entries.length()) {
+                    val entry = entries.optJSONObject(i) ?: continue
+                    val title = entry.optJSONObject("im:name")?.optString("label")?.trim().orEmpty()
+                    if (title.isBlank()) continue
+                    val artist = entry.optJSONObject("im:artist")?.optString("label")?.trim()
+                        .orEmpty().ifBlank { "Various Artists" }
+                    val album = entry.optJSONObject("im:collection")
+                        ?.optJSONObject("im:name")?.optString("label")?.trim().orEmpty()
+                    val genre = entry.optJSONObject("category")
+                        ?.optJSONObject("attributes")?.optString("label")?.trim().orEmpty()
+                    val trackId = entry.optJSONObject("id")
+                        ?.optJSONObject("attributes")?.optString("im:id")
+                        ?.takeIf { it.isNotBlank() } ?: "chart_${cc}_$i"
+                    val appleUrl = entry.optJSONObject("id")?.optString("label")
+                        ?.replace("http://", "https://")
+
+                    val images = entry.optJSONArray("im:image")
+                    val rawArt = images?.optJSONObject(images.length() - 1)?.optString("label")
+                    val artwork = rawArt
+                        ?.replace("170x170bb", "400x400bb")
+                        ?.replace("100x100bb", "400x400bb")
+                        ?.replace("http://", "https://")
+
+                    var previewUrl: String? = null
+                    val links = entry.optJSONArray("link")
+                    if (links != null) {
+                        for (j in 0 until links.length()) {
+                            val attrs = links.optJSONObject(j)?.optJSONObject("attributes") ?: continue
+                            if (attrs.optString("im:assetType") == "preview" ||
+                                attrs.optString("type").startsWith("audio/")
+                            ) {
+                                previewUrl = attrs.optString("href").replace("http://", "https://")
+                                break
+                            }
+                        }
+                    }
+
+                    out += ChartHitTrack(
+                        rank = i + 1,
+                        track = MusicSearchResult(
+                            id = trackId,
+                            title = title,
+                            artist = artist,
+                            albumName = album,
+                            artworkUrl = artwork,
+                            previewUrl = previewUrl,
+                            appleMusicUrl = appleUrl,
+                            genre = genre
+                        )
+                    )
+                }
+                out
+            }
+        }
+
+    suspend fun resolveMusicLinkMetadata(rawUrl: String): Result<MusicLinkMetadata> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val trimmed = rawUrl.trim()
+                val normalized = when {
+                    trimmed.startsWith("http://") -> "https://" + trimmed.removePrefix("http://")
+                    trimmed.startsWith("https://") -> trimmed
+                    else -> "https://$trimmed"
+                }
+                val encoded = URLEncoder.encode(normalized, "UTF-8")
+                val isSpotify = normalized.contains("spotify.com", ignoreCase = true)
+                val isYouTube = normalized.contains("youtube.com", ignoreCase = true) ||
+                    normalized.contains("youtu.be", ignoreCase = true)
+
+                when {
+                    isSpotify -> {
+                        val req = Request.Builder()
+                            .url("https://open.spotify.com/oembed?url=$encoded")
+                            .build()
+                        val jsonStr = httpClient.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) error("Could not read Spotify link (HTTP ${resp.code})")
+                            resp.body?.string() ?: error("Empty Spotify response")
+                        }
+                        val obj = JSONObject(jsonStr)
+                        val title = obj.optString("title").trim().ifBlank { "Spotify Track" }
+                        val thumb = obj.optString("thumbnail_url").takeIf { it.isNotBlank() }
+                        MusicLinkMetadata(
+                            platform = "Spotify",
+                            title = title,
+                            artist = "From Spotify",
+                            thumbnailUrl = thumb,
+                            canonicalUrl = normalized
+                        )
+                    }
+
+                    isYouTube -> {
+                        val ytTarget = normalized.replace("music.youtube.com", "www.youtube.com", ignoreCase = true)
+                        val ytEncoded = URLEncoder.encode(ytTarget, "UTF-8")
+                        val req = Request.Builder()
+                            .url("https://www.youtube.com/oembed?url=$ytEncoded&format=json")
+                            .build()
+                        val jsonStr = httpClient.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) error("Could not read YouTube link (HTTP ${resp.code})")
+                            resp.body?.string() ?: error("Empty YouTube response")
+                        }
+                        val obj = JSONObject(jsonStr)
+                        val rawTitle = obj.optString("title").trim().ifBlank { "YouTube Song" }
+                        val author = obj.optString("author_name").trim()
+                            .removeSuffix(" - Topic")
+                            .ifBlank { "YouTube" }
+                        val thumb = obj.optString("thumbnail_url").takeIf { it.isNotBlank() }
+                        // Split "Artist - Song Title" cleanly when present
+                        val parts = rawTitle.split(" - ", limit = 2)
+                        val (parsedArtist, parsedTitle) = if (parts.size == 2 && parts[0].length in 2..40) {
+                            parts[0].trim() to parts[1].trim()
+                        } else {
+                            author to rawTitle
+                        }
+                        MusicLinkMetadata(
+                            platform = "YouTube",
+                            title = parsedTitle,
+                            artist = parsedArtist,
+                            thumbnailUrl = thumb,
+                            canonicalUrl = normalized
+                        )
+                    }
+
+                    else -> error("Paste a Spotify or YouTube link (spotify.com, youtube.com, or youtu.be)")
+                }
+            }
+        }
 
     suspend fun resolveBestMatch(title: String, artist: String): MusicSearchResult? {
         val query = "$title $artist".trim()

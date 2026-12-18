@@ -55,10 +55,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.firebase.attemptAutoSignIn
+import com.example.data.firebase.isFirebaseConfigured
 import com.example.data.firebase.onGoogleSignInClicked
 import com.example.data.prefs.CrewPetKind
 import com.example.ui.theme.DuskBackground
@@ -77,6 +79,7 @@ fun CrewAuthScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val hasFirebase = remember(context) { isFirebaseConfigured(context) }
 
     var isLoading by remember { mutableStateOf(false) }
     var isCheckingSession by remember { mutableStateOf(true) }
@@ -164,7 +167,7 @@ fun CrewAuthScreen(
                                 .background(MintPulse)
                         )
                         Text(
-                            text = "LIVE CLOUD SYNC",
+                            text = if (hasFirebase) "LIVE CLOUD SYNC" else "READY TO EXPLORE",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MintPulse
@@ -211,7 +214,7 @@ fun CrewAuthScreen(
             ) {
                 FeatureBadge(Icons.Default.Place, "Hangout Map", SunsetCoral, Modifier.weight(1f))
                 FeatureBadge(Icons.Default.AutoAwesome, "Jokes & Vault", GoldenAmber, Modifier.weight(1f))
-                FeatureBadge(Icons.Default.MusicNote, "Real Soundtrip", ElectricSky, Modifier.weight(1f))
+                FeatureBadge(Icons.Default.MusicNote, "Soundtrip", ElectricSky, Modifier.weight(1f))
                 FeatureBadge(Icons.AutoMirrored.Filled.Chat, "Chat & Splits", MintPulse, Modifier.weight(1f))
             }
 
@@ -243,14 +246,18 @@ fun CrewAuthScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Private crews synced with Firebase",
+                            text = if (hasFirebase) "Private crews synced with Firebase" else "Jump right in with Guest Mode",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Sign in to create your crew or join your friends with an invite code. Location is only shared when you turn it on.",
+                        text = if (hasFirebase) {
+                            "Sign in to create your crew or join your friends with an invite code. Location is only shared when you turn it on."
+                        } else {
+                            "Try the map, vault, real music search, cute animated pets, and group chat right away on this device."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -274,73 +281,118 @@ fun CrewAuthScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    Button(
-                        onClick = {
-                            errorMessage = null
-                            isLoading = true
-                            onGoogleSignInClicked(
-                                context = context,
-                                credentialManager = credentialManager,
-                                scope = scope,
-                                onAuthSuccess = {
-                                    isLoading = false
-                                    onAuthSuccess()
-                                },
-                                onAuthError = { msg ->
-                                    isLoading = false
-                                    errorMessage = msg
-                                },
-                                onAuthCancelled = {
-                                    isLoading = false
-                                }
-                            )
-                        },
-                        enabled = !isLoading && !isCheckingSession,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = SunsetCoral),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("google_sign_in_button")
-                    ) {
-                        if (isLoading || isCheckingSession) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
+                    val startGoogleSignIn: () -> Unit = {
+                        errorMessage = null
+                        isLoading = true
+                        onGoogleSignInClicked(
+                            context = context,
+                            credentialManager = credentialManager,
+                            scope = scope,
+                            onAuthSuccess = {
+                                isLoading = false
+                                onAuthSuccess()
+                            },
+                            onAuthError = { msg ->
+                                isLoading = false
+                                errorMessage = msg
+                            },
+                            onAuthCancelled = {
+                                isLoading = false
+                            }
+                        )
+                    }
+
+                    if (hasFirebase) {
+                        Button(
+                            onClick = startGoogleSignIn,
+                            enabled = !isLoading && !isCheckingSession,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = SunsetCoral),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("google_sign_in_button")
+                        ) {
+                            if (isLoading || isCheckingSession) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Text(
+                                    text = "Sign in with Google",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        OutlinedButton(
+                            onClick = onContinueAsGuest,
+                            enabled = !isLoading,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("guest_mode_button")
+                        ) {
                             Text(
-                                text = "Sign in with Google",
+                                text = "Explore as Guest",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = onContinueAsGuest,
+                            enabled = !isLoading,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = SunsetCoral),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("guest_mode_button")
+                        ) {
+                            Text(
+                                text = "Explore as Guest",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                    }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                    OutlinedButton(
-                        onClick = onContinueAsGuest,
-                        enabled = !isLoading,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("guest_mode_button")
-                    ) {
-                        Text(
-                            text = "Explore as Guest",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        OutlinedButton(
+                            onClick = startGoogleSignIn,
+                            enabled = !isLoading && !isCheckingSession,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("google_sign_in_button")
+                        ) {
+                            Text(
+                                text = "Sign in with Google",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Try all tabs locally in preview mode — no sign-in needed.",
+                        text = if (hasFirebase) {
+                            "Try all tabs locally in preview mode — no sign-in needed."
+                        } else {
+                            "No sign-in needed — tap Explore as Guest above!"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -365,7 +417,7 @@ private fun FeatureBadge(
         border = BorderStroke(1.dp, accent.copy(alpha = 0.3f))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -374,7 +426,8 @@ private fun FeatureBadge(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

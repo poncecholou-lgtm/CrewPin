@@ -335,11 +335,24 @@ class GuestCrewPinStore(defaultCurrency: String) {
 
     fun deleteCapsule(id: String) = _capsules.update { list -> list.filterNot { it.id == id } }
 
-    fun addJamTrack(title: String, artist: String, addedBy: String, addedByEmoji: String, mood: String, linkUrl: String) {
+    fun addJamTrack(
+        title: String,
+        artist: String,
+        addedBy: String,
+        addedByEmoji: String,
+        mood: String,
+        linkUrl: String,
+        playImmediately: Boolean = false
+    ): String {
+        val id = newId("t")
         _jamTracks.update { list ->
-            list + JamTrackEntity(newId("t"), GUEST_USER_ID, title.trim(), artist.trim(), addedBy, mood, linkUrl.trim(), 1L, false, "Main Jam", ts(0), ts(0))
+            val base = if (playImmediately) list.map { it.copy(playing = false) } else list
+            base + JamTrackEntity(id, GUEST_USER_ID, title.trim(), artist.trim(), addedBy, mood, linkUrl.trim(), 1L, playImmediately, "Main Jam", ts(0), ts(0))
         }
-        appendChat(addedBy, addedByEmoji, "Queued \"${title.trim()}\" in Jam", ChatKind.JAM, artist)
+        val verb = if (playImmediately) "Started live stream" else "Queued \"${title.trim()}\" in Jam"
+        val msg = if (playImmediately) "🔴 $addedBy is streaming live: \"${title.trim()}\" by ${artist.ifBlank { "Unknown" }}" else verb
+        appendChat(addedBy, addedByEmoji, msg, ChatKind.JAM, if (playImmediately) "Live Stream" else artist)
+        return id
     }
 
     fun voteJamTrack(id: String) = _jamTracks.update { list ->
@@ -407,8 +420,8 @@ class GuestCrewPinStore(defaultCurrency: String) {
 
     fun deleteCountdown(id: String) = _countdowns.update { list -> list.filterNot { it.id == id } }
 
-    fun postChat(senderName: String, senderEmoji: String, content: String) {
-        appendChat(senderName, senderEmoji, content.trim(), ChatKind.TEXT)
+    fun postChat(senderName: String, senderEmoji: String, content: String, kind: ChatKind = ChatKind.TEXT, refLabel: String = "") {
+        appendChat(senderName, senderEmoji, content.trim(), kind, refLabel)
     }
 
     fun toggleReaction(messageId: String, emoji: String) = _messages.update { list ->

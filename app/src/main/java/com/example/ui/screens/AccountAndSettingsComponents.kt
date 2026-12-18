@@ -1,0 +1,561 @@
+package com.example.ui.screens
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.IosShare
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SettingsBrightness
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.prefs.AppThemeMode
+import com.example.data.prefs.CrewSettings
+import com.example.ui.CrewPinUiState
+import com.example.ui.theme.ElectricSky
+import com.example.ui.theme.GoldenAmber
+import com.example.ui.theme.LavenderPop
+import com.example.ui.theme.MintPulse
+import com.example.ui.theme.SunsetCoral
+
+private val STATUS_PRESETS = listOf(
+    "Down to hang!",
+    "Listening to music 🎧",
+    "At a café ☕",
+    "On the road 🚗",
+    "Movie night 🍿",
+    "Studying 📚"
+)
+
+private val SETTINGS_REGIONS = listOf(
+    "us" to "US / Global",
+    "ph" to "Philippines",
+    "gb" to "UK",
+    "kr" to "Korea",
+    "jp" to "Japan"
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AccountProfileCard(
+    uiState: CrewPinUiState,
+    onEditAccount: () -> Unit,
+    onEditMusicProfile: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val s = uiState.settings
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("account_profile_card"),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(
+            1.dp,
+            Brush.horizontalGradient(listOf(ElectricSky.copy(alpha = 0.5f), LavenderPop.copy(alpha = 0.5f)))
+        ),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clickable(onClick = onEditAccount),
+                    contentAlignment = Alignment.Center
+                ) {
+                    EmojiAvatar(
+                        emoji = s.myEmoji,
+                        colorIndex = 2,
+                        size = 62.dp,
+                        photoUri = s.profilePhotoUri
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = SunsetCoral,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .align(Alignment.BottomEnd)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.PhotoCamera,
+                                contentDescription = "Change profile photo",
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = s.myName,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        TagPill(s.statusLine, MintPulse)
+                    }
+                    Text(
+                        text = uiState.currentUserEmail ?: if (uiState.isGuestMode) "Guest Preview Account" else "Signed in with Google",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (s.bio.isNotBlank()) {
+                        Text(
+                            text = s.bio,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilledTonalButton(
+                    onClick = onEditAccount,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier.testTag("edit_account_button")
+                ) {
+                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Edit Account & Photo")
+                }
+
+                OutlinedButton(
+                    onClick = onEditMusicProfile,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier.testTag("edit_music_links_button")
+                ) {
+                    Icon(Icons.Default.MusicNote, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Spotify & YouTube")
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AppSettingsCard(
+    settings: CrewSettings,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
+    onSelectHitsRegion: (String) -> Unit,
+    onToggleBeginnerGuide: (Boolean) -> Unit,
+    onToggleCompactCards: (Boolean) -> Unit,
+    onClearMusicCache: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("app_settings_card"),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Default.Settings, contentDescription = null, tint = LavenderPop)
+                Column {
+                    Text("App Settings", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        text = "Customize appearance, trending music region, and layout",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Theme Mode
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Appearance Theme", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AppThemeMode.entries.forEach { mode ->
+                        val icon = when (mode) {
+                            AppThemeMode.SYSTEM -> Icons.Default.SettingsBrightness
+                            AppThemeMode.DARK -> Icons.Default.DarkMode
+                            AppThemeMode.LIGHT -> Icons.Default.LightMode
+                        }
+                        FilterChip(
+                            selected = settings.themeMode == mode,
+                            onClick = { onSelectThemeMode(mode) },
+                            leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text(mode.label) },
+                            modifier = Modifier.testTag("theme_chip_${mode.name.lowercase()}")
+                        )
+                    }
+                }
+            }
+
+            // Default Song Hits Region
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Default Song Hits Chart Region", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    SETTINGS_REGIONS.forEach { (code, label) ->
+                        FilterChip(
+                            selected = settings.preferredHitsRegion == code,
+                            onClick = { onSelectHitsRegion(code) },
+                            label = { Text(label, maxLines = 1) }
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider()
+
+            // Switches
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Beginner Quick Tips", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "Show helpful step-by-step guide cards across tabs",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = settings.showBeginnerGuide,
+                    onCheckedChange = onToggleBeginnerGuide
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Compact Mode", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "Tighter spacing for dense lists and rosters",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = settings.compactCards,
+                    onCheckedChange = onToggleCompactCards
+                )
+            }
+
+            OutlinedButton(
+                onClick = onClearMusicCache,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.CleaningServices, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Refresh Cached Song Artwork & Previews")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CrewSnapshotAndToolsCard(
+    uiState: CrewPinUiState,
+    onExportRecap: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("crew_snapshot_card"),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, GoldenAmber.copy(alpha = 0.4f)),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = GoldenAmber)
+                Text("Crew Snapshot & Recap", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TagPill("📸 ${uiState.memories.size} Memories", SunsetCoral)
+                TagPill("💬 ${uiState.quotes.size} Quotes", LavenderPop)
+                TagPill("🎵 ${uiState.jamTracks.size} Songs", GoldenAmber)
+                TagPill("🎬 ${uiState.movies.size} Movies", ElectricSky)
+                TagPill("📍 ${uiState.spots.size} Spots", MintPulse)
+            }
+
+            Button(
+                onClick = onExportRecap,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("export_crew_recap_button")
+            ) {
+                Icon(Icons.Default.IosShare, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Share Full Crew Recap")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun EditAccountAndProfileDialog(
+    settings: CrewSettings,
+    canEditCrew: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (
+        crewName: String,
+        myName: String,
+        myEmoji: String,
+        currency: String,
+        bio: String,
+        statusLine: String,
+        pickedPhotoUri: String?,
+        clearPhoto: Boolean
+    ) -> Unit
+) {
+    var cName by remember(settings.crewName) { mutableStateOf(settings.crewName) }
+    var mName by remember(settings.myName) { mutableStateOf(settings.myName) }
+    var mEmoji by remember(settings.myEmoji) { mutableStateOf(settings.myEmoji) }
+    var cur by remember(settings.currencySymbol) { mutableStateOf(settings.currencySymbol) }
+    var bio by remember(settings.bio) { mutableStateOf(settings.bio) }
+    var statusLine by remember(settings.statusLine) { mutableStateOf(settings.statusLine) }
+    var pickedPhotoUri by remember(settings.profilePhotoUri) {
+        mutableStateOf(settings.profilePhotoUri.takeIf { it.isNotBlank() })
+    }
+    var clearPhoto by remember { mutableStateOf(false) }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            pickedPhotoUri = uri.toString()
+            clearPhoto = false
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Account & Profile") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Profile Picture Preview & Picker
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    EmojiAvatar(
+                        emoji = mEmoji,
+                        colorIndex = 2,
+                        size = 64.dp,
+                        photoUri = if (clearPhoto) null else pickedPhotoUri
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilledTonalButton(
+                            onClick = {
+                                photoPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            modifier = Modifier.testTag("pick_profile_photo_button")
+                        ) {
+                            Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (!pickedPhotoUri.isNullOrBlank() && !clearPhoto) "Change Photo" else "Add Profile Photo")
+                        }
+                        if (!pickedPhotoUri.isNullOrBlank() && !clearPhoto) {
+                            TextButton(
+                                onClick = {
+                                    clearPhoto = true
+                                    pickedPhotoUri = null
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Use Emoji Instead")
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = mName,
+                    onValueChange = { mName = it },
+                    label = { Text("Display Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = statusLine,
+                    onValueChange = { statusLine = it },
+                    label = { Text("Status Vibe") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    STATUS_PRESETS.forEach { preset ->
+                        FilterChip(
+                            selected = statusLine == preset,
+                            onClick = { statusLine = preset },
+                            label = { Text(preset, maxLines = 1) }
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = bio,
+                    onValueChange = { bio = it.take(160) },
+                    label = { Text("Short Bio (Optional)") },
+                    placeholder = { Text("e.g., Always down for late-night ramen & OPM") },
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text("Avatar Emoji (Fallback)", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("😎", "😄", "🥳", "🫶", "🎧", "🔥", "🌙", "☕").forEach { e ->
+                        FilterChip(selected = mEmoji == e, onClick = { mEmoji = e }, label = { Text(e) })
+                    }
+                }
+
+                if (canEditCrew) {
+                    HorizontalDivider()
+                    OutlinedTextField(
+                        value = cName,
+                        onValueChange = { cName = it },
+                        label = { Text("Crew Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Currency for Splits", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("₱", "$", "€", "£", "¥").forEach { sym ->
+                            FilterChip(selected = cur == sym, onClick = { cur = sym }, label = { Text(sym) })
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(cName, mName, mEmoji, cur, bio, statusLine, pickedPhotoUri, clearPhoto)
+                },
+                enabled = mName.isNotBlank()
+            ) {
+                Text("Save Account")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}

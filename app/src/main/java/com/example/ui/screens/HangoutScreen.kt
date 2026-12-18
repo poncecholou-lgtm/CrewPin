@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -115,6 +117,7 @@ import com.example.ui.theme.SpotifyGreen
 import com.example.ui.theme.SunsetCoral
 import com.example.ui.theme.YouTubeRed
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HangoutScreen(
     uiState: CrewPinUiState,
@@ -123,6 +126,9 @@ fun HangoutScreen(
 ) {
     val context = LocalContext.current
     val musicSearchState by viewModel.musicSearchState.collectAsStateWithLifecycle()
+    val chartHitsState by viewModel.chartHitsState.collectAsStateWithLifecycle()
+    val linkImportState by viewModel.linkImportState.collectAsStateWithLifecycle()
+    val liveStreamState by viewModel.liveStreamState.collectAsStateWithLifecycle()
     val audioState by viewModel.audioPlayerState.collectAsStateWithLifecycle()
     val trackMediaCache by viewModel.trackMediaCache.collectAsStateWithLifecycle()
 
@@ -130,6 +136,9 @@ fun HangoutScreen(
     val tabs = listOf("Soundtrip", "Movies", "Polls")
 
     var showTrackDialog by remember { mutableStateOf(false) }
+    var showUploadSongDialog by remember { mutableStateOf(false) }
+    var showConnectAccountsDialog by remember { mutableStateOf(false) }
+    var showGoLiveDialog by remember { mutableStateOf(false) }
     var showMovieDialog by remember { mutableStateOf(false) }
     var showPollDialog by remember { mutableStateOf(false) }
     var showCountdownDialog by remember { mutableStateOf(false) }
@@ -140,8 +149,15 @@ fun HangoutScreen(
         onDispose { viewModel.stopAudioPreview() }
     }
 
-    LaunchedEffect(uiState.nowPlaying?.id) {
+    LaunchedEffect(uiState.nowPlaying?.id, liveStreamState.tunedInLive) {
         uiState.nowPlaying?.let { viewModel.resolveArtworkIfNeeded(it) }
+        viewModel.onNowPlayingChangedRemotely(uiState.nowPlaying, context)
+    }
+
+    LaunchedEffect(tabIndex) {
+        if (tabIndex == 0) {
+            viewModel.loadTopHits()
+        }
     }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -205,48 +221,96 @@ fun HangoutScreen(
             }
 
             LazyColumn(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("hangout_lazy_column"),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (tabIndex) {
                     0 -> {
-                        // Real Music Search & Share Playlist Quick Actions (always right at the top)
+                        // Real Music Search, Upload & Share Playlist Quick Actions (right at the top)
                         item {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Button(
-                                    onClick = { showTrackDialog = true },
-                                    colors = ButtonDefaults.buttonColors(containerColor = SunsetCoral),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("search_real_music_button")
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Search Real Music", maxLines = 1)
-                                }
-                                if (uiState.jamTracks.isNotEmpty()) {
-                                    FilledTonalButton(
-                                        onClick = {
-                                            CrewShareHelper.shareText(
-                                                context,
-                                                "${uiState.settings.crewName} Soundtrip",
-                                                CrewShareHelper.formatSoundtripShareText(uiState.settings.crewName, uiState.jamTracks)
-                                            )
-                                        },
+                                    Button(
+                                        onClick = { showTrackDialog = true },
+                                        colors = ButtonDefaults.buttonColors(containerColor = SunsetCoral),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .testTag("share_soundtrip_button")
+                                            .testTag("search_real_music_button")
                                     ) {
-                                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Share Soundtrip", maxLines = 1)
+                                        Text("Search Music", maxLines = 1)
+                                    }
+                                    FilledTonalButton(
+                                        onClick = { showUploadSongDialog = true },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("upload_song_button")
+                                    ) {
+                                        Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Upload Song", maxLines = 1)
+                                    }
+                                }
+
+                                if (uiState.jamTracks.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        FilledTonalButton(
+                                            onClick = { viewModel.sharePlaylistToChat() },
+                                            colors = ButtonDefaults.filledTonalButtonColors(
+                                                containerColor = ElectricSky.copy(alpha = 0.20f),
+                                                contentColor = ElectricSky
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("share_playlist_chat_button")
+                                        ) {
+                                            Icon(Icons.Default.Forum, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Post to Chat", maxLines = 1)
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                CrewShareHelper.shareText(
+                                                    context,
+                                                    "${uiState.settings.crewName} Soundtrip",
+                                                    CrewShareHelper.formatSoundtripShareText(uiState.settings.crewName, uiState.jamTracks)
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("share_soundtrip_button")
+                                        ) {
+                                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Share Soundtrip", maxLines = 1)
+                                        }
                                     }
                                 }
                             }
+                        }
+
+                        // Real-Time Live Listening Room (Sync & stream what your crew is playing)
+                        item {
+                            LiveStreamRoomCard(
+                                nowPlaying = uiState.nowPlaying,
+                                liveState = liveStreamState,
+                                audioState = audioState,
+                                queueSize = uiState.jamTracks.size,
+                                onToggleTuneIn = { enabled -> viewModel.toggleLiveStreamSync(enabled, context) },
+                                onToggleAutoPlay = { enabled -> viewModel.setAutoPlayQueue(enabled) },
+                                onNextTrack = { viewModel.playNextLiveTrack(context) },
+                                onGoLiveClick = { showGoLiveDialog = true }
+                            )
                         }
 
                         if (uiState.settings.showBeginnerGuide) {
@@ -255,13 +319,42 @@ fun HangoutScreen(
                                     title = "Soundtrip Quick Start",
                                     accent = ElectricSky,
                                     steps = listOf(
-                                        "🔎" to "Tap + or Search Real Music to pick any song from real artists.",
-                                        "🎧" to "Tap Preview 30s to listen right here, or jump straight into Spotify & YouTube.",
-                                        "🎶" to "Tap Share Soundtrip to send everyone clickable Spotify & YouTube links!"
+                                        "🔎" to "Search real songs, check Trending Hits, or upload MP3/Spotify/YouTube tracks.",
+                                        "🎧" to "Link your Spotify & YouTube accounts and post your Music Taste right in Crew Chat.",
+                                        "🎶" to "Tap Post to Chat or Share Soundtrip so everyone gets clickable music links!"
                                     ),
                                     onDismiss = { viewModel.dismissBeginnerGuide() }
                                 )
                             }
+                        }
+
+                        // Connected Spotify & YouTube + Share Music Taste card
+                        item {
+                            MusicTasteAndConnectCard(
+                                settings = uiState.settings,
+                                onEditConnectClick = { showConnectAccountsDialog = true },
+                                onShareTasteInApp = { viewModel.shareMusicTasteToChat() },
+                                onShareTasteExternal = {
+                                    val card = CrewShareHelper.formatMusicTasteText(
+                                        name = uiState.settings.myName,
+                                        emoji = uiState.settings.myEmoji,
+                                        settings = uiState.settings
+                                    )
+                                    CrewShareHelper.shareText(context, "${uiState.settings.myName}'s Music Taste", card)
+                                },
+                                onOpenSpotifyAccount = {
+                                    CrewShareHelper.openExternalUrl(
+                                        context,
+                                        CrewShareHelper.spotifyProfileUrl(uiState.settings.spotifyAccount)
+                                    )
+                                },
+                                onOpenYouTubeAccount = {
+                                    CrewShareHelper.openExternalUrl(
+                                        context,
+                                        CrewShareHelper.youtubeChannelUrl(uiState.settings.youtubeAccount)
+                                    )
+                                }
+                            )
                         }
 
                         // Now Playing Soundtrip Deck
@@ -273,7 +366,7 @@ fun HangoutScreen(
                                     artworkUrl = cached?.artworkUrl,
                                     audioState = audioState,
                                     petKind = uiState.settings.petKind,
-                                    onToggleAudio = { viewModel.toggleJamPreview(np) },
+                                    onToggleAudio = { viewModel.toggleJamPreview(np, context) },
                                     onStop = {
                                         viewModel.stopAudioPreview()
                                         viewModel.stopJamTrack()
@@ -329,8 +422,8 @@ fun HangoutScreen(
                                     track = track,
                                     artworkUrl = cached?.artworkUrl,
                                     audioState = audioState,
-                                    onPlayQueue = { viewModel.playJamTrack(track.id) },
-                                    onTogglePreview = { viewModel.toggleJamPreview(track) },
+                                    onPlayQueue = { viewModel.broadcastTrackLive(track, context) },
+                                    onTogglePreview = { viewModel.toggleJamPreview(track, context) },
                                     onVote = { viewModel.voteJamTrack(track.id) },
                                     onOpenSpotify = {
                                         CrewShareHelper.openExternalUrl(
@@ -347,6 +440,39 @@ fun HangoutScreen(
                                     onDelete = { viewModel.deleteJamTrack(track.id) }
                                 )
                             }
+                        }
+
+                        // Live Trending Song Hits (Spotify & YouTube charts + 30s previews)
+                        item {
+                            SongHitsSectionCard(
+                                chartState = chartHitsState,
+                                audioState = audioState,
+                                onSelectRegion = { region -> viewModel.setPreferredHitsRegion(region) },
+                                onRefresh = { viewModel.loadTopHits(force = true) },
+                                onOpenSpotifyCharts = {
+                                    CrewShareHelper.openExternalUrl(context, CrewShareHelper.spotifyChartsUrl())
+                                },
+                                onOpenYouTubeCharts = {
+                                    CrewShareHelper.openExternalUrl(context, CrewShareHelper.youtubeChartsUrl())
+                                },
+                                onTogglePreview = { hit -> viewModel.toggleChartHitPreview(hit) },
+                                onQueueHit = { hit ->
+                                    viewModel.cacheTrackMetadata(hit.track.title, hit.track.artist, hit.track)
+                                    viewModel.addJamTrack(
+                                        title = hit.track.title,
+                                        artist = hit.track.artist,
+                                        mood = hit.track.genre.ifBlank { "Top Hit" }.take(28),
+                                        linkUrl = hit.track.spotifySearchUrl,
+                                        addedBy = uiState.settings.myName
+                                    )
+                                },
+                                onOpenSpotify = { hit ->
+                                    CrewShareHelper.openExternalUrl(context, hit.track.spotifySearchUrl)
+                                },
+                                onOpenYouTube = { hit ->
+                                    CrewShareHelper.openExternalUrl(context, hit.track.youtubeSearchUrl)
+                                }
+                            )
                         }
                     }
 
@@ -504,6 +630,64 @@ fun HangoutScreen(
                 viewModel.addJamTrack(title, artist, mood, safeLink, addedBy)
                 viewModel.clearMusicSearch()
                 showTrackDialog = false
+            }
+        )
+    }
+
+    if (showGoLiveDialog) {
+        GoLiveListeningDialog(
+            signatureAnthem = uiState.settings.signatureAnthem,
+            searchState = musicSearchState,
+            onSearch = { viewModel.searchMusic(it) },
+            onBroadcastSong = { title, artist, mood, linkUrl ->
+                viewModel.broadcastCurrentlyListening(title, artist, mood, linkUrl, context)
+                viewModel.clearMusicSearch()
+                showGoLiveDialog = false
+            },
+            onDismiss = {
+                viewModel.clearMusicSearch()
+                showGoLiveDialog = false
+            }
+        )
+    }
+
+    if (showConnectAccountsDialog) {
+        ConnectMusicAccountsDialog(
+            currentSettings = uiState.settings,
+            currentUserEmail = uiState.currentUserEmail,
+            onDismiss = { showConnectAccountsDialog = false },
+            onSave = { spotify, youtube, genres, artists, anthem ->
+                viewModel.updateMusicConnections(spotify, youtube, genres, artists, anthem)
+                showConnectAccountsDialog = false
+            }
+        )
+    }
+
+    if (showUploadSongDialog) {
+        UploadSongDialog(
+            members = uiState.memberNames,
+            importState = linkImportState,
+            onLookupLink = { url -> viewModel.importMusicLink(url) },
+            onClearLink = { viewModel.clearImportedLink() },
+            onUploadFromLink = { meta, finalTitle, finalArtist, mood, addedBy ->
+                viewModel.addJamTrack(
+                    title = finalTitle,
+                    artist = finalArtist,
+                    mood = mood,
+                    linkUrl = meta.canonicalUrl.take(300),
+                    addedBy = addedBy
+                )
+                viewModel.clearImportedLink()
+                showUploadSongDialog = false
+            },
+            onUploadAudioFile = { title, artist, localUri, mood, addedBy ->
+                viewModel.uploadLocalSong(title, artist, localUri, mood, addedBy)
+                viewModel.clearImportedLink()
+                showUploadSongDialog = false
+            },
+            onDismiss = {
+                viewModel.clearImportedLink()
+                showUploadSongDialog = false
             }
         )
     }

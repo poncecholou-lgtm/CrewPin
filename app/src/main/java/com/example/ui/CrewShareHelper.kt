@@ -71,6 +71,33 @@ object CrewShareHelper {
     fun youtubeTrailerLink(movieTitle: String): String =
         "https://www.youtube.com/results?search_query=${encodeUrlParam("$movieTitle official trailer")}"
 
+    fun youtubeChartsUrl(): String = "https://charts.youtube.com/"
+
+    fun spotifyChartsUrl(): String = "https://open.spotify.com/playlist/37i9dQZEVXbMDoHDwVN2tF"
+
+    fun spotifyProfileUrl(accountOrUrl: String): String {
+        val clean = accountOrUrl.trim()
+        if (clean.isBlank()) return "https://open.spotify.com/"
+        if (clean.startsWith("http://") || clean.startsWith("https://") || clean.startsWith("spotify:")) {
+            return clean
+        }
+        return if (clean.startsWith("open.spotify.com")) "https://$clean"
+        else "https://open.spotify.com/search/${encodeUrlParam(clean.removePrefix("@"))}"
+    }
+
+    fun youtubeChannelUrl(accountOrUrl: String): String {
+        val clean = accountOrUrl.trim()
+        if (clean.isBlank()) return "https://music.youtube.com/"
+        if (clean.startsWith("http://") || clean.startsWith("https://")) {
+            return clean
+        }
+        if (clean.startsWith("youtube.com") || clean.startsWith("www.youtube.com") || clean.startsWith("music.youtube.com")) {
+            return "https://$clean"
+        }
+        val handle = clean.removePrefix("@")
+        return "https://www.youtube.com/@${encodeUrlParam(handle)}"
+    }
+
     fun formatSoundtripShareText(crewName: String, tracks: List<JamTrackEntity>): String {
         val lines = tracks.mapIndexed { idx, t ->
             val artistPart = if (t.artist.isNotBlank()) " — ${t.artist}" else ""
@@ -80,6 +107,61 @@ object CrewShareHelper {
         }.joinToString("\n\n")
         return "🎶 $crewName Soundtrip Playlist:\n\n$lines"
     }
+
+    fun formatSoundtripChatSummary(crewName: String, tracks: List<JamTrackEntity>): String {
+        val top = tracks.take(6).mapIndexed { idx, t ->
+            val artistPart = if (t.artist.isNotBlank()) " — ${t.artist}" else ""
+            "${idx + 1}. ${t.title}$artistPart (${t.mood})"
+        }.joinToString("\n")
+        val extra = if (tracks.size > 6) "\n+${tracks.size - 6} more in Soundtrip!" else ""
+        return "🎧 $crewName Soundtrip Playlist (${tracks.size} songs):\n$top$extra".take(980)
+    }
+
+    fun formatMusicTasteText(
+        name: String,
+        emoji: String,
+        settings: com.example.data.prefs.CrewSettings
+    ): String = buildString {
+        append("$emoji $name's Music Taste\n")
+        if (settings.favoriteGenres.isNotBlank()) {
+            append("🎵 Vibes: ${settings.favoriteGenres}\n")
+        }
+        if (settings.favoriteArtists.isNotBlank()) {
+            append("⭐ Top Artists: ${settings.favoriteArtists}\n")
+        }
+        if (settings.signatureAnthem.isNotBlank()) {
+            append("🔥 On Repeat: ${settings.signatureAnthem}\n")
+        }
+        if (settings.spotifyAccount.isNotBlank()) {
+            append("🟢 Spotify: ${spotifyProfileUrl(settings.spotifyAccount)}\n")
+        }
+        if (settings.youtubeAccount.isNotBlank()) {
+            append("🔴 YouTube: ${youtubeChannelUrl(settings.youtubeAccount)}")
+        }
+    }.trim().take(980)
+
+    fun formatFullCrewRecap(state: CrewPinUiState): String = buildString {
+        append("✨ ${state.settings.crewName} — CrewPin Recap\n\n")
+        append("👥 Members: ${state.memberNames.joinToString(", ")}\n")
+        append("📸 Memories: ${state.memories.size} • 💬 Quotes: ${state.quotes.size} • 🎵 Songs: ${state.jamTracks.size} • 🎬 Movies: ${state.movies.size}\n\n")
+        if (state.quotes.isNotEmpty()) {
+            val topQuote = state.quotes.first()
+            append("🏆 Top Quote: \"${topQuote.quoteText}\" — ${topQuote.speakerName}\n\n")
+        }
+        if (state.jamTracks.isNotEmpty()) {
+            append("🎧 Soundtrip Favorites:\n")
+            state.jamTracks.take(4).forEachIndexed { idx, t ->
+                append("  ${idx + 1}. ${t.title} — ${t.artist}\n")
+            }
+            append("\n")
+        }
+        if (state.awards.isNotEmpty()) {
+            append("🥇 Crew Awards:\n")
+            state.awards.forEach { a ->
+                append("  ${a.emoji} ${a.title}: ${a.winnerName} (${a.statLabel})\n")
+            }
+        }
+    }.trim()
 
     fun openInMaps(context: Context, lat: Double?, lng: Double?, label: String) {
         val uri = if (lat != null && lng != null) {
