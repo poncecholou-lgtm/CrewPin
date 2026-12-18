@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "RelayKey"
+rootProject.name = "CrewPin"
 
 include(":app")

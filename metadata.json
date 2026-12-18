@@ -1,6 +1,6 @@
 {
-  "name": "RelayKey",
-  "description": "Automatic Claude API key rotation, seamless failover chat, custom alerts, and notification bar status dashboard.",
+  "name": "CrewPin",
+  "description": "Private friend-group hangout map, inside jokes & memories vault, group chat, music jams, and movie nights.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

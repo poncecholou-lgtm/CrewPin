@@ -2,41 +2,45 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Core Obsidian Telemetry Palette
-val ObsidianBg = Color(0xFF12100E)
-val ObsidianSurface = Color(0xFF1B1815)
-val ObsidianSurfaceHigh = Color(0xFF26211D)
-val ObsidianSurfaceHighest = Color(0xFF322B26)
-val ObsidianOutline = Color(0xFF473E37)
+// CrewPin Cozy Dusk Palette
+val SunsetCoral = Color(0xFFFF7A59)
+val SunsetCoralDeep = Color(0xFFC74A2B)
+val SunsetCoralContainer = Color(0xFF4A251B)
+val OnSunsetCoral = Color(0xFF1A0904)
 
-// Warm Parchment Light Palette
-val ParchmentBg = Color(0xFFFAF7F4)
-val ParchmentSurface = Color(0xFFFFFFFF)
-val ParchmentSurfaceHigh = Color(0xFFF3ECE6)
-val ParchmentSurfaceHighest = Color(0xFFE9DFD6)
-val ParchmentOutline = Color(0xFFD6C9BE)
+val GoldenAmber = Color(0xFFFFB84D)
+val GoldenAmberContainer = Color(0xFF443114)
+val MintPulse = Color(0xFF3DD6A8)
+val ElectricSky = Color(0xFF66B2FF)
+val SoftRose = Color(0xFFFF6B8B)
+val LavenderPop = Color(0xFFB388FF)
 
-// Brand & Telemetry Accents
-val TerracottaPrimary = Color(0xFFD97757)
-val TerracottaDeep = Color(0xFFB85637)
-val TerracottaSoftContainer = Color(0xFF3E2218)
-val TerracottaLightContainer = Color(0xFFFFE5DB)
+// Dusk Dark Surfaces
+val DuskBackground = Color(0xFF131118)
+val DuskSurface = Color(0xFF17141E)
+val DuskSurfaceContainerLow = Color(0xFF1C1924)
+val DuskSurfaceContainer = Color(0xFF221E2C)
+val DuskSurfaceContainerHigh = Color(0xFF2B2638)
+val DuskOnSurface = Color(0xFFF5F1FA)
+val DuskOnSurfaceMuted = Color(0xFFB8AFC7)
+val DuskOutline = Color(0xFF423A54)
+val DuskOutlineVariant = Color(0xFF2E283B)
 
-val AmberSecondary = Color(0xFFF59E0B)
-val AmberContainerDark = Color(0xFF3A290D)
-val AmberContainerLight = Color(0xFFFEF3C7)
+// Warm Cream Light Surfaces
+val CreamBackground = Color(0xFFFFF8F4)
+val CreamSurfaceContainerLow = Color(0xFFFFF0E9)
+val CreamSurfaceContainer = Color(0xFFFBE7DC)
+val CreamSurfaceContainerHigh = Color(0xFFF3DAD0)
+val CreamOnSurface = Color(0xFF21171A)
+val CreamOnSurfaceMuted = Color(0xFF685860)
+val CreamOutline = Color(0xFFD8C2BC)
 
-val EmeraldHealthy = Color(0xFF22C55E)
-val EmeraldContainerDark = Color(0xFF112E1D)
-val EmeraldContainerLight = Color(0xFFDCFCE7)
-
-val CrimsonExhausted = Color(0xFFEF4444)
-val CrimsonContainerDark = Color(0xFF3B1517)
-val CrimsonContainerLight = Color(0xFFFEE2E2)
-
-val SlateStandby = Color(0xFF94A3B8)
-
-val TextOnDark = Color(0xFFF5EFEA)
-val TextMutedOnDark = Color(0xFFB8ACA2)
-val TextOnLight = Color(0xFF1E1916)
-val TextMutedOnLight = Color(0xFF6B5E55)
+// Avatar ring colors for friends
+val CrewPalette = listOf(
+    SunsetCoral,
+    MintPulse,
+    GoldenAmber,
+    ElectricSky,
+    SoftRose,
+    LavenderPop
+)

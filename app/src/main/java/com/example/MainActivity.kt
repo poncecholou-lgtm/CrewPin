@@ -1,46 +1,108 @@
 package com.example
 
-import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import com.example.service.RelayNotificationManager
-import com.example.ui.RelayKeyApp
-import com.example.ui.RelayKeyViewModel
-import com.example.ui.theme.RelayKeyTheme
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.firebase.authStateFlow
+import com.example.data.repository.CrewPinRepository
+import com.example.data.repository.GUEST_USER_ID
+import com.example.data.repository.GuestCrewPinStore
+import com.example.ui.CrewPinApp
+import com.example.ui.CrewPinViewModel
+import com.example.ui.screens.CrewAuthScreen
+import com.example.ui.theme.CrewPinTheme
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+import java.util.Currency
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
-
-    private var requestedTab by mutableStateOf<String?>(null)
-
-    private val viewModel: RelayKeyViewModel by viewModels {
-        val app = application as RelayKeyApplication
-        RelayKeyViewModel.Factory(app.repository, app.notificationManager)
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        requestedTab = intent?.getStringExtra(RelayNotificationManager.EXTRA_START_TAB)
-
         setContent {
-            RelayKeyTheme {
-                RelayKeyApp(
-                    viewModel = viewModel,
-                    initialTab = requestedTab
-                )
+            CrewPinTheme {
+                val auth = Firebase.auth
+                val currentUser by auth.authStateFlow()
+                    .collectAsStateWithLifecycle(initialValue = auth.currentUser)
+                var isGuestMode by rememberSaveable { mutableStateOf(false) }
+
+                val user = currentUser
+                LaunchedEffect(user?.uid) {
+                    if (user != null) isGuestMode = false
+                }
+
+                when {
+                    user != null -> {
+                        key(user.uid) {
+                            val crewViewModel: CrewPinViewModel = viewModel(
+                                key = user.uid,
+                                factory = viewModelFactory {
+                                    initializer {
+                                        val app = checkNotNull(this[APPLICATION_KEY])
+                                        val db = FirebaseFirestore.getInstance(
+                                            app.getString(R.string.firestore_database_id)
+                                        )
+                                        CrewPinViewModel(
+                                            repository = CrewPinRepository(db),
+                                            currentUserId = user.uid,
+                                            initialDisplayName = user.displayName ?: "You",
+                                            initialEmail = user.email
+                                        )
+                                    }
+                                }
+                            )
+                            CrewPinApp(viewModel = crewViewModel)
+                        }
+                    }
+
+                    isGuestMode -> {
+                        key(GUEST_USER_ID) {
+                            val guestViewModel: CrewPinViewModel = viewModel(
+                                key = GUEST_USER_ID,
+                                factory = viewModelFactory {
+                                    initializer {
+                                        val symbol = runCatching {
+                                            Currency.getInstance(Locale.getDefault()).symbol
+                                        }.getOrDefault("$")
+                                        CrewPinViewModel(
+                                            repository = null,
+                                            currentUserId = GUEST_USER_ID,
+                                            initialDisplayName = "Guest",
+                                            initialEmail = null,
+                                            guestStore = GuestCrewPinStore(symbol)
+                                        )
+                                    }
+                                }
+                            )
+                            CrewPinApp(
+                                viewModel = guestViewModel,
+                                onExitGuestMode = { isGuestMode = false }
+                            )
+                        }
+                    }
+
+                    else -> {
+                        CrewAuthScreen(
+                            onAuthSuccess = { isGuestMode = false },
+                            onContinueAsGuest = { isGuestMode = true }
+                        )
+                    }
+                }
             }
         }
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        requestedTab = intent.getStringExtra(RelayNotificationManager.EXTRA_START_TAB)
     }
 }

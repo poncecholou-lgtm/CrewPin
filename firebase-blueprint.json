@@ -1,0 +1,303 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile isolated per authenticated UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "User display name in crews." },
+        "emoji": { "type": "string", "description": "Avatar emoji." },
+        "email": { "type": "string", "description": "Optional owner-only email address." },
+        "activeCrewId": { "type": "string", "description": "Last selected crew document ID." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "emoji", "createdAt", "updatedAt"]
+    },
+    "Crew": {
+      "title": "Crew",
+      "description": "Shared friend-group workspace.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Creator Firebase Auth UID." },
+        "name": { "type": "string", "description": "Crew name." },
+        "inviteCode": { "type": "string", "description": "Uppercase join code for friends." },
+        "currencySymbol": { "type": "string", "description": "Currency symbol for bill splitting." },
+        "memberUids": { "type": "array", "description": "Bounded list (max 50) of member Auth UIDs." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["ownerId", "name", "inviteCode", "currencySymbol", "memberUids", "createdAt", "updatedAt"]
+    },
+    "CrewInvite": {
+      "title": "CrewInvite",
+      "description": "Exact-lookup invite code mapping to a crew ID (list disabled).",
+      "type": "object",
+      "properties": {
+        "crewId": { "type": "string", "description": "Target crew document ID." },
+        "crewName": { "type": "string", "description": "Crew name shown before joining." },
+        "ownerId": { "type": "string", "description": "Crew owner UID." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["crewId", "crewName", "ownerId", "createdAt"]
+    },
+    "JoinClaim": {
+      "title": "JoinClaim",
+      "description": "Atomic invite-code proof submitted when joining a crew.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Joining user Auth UID." },
+        "code": { "type": "string", "description": "Invite code matching the crew document." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "code", "createdAt"]
+    },
+    "Friend": {
+      "title": "Friend",
+      "description": "Crew roster member card.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "nickname": { "type": "string" },
+        "emoji": { "type": "string" },
+        "roleTag": { "type": "string" },
+        "colorIndex": { "type": "integer" },
+        "selfFlag": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "nickname", "emoji", "roleTag", "colorIndex", "selfFlag", "createdAt", "updatedAt"]
+    },
+    "LocationPing": {
+      "title": "LocationPing",
+      "description": "Opt-in live hangout pin, meetup drop, or home-safe check-in.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "friendName": { "type": "string" },
+        "emoji": { "type": "string" },
+        "statusText": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "mapX": { "type": "number" },
+        "mapY": { "type": "number" },
+        "kind": { "type": "string", "enum": ["LIVE_OUT", "COME_THROUGH", "HOME_SAFE"] },
+        "expiresAtMs": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "friendName", "emoji", "statusText", "mapX", "mapY", "kind", "active", "createdAt", "updatedAt"]
+    },
+    "Spot": {
+      "title": "Spot",
+      "description": "Saved crew hangout place with rating and category.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string", "enum": ["CAFE", "FOOD", "HANGOUT", "AVOID"] },
+        "note": { "type": "string" },
+        "rating": { "type": "integer" },
+        "addedBy": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "mapX": { "type": "number" },
+        "mapY": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "category", "note", "rating", "addedBy", "mapX", "mapY", "createdAt", "updatedAt"]
+    },
+    "Memory": {
+      "title": "Memory",
+      "description": "Pinned story/memory in the crew vault.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "story": { "type": "string" },
+        "photoUri": { "type": "string" },
+        "locationLabel": { "type": "string" },
+        "tag": { "type": "string" },
+        "addedBy": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "mapX": { "type": "number" },
+        "mapY": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "story", "locationLabel", "tag", "addedBy", "mapX", "mapY", "createdAt", "updatedAt"]
+    },
+    "Quote": {
+      "title": "Quote",
+      "description": "Famous crew quote for the quote board and quiz.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "quoteText": { "type": "string" },
+        "speakerName": { "type": "string" },
+        "contextNote": { "type": "string" },
+        "locationLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "quoteText", "speakerName", "contextNote", "locationLabel", "createdAt", "updatedAt"]
+    },
+    "InsideJoke": {
+      "title": "InsideJoke",
+      "description": "Inside joke dictionary entry with usage tally.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "backstory": { "type": "string" },
+        "startedBy": { "type": "string" },
+        "useCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "backstory", "startedBy", "useCount", "createdAt", "updatedAt"]
+    },
+    "TimeCapsule": {
+      "title": "TimeCapsule",
+      "description": "Sealed note that unlocks at a future date.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "photoUri": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "unlockAtMs": { "type": "integer" },
+        "opened": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "message", "createdBy", "unlockAtMs", "opened", "createdAt", "updatedAt"]
+    },
+    "JamTrack": {
+      "title": "JamTrack",
+      "description": "Collaborative music queue track with votes and now-playing flag.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "artist": { "type": "string" },
+        "addedBy": { "type": "string" },
+        "mood": { "type": "string" },
+        "linkUrl": { "type": "string" },
+        "votes": { "type": "integer" },
+        "playing": { "type": "boolean" },
+        "sessionName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "artist", "addedBy", "mood", "linkUrl", "votes", "playing", "sessionName", "createdAt", "updatedAt"]
+    },
+    "MovieNight": {
+      "title": "MovieNight",
+      "description": "Movie watchlist item with votes, watched flag, rating, and review.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "genre": { "type": "string" },
+        "platform": { "type": "string" },
+        "suggestedBy": { "type": "string" },
+        "votes": { "type": "integer" },
+        "scheduledAtMs": { "type": "integer" },
+        "watched": { "type": "boolean" },
+        "rating": { "type": "integer" },
+        "crewReview": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "genre", "platform", "suggestedBy", "votes", "watched", "rating", "crewReview", "createdAt", "updatedAt"]
+    },
+    "Poll": {
+      "title": "Poll",
+      "description": "Quick crew poll with parallel vote counts array.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "question": { "type": "string" },
+        "options": { "type": "array" },
+        "voteCounts": { "type": "array" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "question", "options", "voteCounts", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Countdown": {
+      "title": "Countdown",
+      "description": "Upcoming crew event countdown.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "emoji": { "type": "string" },
+        "targetAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "emoji", "targetAtMs", "createdAt", "updatedAt"]
+    },
+    "CrewMessage": {
+      "title": "CrewMessage",
+      "description": "Crew chat message or activity card with emoji reactions.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderEmoji": { "type": "string" },
+        "content": { "type": "string" },
+        "kind": { "type": "string", "enum": ["TEXT", "HOME_SAFE", "COME_THROUGH", "MEMORY", "JAM", "MOVIE", "EXPENSE"] },
+        "refLabel": { "type": "string" },
+        "reactions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "senderName", "senderEmoji", "content", "kind", "refLabel", "reactions", "createdAt", "updatedAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Shared expense for Who Paid settlement calculation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "paidBy": { "type": "string" },
+        "amount": { "type": "number" },
+        "splitAmong": { "type": "array" },
+        "linkedPlace": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "paidBy", "amount", "splitAmong", "linkedPlace", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Owner-only account profile." },
+    "/crewInvites/{inviteCode}": { "schema": { "$ref": "#/entities/CrewInvite" }, "description": "Exact-code invite lookup." },
+    "/crews/{crewId}": { "schema": { "$ref": "#/entities/Crew" }, "description": "Shared crew workspace." },
+    "/crews/{crewId}/joinClaims/{claimUid}": { "schema": { "$ref": "#/entities/JoinClaim" }, "description": "Atomic invite-code verification record." },
+    "/crews/{crewId}/friends/{friendId}": { "schema": { "$ref": "#/entities/Friend" }, "description": "Crew roster entries." },
+    "/crews/{crewId}/pings/{pingId}": { "schema": { "$ref": "#/entities/LocationPing" }, "description": "Live out, meetup, and home safe pings." },
+    "/crews/{crewId}/spots/{spotId}": { "schema": { "$ref": "#/entities/Spot" }, "description": "Saved crew hangout spots." },
+    "/crews/{crewId}/memories/{memoryId}": { "schema": { "$ref": "#/entities/Memory" }, "description": "Pinned memories vault." },
+    "/crews/{crewId}/quotes/{quoteId}": { "schema": { "$ref": "#/entities/Quote" }, "description": "Crew quote board." },
+    "/crews/{crewId}/jokes/{jokeId}": { "schema": { "$ref": "#/entities/InsideJoke" }, "description": "Inside joke dictionary." },
+    "/crews/{crewId}/capsules/{capsuleId}": { "schema": { "$ref": "#/entities/TimeCapsule" }, "description": "Sealed time capsules." },
+    "/crews/{crewId}/jamTracks/{trackId}": { "schema": { "$ref": "#/entities/JamTrack" }, "description": "Music jam queue." },
+    "/crews/{crewId}/movies/{movieId}": { "schema": { "$ref": "#/entities/MovieNight" }, "description": "Movie night watchlist." },
+    "/crews/{crewId}/polls/{pollId}": { "schema": { "$ref": "#/entities/Poll" }, "description": "Quick crew polls." },
+    "/crews/{crewId}/countdowns/{countdownId}": { "schema": { "$ref": "#/entities/Countdown" }, "description": "Event countdowns." },
+    "/crews/{crewId}/messages/{messageId}": { "schema": { "$ref": "#/entities/CrewMessage" }, "description": "Group chat and activity feed." },
+    "/crews/{crewId}/expenses/{expenseId}": { "schema": { "$ref": "#/entities/Expense" }, "description": "Shared expenses." }
+  }
+}

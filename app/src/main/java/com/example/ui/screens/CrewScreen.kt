@@ -1,0 +1,749 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
+import com.example.data.firebase.signOut
+import com.example.data.local.FriendEntity
+import com.example.ui.CrewPinUiState
+import com.example.ui.CrewPinViewModel
+import com.example.ui.CrewShareHelper
+import com.example.ui.theme.ElectricSky
+import com.example.ui.theme.GoldenAmber
+import com.example.ui.theme.MintPulse
+import com.example.ui.theme.SunsetCoral
+import java.util.Locale
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CrewScreen(
+    uiState: CrewPinUiState,
+    viewModel: CrewPinViewModel,
+    onExitGuestMode: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    var showProfileDialog by remember { mutableStateOf(false) }
+    var showAddFriendDialog by remember { mutableStateOf(false) }
+    var showExpenseDialog by remember { mutableStateOf(false) }
+    var showCreateCrewDialog by remember { mutableStateOf(false) }
+    var showJoinCrewDialog by remember { mutableStateOf(false) }
+
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 700.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Active Cloud Crew Card
+            item {
+                val activeCrew = uiState.activeCrew
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = MaterialTheme.shapes.large
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            EmojiAvatar(emoji = uiState.settings.myEmoji, colorIndex = 0, size = 50.dp)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = activeCrew?.name ?: "No Crew Selected",
+                                    style = MaterialTheme.typography.headlineSmall
+                                )
+                                Text(
+                                    text = if (uiState.isGuestMode) {
+                                        "Guest Preview • Local only"
+                                    } else {
+                                        "You: ${uiState.settings.myName}" +
+                                            (activeCrew?.let { " • ${it.memberUids.size} synced" } ?: "")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (uiState.isGuestMode) GoldenAmber else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(
+                                onClick = { showProfileDialog = true },
+                                modifier = Modifier.testTag("edit_crew_profile_button")
+                            ) {
+                                Icon(Icons.Default.Edit, contentDescription = "Edit crew profile")
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (uiState.isGuestMode) onExitGuestMode()
+                                    else signOut(credentialManager, scope)
+                                },
+                                modifier = Modifier.testTag("sign_out_button")
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.Logout,
+                                    contentDescription = if (uiState.isGuestMode) "Exit guest mode" else "Sign out"
+                                )
+                            }
+                        }
+
+                        if (uiState.isGuestMode) {
+                            OutlinedButton(
+                                onClick = onExitGuestMode,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("guest_sign_in_button")
+                            ) {
+                                Text("Sign in with Google for Live Sync", maxLines = 1)
+                            }
+                        } else if (activeCrew != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Default.CloudDone, contentDescription = null, tint = MintPulse, modifier = Modifier.size(16.dp))
+                                    Text(
+                                        text = "Invite code: ${activeCrew.inviteCode}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MintPulse
+                                    )
+                                }
+                                Row {
+                                    IconButton(
+                                        onClick = { clipboard.setText(AnnotatedString(activeCrew.inviteCode)) }
+                                    ) {
+                                        Icon(Icons.Default.ContentCopy, contentDescription = "Copy invite code", modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            CrewShareHelper.shareText(
+                                                context,
+                                                "Join ${activeCrew.name} on CrewPin",
+                                                "Join our live CrewPin group \"${activeCrew.name}\"!\nInvite code: ${activeCrew.inviteCode}"
+                                            )
+                                        }
+                                    ) {
+                                        Icon(Icons.Default.Share, contentDescription = "Share invite code", modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { showCreateCrewDialog = true },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("create_crew_button")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("New Crew", maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { showJoinCrewDialog = true },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("join_crew_button")
+                            ) {
+                                Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Join Code", maxLines = 1)
+                            }
+                        }
+
+                        if (uiState.crews.size > 1) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                uiState.crews.forEach { crew ->
+                                    FilterChip(
+                                        selected = crew.id == activeCrew?.id,
+                                        onClick = { viewModel.selectCrew(crew.id) },
+                                        label = { Text(crew.name, maxLines = 1) }
+                                    )
+                                }
+                            }
+                        }
+
+                        if (activeCrew != null && !uiState.isCrewOwner) {
+                            TextButton(
+                                onClick = { viewModel.leaveActiveCrew() },
+                                modifier = Modifier.align(Alignment.End)
+                            ) {
+                                Text("Leave Crew", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (uiState.activeCrew == null) {
+                item {
+                    CrewEmptyCard(
+                        icon = Icons.Default.Groups,
+                        title = "Start or Join Your Crew",
+                        subtitle = "Create a private cloud crew to get a shareable invite code, or join your friends' crew right away so your map, vault, jams, movies, and chat sync live.",
+                        ctaLabel = "Create First Crew",
+                        onCta = { showCreateCrewDialog = true }
+                    )
+                }
+            }
+
+            // Friends Roster
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Friends", style = MaterialTheme.typography.titleLarge)
+                    FilledTonalButton(
+                        onClick = { showAddFriendDialog = true },
+                        modifier = Modifier.testTag("add_friend_button")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Add Friend")
+                    }
+                }
+            }
+
+            if (uiState.friends.isEmpty()) {
+                item {
+                    CrewEmptyCard(
+                        icon = Icons.Default.Groups,
+                        title = "Add Your Friends",
+                        subtitle = "Add your friends' names and emojis so you can tag quotes, assign DJ picks, split bills, and track awards!",
+                        ctaLabel = "Add First Friend",
+                        onCta = { showAddFriendDialog = true }
+                    )
+                }
+            } else {
+                items(uiState.friends, key = { it.id }) { friend ->
+                    FriendCard(friend = friend, onDelete = { viewModel.deleteFriend(friend.id) })
+                }
+            }
+
+            // Crew Awards (derived from real app activity)
+            if (uiState.awards.isNotEmpty()) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = GoldenAmber)
+                        Text("Crew Awards", style = MaterialTheme.typography.titleLarge)
+                    }
+                }
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = GoldenAmber.copy(alpha = 0.10f)),
+                        border = BorderStroke(1.dp, GoldenAmber.copy(alpha = 0.35f)),
+                        shape = MaterialTheme.shapes.large
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            uiState.awards.forEach { award ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(award.emoji, fontSize = 20.sp)
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column {
+                                            Text(award.title, style = MaterialTheme.typography.titleSmall)
+                                            Text(award.statLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                    TagPill(award.winnerName, GoldenAmber)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Who Paid & Settlement Calculator
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Who Paid", style = MaterialTheme.typography.titleLarge)
+                    FilledTonalButton(
+                        onClick = { showExpenseDialog = true },
+                        modifier = Modifier.testTag("add_expense_button")
+                    ) {
+                        Icon(Icons.Default.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Log Bill")
+                    }
+                }
+            }
+
+            if (uiState.settlements.isNotEmpty()) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MintPulse.copy(alpha = 0.10f)),
+                        border = BorderStroke(1.dp, MintPulse.copy(alpha = 0.4f)),
+                        shape = MaterialTheme.shapes.large
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Simplest Settle-Up", style = MaterialTheme.typography.titleSmall, color = MintPulse)
+                                TextButton(onClick = {
+                                    val summary = uiState.settlements.joinToString("\n") {
+                                        "${it.fromName} → ${it.toName}: ${formatMoney(it.amount, uiState.settings.currencySymbol)}"
+                                    }
+                                    CrewShareHelper.shareText(context, "Settle Up Summary", "💸 CrewPin Settle-Up:\n$summary")
+                                }) {
+                                    Text("Share")
+                                }
+                            }
+                            uiState.settlements.forEach { t ->
+                                Text(
+                                    text = "${t.fromName} → ${t.toName}: ${formatMoney(t.amount, uiState.settings.currencySymbol)}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (uiState.expenses.isEmpty()) {
+                item {
+                    OutlinedButton(
+                        onClick = { showExpenseDialog = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Log pizza, rides, or hangout bills to auto-split")
+                    }
+                }
+            } else {
+                items(uiState.expenses, key = { "exp_${it.id}" }) { exp ->
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(exp.title, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = "${exp.paidBy} paid ${formatMoney(exp.amount, uiState.settings.currencySymbol)} • split among ${exp.splitAmong.joinToString(", ")}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(onClick = { viewModel.deleteExpense(exp.id) }) {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete expense", modifier = Modifier.size(19.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            item { LocalModeBanner(isGuestMode = uiState.isGuestMode) }
+            item { Spacer(modifier = Modifier.height(16.dp)) }
+        }
+    }
+
+    if (showCreateCrewDialog) {
+        CreateCrewDialog(
+            defaultCurrency = uiState.settings.currencySymbol,
+            onDismiss = { showCreateCrewDialog = false },
+            onCreate = { name, cur ->
+                viewModel.createCrew(name, cur)
+                showCreateCrewDialog = false
+            }
+        )
+    }
+
+    if (showJoinCrewDialog) {
+        JoinCrewDialog(
+            onDismiss = { showJoinCrewDialog = false },
+            onJoin = { code ->
+                viewModel.joinCrewByCode(code)
+                showJoinCrewDialog = false
+            }
+        )
+    }
+
+    if (showProfileDialog) {
+        EditCrewProfileDialog(
+            crewName = uiState.settings.crewName,
+            myName = uiState.settings.myName,
+            myEmoji = uiState.settings.myEmoji,
+            currency = uiState.settings.currencySymbol,
+            canEditCrew = uiState.isCrewOwner,
+            onDismiss = { showProfileDialog = false },
+            onSave = { cName, mName, mEmoji, cur ->
+                viewModel.updateCrewSettings(cName, mName, mEmoji, cur)
+                showProfileDialog = false
+            }
+        )
+    }
+
+    if (showAddFriendDialog) {
+        AddFriendDialog(
+            defaultColor = (uiState.friends.size + 1) % 6,
+            onDismiss = { showAddFriendDialog = false },
+            onSave = { name, nick, emoji, role, color ->
+                viewModel.addFriend(name, nick, emoji, role, color)
+                showAddFriendDialog = false
+            }
+        )
+    }
+
+    if (showExpenseDialog) {
+        AddExpenseDialog(
+            members = uiState.memberNames,
+            currency = uiState.settings.currencySymbol,
+            onDismiss = { showExpenseDialog = false },
+            onSave = { title, payer, amount, split, place ->
+                viewModel.addExpense(title, payer, amount, split, place)
+                showExpenseDialog = false
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CreateCrewDialog(
+    defaultCurrency: String,
+    onDismiss: () -> Unit,
+    onCreate: (String, String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var cur by remember { mutableStateOf(defaultCurrency) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Create a New Crew") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Crew Name") },
+                    placeholder = { Text("e.g., Night Owls, Barkada") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("Currency for Splits", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("₱", "$", "€", "£", "¥").forEach { sym ->
+                        FilterChip(selected = cur == sym, onClick = { cur = sym }, label = { Text(sym) })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onCreate(name, cur) }, enabled = name.isNotBlank()) { Text("Create") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun JoinCrewDialog(
+    onDismiss: () -> Unit,
+    onJoin: (String) -> Unit
+) {
+    var code by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Join a Crew") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Enter the invite code your friend shared (for example CREW-AB12CD).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it.uppercase(Locale.US) },
+                    label = { Text("Invite Code") },
+                    placeholder = { Text("CREW-XXXXXX") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onJoin(code) }, enabled = code.trim().length >= 4) { Text("Join") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun FriendCard(friend: FriendEntity, onDelete: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = MaterialTheme.shapes.medium
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            EmojiAvatar(emoji = friend.emoji, colorIndex = friend.colorIndex)
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (friend.nickname.isNotBlank()) "${friend.name} (${friend.nickname})" else friend.name,
+                    style = MaterialTheme.typography.titleMedium
+                )
+                TagPill(friend.roleTag, SunsetCoral)
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Default.DeleteOutline, contentDescription = "Remove friend", modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditCrewProfileDialog(
+    crewName: String,
+    myName: String,
+    myEmoji: String,
+    currency: String,
+    canEditCrew: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String, String) -> Unit
+) {
+    var cName by remember { mutableStateOf(crewName) }
+    var mName by remember { mutableStateOf(myName) }
+    var mEmoji by remember { mutableStateOf(myEmoji) }
+    var cur by remember { mutableStateOf(currency) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Profile & Crew Settings") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (canEditCrew) {
+                    OutlinedTextField(value = cName, onValueChange = { cName = it }, label = { Text("Crew Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+                OutlinedTextField(value = mName, onValueChange = { mName = it }, label = { Text("Your Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("😎", "😄", "🥳", "🫶", "🎧", "🔥", "🌙", "☕").forEach { e ->
+                        FilterChip(selected = mEmoji == e, onClick = { mEmoji = e }, label = { Text(e) })
+                    }
+                }
+                if (canEditCrew) {
+                    Text("Currency for Splits", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("₱", "$", "€", "£", "¥").forEach { sym ->
+                            FilterChip(selected = cur == sym, onClick = { cur = sym }, label = { Text(sym) })
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { Button(onClick = { onSave(cName, mName, mEmoji, cur) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddFriendDialog(
+    defaultColor: Int,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String, String, Int) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var nick by remember { mutableStateOf("") }
+    var emoji by remember { mutableStateOf("😄") }
+    var role by remember { mutableStateOf("Crew") }
+    var colorIdx by remember { mutableIntStateOf(defaultColor) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Friend") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = nick, onValueChange = { nick = it }, label = { Text("Nickname (Optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("😄", "🤩", "🍕", "🎧", "🚗", "📸", "😴", "🦉").forEach { e ->
+                        FilterChip(selected = emoji == e, onClick = { emoji = e }, label = { Text(e) })
+                    }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Crew", "Driver", "Foodie", "DJ", "Photographer", "Always Late").forEach { r ->
+                        FilterChip(selected = role == r, onClick = { role = r }, label = { Text(r) })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onSave(name, nick, emoji, role, colorIdx) }, enabled = name.isNotBlank()) { Text("Add") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddExpenseDialog(
+    members: List<String>,
+    currency: String,
+    onDismiss: () -> Unit,
+    onSave: (String, String, Double, List<String>, String) -> Unit
+) {
+    var title by remember { mutableStateOf("") }
+    var amountText by remember { mutableStateOf("") }
+    var payer by remember { mutableStateOf(members.firstOrNull() ?: "You") }
+    var splitSelection by remember { mutableStateOf(members.toSet()) }
+    var place by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Log Shared Bill") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("What was it?") }, placeholder = { Text("e.g., Pizza, Grab ride") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { v -> amountText = v.filter { it.isDigit() || it == '.' } },
+                    label = { Text("Amount ($currency)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("Paid by", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    members.forEach { m -> FilterChip(selected = payer == m, onClick = { payer = m }, label = { Text(m) }) }
+                }
+                Text("Split among", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    members.forEach { m ->
+                        val selected = m in splitSelection
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                splitSelection = if (selected && splitSelection.size > 1) splitSelection - m else splitSelection + m
+                            },
+                            label = { Text(m) }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            val amt = amountText.toDoubleOrNull() ?: 0.0
+            Button(
+                onClick = { onSave(title, payer, amt, splitSelection.toList(), place) },
+                enabled = title.isNotBlank() && amt > 0.0
+            ) {
+                Text("Save Bill")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}

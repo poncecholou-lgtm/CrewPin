@@ -1,0 +1,1079 @@
+package com.example.data.repository
+
+import android.content.Context
+import com.example.R
+import com.example.data.firebase.OperationType
+import com.example.data.firebase.handleFirestoreError
+import com.example.data.firebase.unwrapFirestoreError
+import com.example.data.local.*
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.random.Random
+
+data class SettlementTransfer(
+    val fromName: String,
+    val toName: String,
+    val amount: Double
+)
+
+data class CrewAward(
+    val title: String,
+    val emoji: String,
+    val winnerName: String,
+    val statLabel: String
+)
+
+class CrewPinRepository(
+    private val db: FirebaseFirestore,
+    private val auth: FirebaseAuth = Firebase.auth
+) {
+    constructor(context: Context) : this(
+        FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        )
+    )
+
+    private fun requireUserId(): String =
+        auth.currentUser?.uid
+            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+
+    private fun crewCol(crewId: String, name: String) =
+        db.collection("crews").document(crewId).collection(name)
+
+    private fun generateInviteCode(): String {
+        val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        val suffix = (1..6).map { chars[Random.nextInt(chars.length)] }.joinToString("")
+        return "CREW-$suffix"
+    }
+
+    private fun <T> safeSnapshotFlow(
+        path: String,
+        query: Query,
+        clazz: Class<T>,
+        expectedUid: String
+    ): Flow<List<T>> = query.snapshots()
+        .map { snapshot ->
+            snapshot.toObjects(clazz, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        }
+        .catch { error ->
+            val firestoreError = unwrapFirestoreError(error)
+            if (firestoreError == null && error is CancellationException) throw error
+            val toLog = firestoreError ?: (error as? Exception)
+            if (toLog != null && auth.currentUser?.uid == expectedUid) {
+                handleFirestoreError(toLog, OperationType.LIST, path)
+            }
+            throw error
+        }
+
+    // ---- User Profile ----
+    fun observeUserProfile(uid: String): Flow<UserProfileDoc?> = flow {
+        val path = "users/$uid"
+        emitAll(
+            db.collection("users").document(uid).snapshots()
+                .map { snap ->
+                    if (!snap.exists()) null
+                    else snap.toObject(UserProfileDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val firestoreError = unwrapFirestoreError(error)
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val toLog = firestoreError ?: (error as? Exception)
+                    if (toLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(toLog, OperationType.GET, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun ensureUserProfile(
+        displayName: String,
+        email: String?,
+        defaultCurrency: String
+    ): Result<UserProfileDoc> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val ref = db.collection("users").document(uid)
+            docPath = ref.path
+            val snap = ref.get().await()
+            if (snap.exists()) {
+                val profile = snap.toObject(UserProfileDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    ?: UserProfileDoc(id = uid, userId = uid, displayName = displayName.take(50).ifBlank { "You" })
+                Result.success(profile)
+            } else {
+                val cleanName = displayName.trim().ifBlank { "You" }.take(50)
+                val payload = mapOf<String, Any?>(
+                    "userId" to uid,
+                    "displayName" to cleanName,
+                    "emoji" to "😎",
+                    "email" to email?.trim()?.takeIf { it.isNotBlank() }?.take(160),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null }
+                ref.set(payload).await()
+                Result.success(
+                    UserProfileDoc(
+                        id = uid,
+                        userId = uid,
+                        displayName = cleanName,
+                        emoji = "😎",
+                        email = email
+                    )
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateUserProfile(
+        displayName: String,
+        emoji: String,
+        activeCrewId: String? = null
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val ref = db.collection("users").document(uid)
+            docPath = ref.path
+            val updates = mutableMapOf<String, Any>(
+                "displayName" to displayName.trim().ifBlank { "You" }.take(50),
+                "emoji" to emoji.trim().ifBlank { "😎" }.take(12),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (!activeCrewId.isNullOrBlank()) {
+                updates["activeCrewId"] = activeCrewId.take(128)
+            }
+            ref.update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setActiveCrewId(crewId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val ref = db.collection("users").document(uid)
+            docPath = ref.path
+            ref.update(
+                mapOf(
+                    "activeCrewId" to crewId.take(128),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // ---- Crews ----
+    fun observeMyCrews(uid: String): Flow<List<CrewDoc>> = safeSnapshotFlow(
+        path = "crews",
+        query = db.collection("crews").whereArrayContains("memberUids", uid),
+        clazz = CrewDoc::class.java,
+        expectedUid = uid
+    )
+
+    suspend fun createCrew(
+        name: String,
+        currencySymbol: String
+    ): Result<CrewDoc> {
+        var docPath = "crews"
+        return try {
+            val uid = requireUserId()
+            val cleanName = name.trim().ifBlank { "My Crew" }.take(60)
+            val cleanCurrency = currencySymbol.trim().ifBlank { "$" }.take(4)
+            val crewRef = db.collection("crews").document()
+            docPath = crewRef.path
+            val inviteCode = generateInviteCode()
+            val inviteRef = db.collection("crewInvites").document(inviteCode)
+
+            val batch = db.batch()
+            batch.set(
+                crewRef,
+                mapOf(
+                    "ownerId" to uid,
+                    "name" to cleanName,
+                    "inviteCode" to inviteCode,
+                    "currencySymbol" to cleanCurrency,
+                    "memberUids" to listOf(uid),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.set(
+                inviteRef,
+                mapOf(
+                    "crewId" to crewRef.id,
+                    "crewName" to cleanName,
+                    "ownerId" to uid,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.commit().await()
+
+            setActiveCrewId(crewRef.id)
+            Result.success(
+                CrewDoc(
+                    id = crewRef.id,
+                    ownerId = uid,
+                    name = cleanName,
+                    inviteCode = inviteCode,
+                    currencySymbol = cleanCurrency,
+                    memberUids = listOf(uid)
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun joinCrewByInviteCode(rawCode: String): Result<String> {
+        val code = rawCode.trim().uppercase(Locale.US)
+        if (!code.matches(Regex("^[A-Z0-9\\-]{4,16}$"))) {
+            return Result.failure(IllegalArgumentException("Enter a valid invite code (like CREW-AB12CD)."))
+        }
+        var docPath = "crewInvites/$code"
+        return try {
+            val uid = requireUserId()
+            val inviteSnap = db.collection("crewInvites").document(code).get().await()
+            if (!inviteSnap.exists()) {
+                return Result.failure(IllegalArgumentException("Invite code not found. Double-check with your friend."))
+            }
+            val crewId = inviteSnap.getString("crewId")
+                ?: return Result.failure(IllegalStateException("Invite is missing crew info."))
+            val crewName = inviteSnap.getString("crewName") ?: "Crew"
+            docPath = "crews/$crewId"
+
+            val crewRef = db.collection("crews").document(crewId)
+            val claimRef = crewRef.collection("joinClaims").document(uid)
+
+            val batch = db.batch()
+            batch.set(
+                claimRef,
+                mapOf(
+                    "userId" to uid,
+                    "code" to code,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.update(
+                crewRef,
+                mapOf(
+                    "memberUids" to FieldValue.arrayUnion(uid),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.commit().await()
+            setActiveCrewId(crewId)
+            Result.success(crewName)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCrewSettings(crewId: String, name: String, currencySymbol: String): Result<Unit> {
+        val docPath = "crews/$crewId"
+        return try {
+            requireUserId()
+            db.collection("crews").document(crewId).update(
+                mapOf(
+                    "name" to name.trim().ifBlank { "My Crew" }.take(60),
+                    "currencySymbol" to currencySymbol.trim().ifBlank { "$" }.take(4),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun leaveCrew(crewId: String): Result<Unit> {
+        val docPath = "crews/$crewId"
+        return try {
+            val uid = requireUserId()
+            db.collection("crews").document(crewId).update(
+                mapOf(
+                    "memberUids" to FieldValue.arrayRemove(uid),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // ---- Observation Flows (crew-scoped) ----
+    fun observeFriends(crewId: String, uid: String): Flow<List<FriendEntity>> =
+        safeSnapshotFlow("crews/$crewId/friends", crewCol(crewId, "friends"), FriendEntity::class.java, uid)
+            .map { list -> list.sortedBy { it.name.lowercase(Locale.getDefault()) } }
+
+    fun observePings(crewId: String, uid: String): Flow<List<LocationPingEntity>> =
+        safeSnapshotFlow("crews/$crewId/pings", crewCol(crewId, "pings"), LocationPingEntity::class.java, uid)
+            .map { list -> list.sortedByDescending { it.createdAtMs } }
+
+    fun observeSpots(crewId: String, uid: String): Flow<List<SpotEntity>> =
+        safeSnapshotFlow("crews/$crewId/spots", crewCol(crewId, "spots"), SpotEntity::class.java, uid)
+            .map { list -> list.sortedByDescending { it.createdAtMs } }
+
+    fun observeMemories(crewId: String, uid: String): Flow<List<MemoryEntity>> =
+        safeSnapshotFlow("crews/$crewId/memories", crewCol(crewId, "memories"), MemoryEntity::class.java, uid)
+            .map { list -> list.sortedByDescending { it.createdAtMs } }
+
+    fun observeQuotes(crewId: String, uid: String): Flow<List<QuoteEntity>> =
+        safeSnapshotFlow("crews/$crewId/quotes", crewCol(crewId, "quotes"), QuoteEntity::class.java, uid)
+            .map { list -> list.sortedByDescending { it.createdAtMs } }
+
+    fun observeJokes(crewId: String, uid: String): Flow<List<InsideJokeEntity>> =
+        safeSnapshotFlow("crews/$crewId/jokes", crewCol(crewId, "jokes"), InsideJokeEntity::class.java, uid)
+            .map { list -> list.sortedByDescending { it.useCount } }
+
+    fun observeCapsules(crewId: String, uid: String): Flow<List<TimeCapsuleEntity>> =
+        safeSnapshotFlow("crews/$crewId/capsules", crewCol(crewId, "capsules"), TimeCapsuleEntity::class.java, uid)
+            .map { list -> list.sortedBy { it.unlockAtMs } }
+
+    fun observeJamTracks(crewId: String, uid: String): Flow<List<JamTrackEntity>> =
+        safeSnapshotFlow("crews/$crewId/jamTracks", crewCol(crewId, "jamTracks"), JamTrackEntity::class.java, uid)
+            .map { list -> list.sortedWith(compareByDescending<JamTrackEntity> { it.playing }.thenByDescending { it.votes }.thenByDescending { it.createdAtMs }) }
+
+    fun observeMovies(crewId: String, uid: String): Flow<List<MovieNightEntity>> =
+        safeSnapshotFlow("crews/$crewId/movies", crewCol(crewId, "movies"), MovieNightEntity::class.java, uid)
+            .map { list -> list.sortedWith(compareBy<MovieNightEntity> { it.watched }.thenByDescending { it.votes }.thenByDescending { it.createdAtMs }) }
+
+    fun observePolls(crewId: String, uid: String): Flow<List<PollEntity>> =
+        safeSnapshotFlow("crews/$crewId/polls", crewCol(crewId, "polls"), PollEntity::class.java, uid)
+            .map { list -> list.sortedByDescending { it.createdAtMs } }
+
+    fun observeCountdowns(crewId: String, uid: String): Flow<List<CountdownEntity>> =
+        safeSnapshotFlow("crews/$crewId/countdowns", crewCol(crewId, "countdowns"), CountdownEntity::class.java, uid)
+            .map { list -> list.sortedBy { it.targetAtMs } }
+
+    fun observeMessages(crewId: String, uid: String): Flow<List<CrewMessageEntity>> =
+        safeSnapshotFlow("crews/$crewId/messages", crewCol(crewId, "messages"), CrewMessageEntity::class.java, uid)
+            .map { list -> list.sortedBy { it.createdAtMs } }
+
+    fun observeExpenses(crewId: String, uid: String): Flow<List<ExpenseEntity>> =
+        safeSnapshotFlow("crews/$crewId/expenses", crewCol(crewId, "expenses"), ExpenseEntity::class.java, uid)
+            .map { list -> list.sortedByDescending { it.createdAtMs } }
+
+    // ---- Generic Safe Helpers ----
+    private suspend fun createDoc(crewId: String, collection: String, fields: Map<String, Any?>): Result<String> {
+        var docPath = "crews/$crewId/$collection"
+        return try {
+            val uid = requireUserId()
+            val ref = crewCol(crewId, collection).document()
+            docPath = ref.path
+            val payload = fields.toMutableMap().apply {
+                put("userId", uid)
+                put("createdAt", FieldValue.serverTimestamp())
+                put("updatedAt", FieldValue.serverTimestamp())
+            }.filterValues { it != null }
+            ref.set(payload).await()
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun updateDoc(crewId: String, collection: String, id: String, fields: Map<String, Any?>): Result<Unit> {
+        val docPath = "crews/$crewId/$collection/$id"
+        return try {
+            requireUserId()
+            require(id.isNotBlank()) { "Document ID cannot be blank" }
+            val payload = fields.toMutableMap().apply {
+                put("updatedAt", FieldValue.serverTimestamp())
+            }.filterValues { it != null }
+            crewCol(crewId, collection).document(id).update(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun deleteDoc(crewId: String, collection: String, id: String): Result<Unit> {
+        val docPath = "crews/$crewId/$collection/$id"
+        return try {
+            requireUserId()
+            require(id.isNotBlank()) { "Document ID cannot be blank" }
+            crewCol(crewId, collection).document(id).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // ---- Friends ----
+    suspend fun addFriend(
+        crewId: String,
+        name: String,
+        nickname: String,
+        emoji: String,
+        roleTag: String,
+        colorIndex: Int,
+        selfFlag: Boolean = false
+    ): Result<String> = createDoc(
+        crewId, "friends",
+        mapOf(
+            "name" to name.trim().take(50),
+            "nickname" to nickname.trim().take(40),
+            "emoji" to emoji.trim().ifBlank { "😄" }.take(12),
+            "roleTag" to roleTag.trim().ifBlank { "Crew" }.take(30),
+            "colorIndex" to colorIndex.coerceIn(0, 5),
+            "selfFlag" to selfFlag
+        )
+    )
+
+    suspend fun deleteFriend(crewId: String, id: String): Result<Unit> = deleteDoc(crewId, "friends", id)
+
+    // ---- Location Pings ----
+    private suspend fun deactivateMyLiveOut(crewId: String, uid: String) {
+        try {
+            val snap = crewCol(crewId, "pings")
+                .whereEqualTo("kind", PingKind.LIVE_OUT.name)
+                .whereEqualTo("userId", uid)
+                .get()
+                .await()
+            val batch = db.batch()
+            var hasChanges = false
+            for (doc in snap.documents) {
+                if (doc.getBoolean("active") == true) {
+                    batch.update(doc.reference, mapOf("active" to false, "updatedAt" to FieldValue.serverTimestamp()))
+                    hasChanges = true
+                }
+            }
+            if (hasChanges) batch.commit().await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "crews/$crewId/pings")
+        }
+    }
+
+    suspend fun startLiveOut(
+        crewId: String,
+        friendName: String,
+        emoji: String,
+        statusText: String,
+        durationMinutes: Int?,
+        latitude: Double?,
+        longitude: Double?,
+        mapX: Float,
+        mapY: Float
+    ): Result<String> {
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        deactivateMyLiveOut(crewId, uid)
+        val cleanStatus = statusText.trim().ifBlank { "Out & about" }.take(120)
+        val expires = durationMinutes?.let { System.currentTimeMillis() + it * 60_000L }
+        val res = createDoc(
+            crewId, "pings",
+            mapOf(
+                "friendName" to friendName.trim().ifBlank { "You" }.take(50),
+                "emoji" to emoji.trim().ifBlank { "📍" }.take(12),
+                "statusText" to cleanStatus,
+                "latitude" to latitude?.coerceIn(-90.0, 90.0),
+                "longitude" to longitude?.coerceIn(-180.0, 180.0),
+                "mapX" to mapX.toDouble().coerceIn(0.08, 0.92),
+                "mapY" to mapY.toDouble().coerceIn(0.10, 0.90),
+                "kind" to PingKind.LIVE_OUT.name,
+                "expiresAtMs" to expires,
+                "active" to true
+            )
+        )
+        if (res.isSuccess) {
+            postChatMessage(
+                crewId, friendName, emoji,
+                "I'm out: $cleanStatus" + (durationMinutes?.let { " (sharing for ${it / 60}h)" } ?: " (until off)"),
+                ChatKind.COME_THROUGH, "Live Location"
+            )
+        }
+        return res
+    }
+
+    suspend fun stopLiveOut(crewId: String): Result<Unit> = try {
+        val uid = requireUserId()
+        deactivateMyLiveOut(crewId, uid)
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "crews/$crewId/pings")
+        Result.failure(e)
+    }
+
+    suspend fun dropComeThroughPing(
+        crewId: String,
+        friendName: String,
+        emoji: String,
+        placeText: String,
+        durationMinutes: Int,
+        latitude: Double?,
+        longitude: Double?,
+        mapX: Float,
+        mapY: Float
+    ): Result<String> {
+        val cleanPlace = placeText.trim().ifBlank { "Come through!" }.take(120)
+        val expires = System.currentTimeMillis() + durationMinutes * 60_000L
+        val res = createDoc(
+            crewId, "pings",
+            mapOf(
+                "friendName" to friendName.trim().ifBlank { "You" }.take(50),
+                "emoji" to emoji.trim().ifBlank { "📍" }.take(12),
+                "statusText" to cleanPlace,
+                "latitude" to latitude?.coerceIn(-90.0, 90.0),
+                "longitude" to longitude?.coerceIn(-180.0, 180.0),
+                "mapX" to mapX.toDouble().coerceIn(0.08, 0.92),
+                "mapY" to mapY.toDouble().coerceIn(0.10, 0.90),
+                "kind" to PingKind.COME_THROUGH.name,
+                "expiresAtMs" to expires,
+                "active" to true
+            )
+        )
+        if (res.isSuccess) {
+            postChatMessage(
+                crewId, friendName, emoji,
+                "Pull up! $cleanPlace (${durationMinutes}m)",
+                ChatKind.COME_THROUGH, "Meetup Pin"
+            )
+        }
+        return res
+    }
+
+    suspend fun checkInHomeSafe(
+        crewId: String,
+        friendName: String,
+        emoji: String,
+        note: String = "Made it home safe!"
+    ): Result<String> {
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        deactivateMyLiveOut(crewId, uid)
+        val cleanNote = note.trim().ifBlank { "Made it home safe!" }.take(120)
+        val res = createDoc(
+            crewId, "pings",
+            mapOf(
+                "friendName" to friendName.trim().ifBlank { "You" }.take(50),
+                "emoji" to "✅",
+                "statusText" to cleanNote,
+                "mapX" to 0.5,
+                "mapY" to 0.5,
+                "kind" to PingKind.HOME_SAFE.name,
+                "active" to false
+            )
+        )
+        if (res.isSuccess) {
+            postChatMessage(crewId, friendName, emoji, cleanNote, ChatKind.HOME_SAFE, "Home Safe")
+        }
+        return res
+    }
+
+    suspend fun deletePing(crewId: String, id: String): Result<Unit> = deleteDoc(crewId, "pings", id)
+
+    // ---- Spots ----
+    suspend fun addSpot(
+        crewId: String,
+        name: String,
+        category: SpotCategory,
+        note: String,
+        rating: Int,
+        addedBy: String,
+        latitude: Double?,
+        longitude: Double?,
+        mapX: Float,
+        mapY: Float
+    ): Result<String> = createDoc(
+        crewId, "spots",
+        mapOf(
+            "name" to name.trim().take(80),
+            "category" to category.name,
+            "note" to note.trim().take(300),
+            "rating" to rating.coerceIn(1, 5),
+            "addedBy" to addedBy.trim().ifBlank { "You" }.take(50),
+            "latitude" to latitude?.coerceIn(-90.0, 90.0),
+            "longitude" to longitude?.coerceIn(-180.0, 180.0),
+            "mapX" to mapX.toDouble().coerceIn(0.08, 0.92),
+            "mapY" to mapY.toDouble().coerceIn(0.10, 0.90)
+        )
+    )
+
+    suspend fun deleteSpot(crewId: String, id: String): Result<Unit> = deleteDoc(crewId, "spots", id)
+
+    // ---- Memories ----
+    suspend fun addMemory(
+        crewId: String,
+        title: String,
+        story: String,
+        photoUri: String?,
+        locationLabel: String,
+        tag: String,
+        addedBy: String,
+        addedByEmoji: String,
+        latitude: Double?,
+        longitude: Double?,
+        mapX: Float,
+        mapY: Float
+    ): Result<String> {
+        val cleanTitle = title.trim().take(80)
+        val cleanTag = tag.trim().ifBlank { "#CoreMemory" }.take(40)
+        val cleanLoc = locationLabel.trim().take(100)
+        val res = createDoc(
+            crewId, "memories",
+            mapOf(
+                "title" to cleanTitle,
+                "story" to story.trim().take(1000),
+                "photoUri" to photoUri?.trim()?.takeIf { it.isNotBlank() }?.take(500),
+                "locationLabel" to cleanLoc,
+                "tag" to cleanTag,
+                "addedBy" to addedBy.trim().ifBlank { "You" }.take(50),
+                "latitude" to latitude?.coerceIn(-90.0, 90.0),
+                "longitude" to longitude?.coerceIn(-180.0, 180.0),
+                "mapX" to mapX.toDouble().coerceIn(0.08, 0.92),
+                "mapY" to mapY.toDouble().coerceIn(0.10, 0.90)
+            )
+        )
+        if (res.isSuccess) {
+            postChatMessage(
+                crewId, addedBy, addedByEmoji,
+                "Pinned a memory: $cleanTitle" + if (cleanLoc.isNotBlank()) " @ $cleanLoc" else "",
+                ChatKind.MEMORY, cleanTag
+            )
+        }
+        return res
+    }
+
+    suspend fun deleteMemory(crewId: String, id: String): Result<Unit> = deleteDoc(crewId, "memories", id)
+
+    // ---- Quotes ----
+    suspend fun addQuote(
+        crewId: String,
+        quoteText: String,
+        speakerName: String,
+        contextNote: String,
+        locationLabel: String
+    ): Result<String> = createDoc(
+        crewId, "quotes",
+        mapOf(
+            "quoteText" to quoteText.trim().take(400),
+            "speakerName" to speakerName.trim().ifBlank { "Someone" }.take(50),
+            "contextNote" to contextNote.trim().take(200),
+            "locationLabel" to locationLabel.trim().take(100)
+        )
+    )
+
+    suspend fun deleteQuote(crewId: String, id: String): Result<Unit> = deleteDoc(crewId, "quotes", id)
+
+    // ---- Inside Jokes ----
+    suspend fun addJoke(
+        crewId: String,
+        title: String,
+        backstory: String,
+        startedBy: String
+    ): Result<String> = createDoc(
+        crewId, "jokes",
+        mapOf(
+            "title" to title.trim().take(80),
+            "backstory" to backstory.trim().take(600),
+            "startedBy" to startedBy.trim().ifBlank { "Crew" }.take(50),
+            "useCount" to 1
+        )
+    )
+
+    suspend fun incrementJokeCount(crewId: String, id: String): Result<Unit> =
+        updateDoc(crewId, "jokes", id, mapOf("useCount" to FieldValue.increment(1)))
+
+    suspend fun deleteJoke(crewId: String, id: String): Result<Unit> = deleteDoc(crewId, "jokes", id)
+
+    // ---- Time Capsules ----
+    suspend fun addCapsule(
+        crewId: String,
+        title: String,
+        message: String,
+        photoUri: String?,
+        createdBy: String,
+        unlockAtMs: Long
+    ): Result<String> = createDoc(
+        crewId, "capsules",
+        mapOf(
+            "title" to title.trim().take(80),
+            "message" to message.trim().take(1000),
+            "photoUri" to photoUri?.trim()?.takeIf { it.isNotBlank() }?.take(500),
+            "createdBy" to createdBy.trim().ifBlank { "You" }.take(50),
+            "unlockAtMs" to unlockAtMs,
+            "opened" to false
+        )
+    )
+
+    suspend fun openCapsule(crewId: String, capsule: TimeCapsuleEntity): Result<Unit> {
+        if (System.currentTimeMillis() < capsule.unlockAtMs) {
+            return Result.failure(IllegalStateException("This time capsule is still sealed."))
+        }
+        return updateDoc(crewId, "capsules", capsule.id, mapOf("opened" to true))
+    }
+
+    suspend fun deleteCapsule(crewId: String, id: String): Result<Unit> = deleteDoc(crewId, "capsules", id)
+
+    // ---- Music Jams ----
+    suspend fun addJamTrack(
+        crewId: String,
+        title: String,
+        artist: String,
+        addedBy: String,
+        addedByEmoji: String,
+        mood: String,
+        linkUrl: String,
+        sessionName: String = "Main Jam"
+    ): Result<String> {
+        val cleanTitle = title.trim().take(100)
+        val cleanArtist = artist.trim().take(100)
+        val cleanMood = mood.trim().ifBlank { "Chill" }.take(30)
+        val res = createDoc(
+            crewId, "jamTracks",
+            mapOf(
+                "title" to cleanTitle,
+                "artist" to cleanArtist,
+                "addedBy" to addedBy.trim().ifBlank { "You" }.take(50),
+                "mood" to cleanMood,
+                "linkUrl" to linkUrl.trim().take(300),
+                "votes" to 1,
+                "playing" to false,
+                "sessionName" to sessionName.trim().ifBlank { "Main Jam" }.take(60)
+            )
+        )
+        if (res.isSuccess) {
+            postChatMessage(
+                crewId, addedBy, addedByEmoji,
+                "Queued \"$cleanTitle\" by ${cleanArtist.ifBlank { "Unknown" }}",
+                ChatKind.JAM, cleanMood
+            )
+        }
+        return res
+    }
+
+    suspend fun voteJamTrack(crewId: String, id: String): Result<Unit> =
+        updateDoc(crewId, "jamTracks", id, mapOf("votes" to FieldValue.increment(1)))
+
+    suspend fun setNowPlaying(crewId: String, id: String): Result<Unit> = try {
+        requireUserId()
+        val snap = crewCol(crewId, "jamTracks").get().await()
+        val batch = db.batch()
+        for (doc in snap.documents) {
+            val shouldPlay = doc.id == id
+            if ((doc.getBoolean("playing") == true) != shouldPlay) {
+                batch.update(doc.reference, mapOf("playing" to shouldPlay, "updatedAt" to FieldValue.serverTimestamp()))
+            }
+        }
+        batch.commit().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "crews/$crewId/jamTracks/$id")
+        Result.failure(e)
+    }
+
+    suspend fun stopNowPlaying(crewId: String): Result<Unit> = try {
+        requireUserId()
+        val snap = crewCol(crewId, "jamTracks").get().await()
+        val batch = db.batch()
+        var hasChanges = false
+        for (doc in snap.documents) {
+            if (doc.getBoolean("playing") == true) {
+                batch.update(doc.reference, mapOf("playing" to false, "updatedAt" to FieldValue.serverTimestamp()))
+                hasChanges = true
+            }
+        }
+        if (hasChanges) batch.commit().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "crews/$crewId/jamTracks")
+        Result.failure(e)
+    }
+
+    suspend fun deleteJamTrack(crewId: String, id: String): Result<Unit> = deleteDoc(crewId, "jamTracks", id)
+
+    // ---- Movie Nights ----
+    suspend fun addMovie(
+        crewId: String,
+        title: String,
+        genre: String,
+        platform: String,
+        suggestedBy: String,
+        suggestedByEmoji: String,
+        scheduledAtMs: Long?
+    ): Result<String> {
+        val cleanTitle = title.trim().take(120)
+        val cleanGenre = genre.trim().ifBlank { "Comedy" }.take(40)
+        val cleanPlatform = platform.trim().ifBlank { "Netflix" }.take(40)
+        val res = createDoc(
+            crewId, "movies",
+            mapOf(
+                "title" to cleanTitle,
+                "genre" to cleanGenre,
+                "platform" to cleanPlatform,
+                "suggestedBy" to suggestedBy.trim().ifBlank { "You" }.take(50),
+                "votes" to 1,
+                "scheduledAtMs" to scheduledAtMs,
+                "watched" to false,
+                "rating" to 0,
+                "crewReview" to ""
+            )
+        )
+        if (res.isSuccess) {
+            postChatMessage(
+                crewId, suggestedBy, suggestedByEmoji,
+                "Suggested movie night: \"$cleanTitle\" ($cleanPlatform)",
+                ChatKind.MOVIE, cleanGenre
+            )
+        }
+        return res
+    }
+
+    suspend fun voteMovie(crewId: String, id: String): Result<Unit> =
+        updateDoc(crewId, "movies", id, mapOf("votes" to FieldValue.increment(1)))
+
+    suspend fun markMovieWatched(crewId: String, id: String, rating: Int, review: String): Result<Unit> =
+        updateDoc(
+            crewId, "movies", id,
+            mapOf(
+                "watched" to true,
+                "rating" to rating.coerceIn(1, 5),
+                "crewReview" to review.trim().take(500)
+            )
+        )
+
+    suspend fun deleteMovie(crewId: String, id: String): Result<Unit> = deleteDoc(crewId, "movies", id)
+
+    // ---- Polls ----
+    suspend fun addPoll(
+        crewId: String,
+        question: String,
+        options: List<String>,
+        createdBy: String
+    ): Result<String> {
+        val clean = options.map { it.trim().take(80) }.filter { it.isNotBlank() }.distinct().take(8)
+        if (clean.size < 2) {
+            return Result.failure(IllegalArgumentException("Add at least 2 poll options."))
+        }
+        return createDoc(
+            crewId, "polls",
+            mapOf(
+                "question" to question.trim().take(200),
+                "options" to clean,
+                "voteCounts" to List(clean.size) { 0 },
+                "createdBy" to createdBy.trim().ifBlank { "You" }.take(50)
+            )
+        )
+    }
+
+    suspend fun votePoll(crewId: String, poll: PollEntity, optionIndex: Int): Result<Unit> {
+        val counts = poll.safeVoteCounts.toMutableList()
+        if (optionIndex !in counts.indices) return Result.success(Unit)
+        counts[optionIndex] = counts[optionIndex] + 1
+        return updateDoc(crewId, "polls", poll.id, mapOf("voteCounts" to counts))
+    }
+
+    suspend fun deletePoll(crewId: String, id: String): Result<Unit> = deleteDoc(crewId, "polls", id)
+
+    // ---- Countdowns ----
+    suspend fun addCountdown(crewId: String, title: String, emoji: String, targetAtMs: Long): Result<String> =
+        createDoc(
+            crewId, "countdowns",
+            mapOf(
+                "title" to title.trim().take(80),
+                "emoji" to emoji.trim().ifBlank { "🎉" }.take(12),
+                "targetAtMs" to targetAtMs
+            )
+        )
+
+    suspend fun deleteCountdown(crewId: String, id: String): Result<Unit> = deleteDoc(crewId, "countdowns", id)
+
+    // ---- Chat ----
+    suspend fun postChatMessage(
+        crewId: String,
+        senderName: String,
+        senderEmoji: String,
+        content: String,
+        kind: ChatKind = ChatKind.TEXT,
+        refLabel: String = ""
+    ): Result<String> = createDoc(
+        crewId, "messages",
+        mapOf(
+            "senderName" to senderName.trim().ifBlank { "You" }.take(50),
+            "senderEmoji" to senderEmoji.trim().ifBlank { "😄" }.take(12),
+            "content" to content.trim().take(1000),
+            "kind" to kind.name,
+            "refLabel" to refLabel.trim().take(60),
+            "reactions" to emptyList<String>()
+        )
+    )
+
+    suspend fun toggleReaction(crewId: String, message: CrewMessageEntity, emoji: String): Result<Unit> {
+        val current = message.reactions.toMutableList()
+        if (emoji in current) current.remove(emoji) else if (current.size < 20) current.add(emoji)
+        return updateDoc(crewId, "messages", message.id, mapOf("reactions" to current))
+    }
+
+    suspend fun deleteChatMessage(crewId: String, id: String): Result<Unit> = deleteDoc(crewId, "messages", id)
+
+    // ---- Expenses ----
+    suspend fun addExpense(
+        crewId: String,
+        title: String,
+        paidBy: String,
+        paidByEmoji: String,
+        amount: Double,
+        splitAmong: List<String>,
+        linkedPlace: String,
+        currencySymbol: String
+    ): Result<String> {
+        val cleanPayer = paidBy.trim().ifBlank { "You" }.take(50)
+        val cleanSplit = splitAmong.map { it.trim().take(50) }.filter { it.isNotBlank() }.distinct()
+            .ifEmpty { listOf(cleanPayer) }.take(50)
+        val cleanAmount = amount.coerceIn(0.01, 10_000_000.0)
+        val cleanTitle = title.trim().take(100)
+        val res = createDoc(
+            crewId, "expenses",
+            mapOf(
+                "title" to cleanTitle,
+                "paidBy" to cleanPayer,
+                "amount" to cleanAmount,
+                "splitAmong" to cleanSplit,
+                "linkedPlace" to linkedPlace.trim().take(100)
+            )
+        )
+        if (res.isSuccess) {
+            postChatMessage(
+                crewId, cleanPayer, paidByEmoji,
+                "$cleanPayer covered $currencySymbol${String.format(Locale.US, "%.2f", cleanAmount)} for $cleanTitle (split ${cleanSplit.size} ways)",
+                ChatKind.EXPENSE, "Who Paid"
+            )
+        }
+        return res
+    }
+
+    suspend fun deleteExpense(crewId: String, id: String): Result<Unit> = deleteDoc(crewId, "expenses", id)
+
+    companion object {
+        fun calculateSettlements(expenses: List<ExpenseEntity>): List<SettlementTransfer> {
+            val balances = mutableMapOf<String, Double>()
+            for (expense in expenses) {
+                val participants = expense.splitAmong
+                if (participants.isEmpty()) continue
+                val share = expense.amount / participants.size
+                balances[expense.paidBy] = (balances[expense.paidBy] ?: 0.0) + expense.amount
+                for (person in participants) {
+                    balances[person] = (balances[person] ?: 0.0) - share
+                }
+            }
+            val debtors = balances.filter { it.value < -0.01 }
+                .map { it.key to -it.value }
+                .toMutableList()
+            val creditors = balances.filter { it.value > 0.01 }
+                .map { it.key to it.value }
+                .toMutableList()
+
+            debtors.sortByDescending { it.second }
+            creditors.sortByDescending { it.second }
+
+            val transfers = mutableListOf<SettlementTransfer>()
+            var i = 0
+            var j = 0
+            while (i < debtors.size && j < creditors.size) {
+                val (debtor, debtAmt) = debtors[i]
+                val (creditor, credAmt) = creditors[j]
+                val settle = min(debtAmt, credAmt)
+                if (settle >= 0.01) {
+                    transfers.add(SettlementTransfer(debtor, creditor, settle))
+                }
+                val remDebt = debtAmt - settle
+                val remCred = credAmt - settle
+                debtors[i] = debtor to remDebt
+                creditors[j] = creditor to remCred
+                if (abs(remDebt) < 0.01) i++
+                if (abs(remCred) < 0.01) j++
+            }
+            return transfers
+        }
+
+        fun calculateAwards(
+            quotes: List<QuoteEntity>,
+            memories: List<MemoryEntity>,
+            tracks: List<JamTrackEntity>,
+            pings: List<LocationPingEntity>,
+            expenses: List<ExpenseEntity>
+        ): List<CrewAward> {
+            val awards = mutableListOf<CrewAward>()
+            quotes.groupingBy { it.speakerName }.eachCount().maxByOrNull { it.value }?.let {
+                awards.add(CrewAward("Most Quotable", "💬", it.key, "${it.value} quotes"))
+            }
+            memories.groupingBy { it.addedBy }.eachCount().maxByOrNull { it.value }?.let {
+                awards.add(CrewAward("Memory Keeper", "📸", it.key, "${it.value} pinned"))
+            }
+            tracks.groupingBy { it.addedBy }.eachCount().maxByOrNull { it.value }?.let {
+                awards.add(CrewAward("Crew DJ", "🎧", it.key, "${it.value} tracks"))
+            }
+            pings.filter { it.pingKind == PingKind.HOME_SAFE }
+                .groupingBy { it.friendName }.eachCount().maxByOrNull { it.value }?.let {
+                    awards.add(CrewAward("Safe & Sound", "🛡️", it.key, "${it.value} check-ins"))
+                }
+            expenses.groupBy { it.paidBy }
+                .mapValues { e -> e.value.sumOf { it.amount } }
+                .maxByOrNull { it.value }?.let {
+                    awards.add(CrewAward("Snack Sponsor", "🍕", it.key, "${String.format(Locale.US, "%.0f", it.value)} fronted"))
+                }
+            return awards
+        }
+    }
+}

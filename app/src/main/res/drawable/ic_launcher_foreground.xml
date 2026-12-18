@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_relaykey_foreground_1797606338520"
+        android:drawable="@drawable/ic_crewpin_foreground_1797619863854"
         android:gravity="center" />
 </layer-list>

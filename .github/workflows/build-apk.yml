@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  build-debug-apk:
+  build-apk:
     runs-on: ubuntu-latest
 
     steps:
@@ -70,21 +70,39 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
 
-      - name: Copy APK for release download
-        run: cp app/build/outputs/apk/debug/app-debug.apk RelayKey-debug.apk
+      - name: Prepare release artifacts directory
+        run: |
+          mkdir -p release-assets
+          cp app/build/outputs/apk/debug/app-debug.apk release-assets/CrewPin-debug.apk
 
-      - name: Upload Debug APK artifact
+      - name: Build Signed Release APK (when signing secrets are configured)
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+            export KEYSTORE_PATH="$PWD/my-upload-key.jks"
+            ./gradlew :app:assembleRelease --stacktrace
+            cp app/build/outputs/apk/release/app-release.apk release-assets/CrewPin-release.apk
+            rm -f my-upload-key.jks
+          else
+            echo "Release signing secrets not set; skipping signed release APK and publishing CrewPin-debug.apk (registered with Firebase Google Sign-In)."
+          fi
+
+      - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: RelayKey-debug-apk
-          path: RelayKey-debug.apk
+          name: CrewPin-apks
+          path: release-assets/*.apk
           if-no-files-found: error
 
-      - name: Publish APK to public GitHub Release
+      - name: Publish APKs to public GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: RelayKey Latest Build
-          body: "Direct public APK download for RelayKey. Tap RelayKey-debug.apk below to install on Android."
-          files: RelayKey-debug.apk
+          name: CrewPin Latest Build
+          body: "Direct APK download for CrewPin. Tap CrewPin-debug.apk below to install on Android (matching the Firebase SHA-1 for Google Sign-In), or CrewPin-release.apk if release signing secrets are configured."
+          files: release-assets/*.apk
           make_latest: true

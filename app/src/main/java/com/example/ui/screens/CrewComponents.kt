@@ -1,0 +1,203 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.ui.theme.CrewPalette
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+fun formatDateShort(ms: Long): String =
+    SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(ms))
+
+fun formatDateTimeShort(ms: Long): String =
+    SimpleDateFormat("MMM d • h:mm a", Locale.getDefault()).format(Date(ms))
+
+fun formatTimeOnly(ms: Long): String =
+    SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(ms))
+
+fun formatRemaining(targetMs: Long): String {
+    val diff = targetMs - System.currentTimeMillis()
+    if (diff <= 0L) return "Ready now!"
+    val days = TimeUnit.MILLISECONDS.toDays(diff)
+    val hours = TimeUnit.MILLISECONDS.toHours(diff) % 24
+    val mins = TimeUnit.MILLISECONDS.toMinutes(diff) % 60
+    return when {
+        days >= 1L -> "${days}d ${hours}h left"
+        hours >= 1L -> "${hours}h ${mins}m left"
+        else -> "${mins.coerceAtLeast(1)}m left"
+    }
+}
+
+fun formatMoney(amount: Double, symbol: String): String =
+    "$symbol${String.format(Locale.US, "%.2f", amount)}"
+
+@Composable
+fun EmojiAvatar(
+    emoji: String,
+    colorIndex: Int = 0,
+    size: Dp = 42.dp,
+    modifier: Modifier = Modifier
+) {
+    val accent = CrewPalette[colorIndex.coerceIn(0, CrewPalette.lastIndex)]
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(accent.copy(alpha = 0.2f))
+            .border(1.5.dp, accent.copy(alpha = 0.65f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text = emoji, fontSize = (size.value * 0.48f).sp)
+    }
+}
+
+@Composable
+fun TagPill(
+    text: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(50),
+        color = accent.copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.38f))
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = accent,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+fun CrewEmptyCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    ctaLabel: String,
+    onCta: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Button(onClick = onCta) {
+                Text(ctaLabel)
+            }
+        }
+    }
+}
+
+@Composable
+fun LocalModeBanner(
+    isGuestMode: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isGuestMode) MaterialTheme.colorScheme.secondary
+                        else MaterialTheme.colorScheme.tertiary
+                    )
+            )
+            Text(
+                text = if (isGuestMode) {
+                    "Guest preview mode • Sample crew stored locally on this device."
+                } else {
+                    "Synced live with Firebase • Share your Crew invite code so friends can join."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+

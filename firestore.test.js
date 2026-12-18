@@ -1,0 +1,368 @@
+const {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} = require("@firebase/rules-unit-testing");
+const { test, before, after, beforeEach } = require("node:test");
+const fs = require("node:fs");
+
+let testEnv;
+const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
+const ALICE_UID = "alice_uid_123";
+const BOB_UID = "bob_uid_456";
+const EVE_UID = "eve_uid_789";
+const CREW_ID = "crew_weekend_1";
+const INVITE_CODE = "CREW-8F3A2B";
+
+const [emulatorHost, emulatorPortStr] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
+const emulatorPort = parseInt(emulatorPortStr, 10);
+
+function pastDate(msAgo = 5000) {
+  return new Date(Date.now() - msAgo);
+}
+
+async function seedCrewWithAlice() {
+  const created = pastDate(10000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("crews").doc(CREW_ID).set({
+      ownerId: ALICE_UID,
+      name: "Weekend Crew",
+      inviteCode: INVITE_CODE,
+      currencySymbol: "$",
+      memberUids: [ALICE_UID],
+      createdAt: created,
+      updatedAt: created,
+    });
+    await db.collection("crewInvites").doc(INVITE_CODE).set({
+      crewId: CREW_ID,
+      crewName: "Weekend Crew",
+      ownerId: ALICE_UID,
+      createdAt: created,
+    });
+  });
+}
+
+before(async () => {
+  const rules = fs.readFileSync("./firestore.rules", "utf8");
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: {
+      rules,
+      host: emulatorHost,
+      port: emulatorPort,
+    },
+  });
+});
+
+after(async () => {
+  if (testEnv) {
+    await testEnv.cleanup();
+  }
+});
+
+beforeEach(async () => {
+  if (testEnv) {
+    await testEnv.clearFirestore();
+  }
+});
+
+test("Unauthenticated users cannot read or write any collection", async () => {
+  await seedCrewWithAlice();
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  await assertFails(unauth.collection("users").doc(ALICE_UID).get());
+  await assertFails(unauth.collection("crews").doc(CREW_ID).get());
+  await assertFails(unauth.collection("crews").where("memberUids", "array-contains", ALICE_UID).get());
+  await assertFails(unauth.collection("crewInvites").doc(INVITE_CODE).get());
+  await assertFails(unauth.collection("crews").doc(CREW_ID).collection("memories").get());
+});
+
+test("User profiles are strictly isolated to owner UID", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = pastDate(5000);
+
+  await assertSucceeds(
+    alice.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice",
+      emoji: "😎",
+      email: "alice@example.com",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Partial update preserves immutable fields
+  await assertSucceeds(
+    alice.collection("users").doc(ALICE_UID).update({
+      activeCrewId: CREW_ID,
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Bob cannot read or modify Alice's private profile / email
+  await assertFails(bob.collection("users").doc(ALICE_UID).get());
+  await assertFails(bob.collection("users").doc(ALICE_UID).update({ displayName: "Hacked", updatedAt: pastDate(1000) }));
+
+  // Future timestamp rejected
+  await assertFails(
+    alice.collection("users").doc(ALICE_UID).update({
+      displayName: "TimeTravel",
+      updatedAt: new Date(Date.now() + 60000),
+    })
+  );
+});
+
+test("Crew creation, invite exact-lookup, and atomic join claim work; list on invites & unfiltered crews fail", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const eve = testEnv.authenticatedContext(EVE_UID).firestore();
+  const created = pastDate(10000);
+
+  const createBatch = alice.batch();
+  createBatch.set(alice.collection("crews").doc(CREW_ID), {
+    ownerId: ALICE_UID,
+    name: "Weekend Crew",
+    inviteCode: INVITE_CODE,
+    currencySymbol: "$",
+    memberUids: [ALICE_UID],
+    createdAt: created,
+    updatedAt: created,
+  });
+  createBatch.set(alice.collection("crewInvites").doc(INVITE_CODE), {
+    crewId: CREW_ID,
+    crewName: "Weekend Crew",
+    ownerId: ALICE_UID,
+    createdAt: created,
+  });
+  await assertSucceeds(createBatch.commit());
+
+  // Listing all invites or unfiltered crews must fail
+  await assertFails(bob.collection("crewInvites").get());
+  await assertFails(bob.collection("crews").get());
+
+  // Alice's scoped crew query succeeds
+  await assertSucceeds(
+    alice.collection("crews").where("memberUids", "array-contains", ALICE_UID).get()
+  );
+
+  // Exact invite lookup succeeds for Bob
+  await assertSucceeds(bob.collection("crewInvites").doc(INVITE_CODE).get());
+
+  // Eve cannot join with a wrong invite code
+  const badJoin = eve.batch();
+  badJoin.set(eve.collection("crews").doc(CREW_ID).collection("joinClaims").doc(EVE_UID), {
+    userId: EVE_UID,
+    code: "WRONG-9999",
+    createdAt: pastDate(2000),
+  });
+  badJoin.update(eve.collection("crews").doc(CREW_ID), {
+    memberUids: [ALICE_UID, EVE_UID],
+    updatedAt: pastDate(2000),
+  });
+  await assertFails(badJoin.commit());
+
+  // Eve cannot self-join without a claim
+  await assertFails(
+    eve.collection("crews").doc(CREW_ID).update({
+      memberUids: [ALICE_UID, EVE_UID],
+      updatedAt: pastDate(2000),
+    })
+  );
+
+  // Bob joins with valid atomic join claim
+  const goodJoin = bob.batch();
+  goodJoin.set(bob.collection("crews").doc(CREW_ID).collection("joinClaims").doc(BOB_UID), {
+    userId: BOB_UID,
+    code: INVITE_CODE,
+    createdAt: pastDate(2000),
+  });
+  goodJoin.update(bob.collection("crews").doc(CREW_ID), {
+    memberUids: [ALICE_UID, BOB_UID],
+    updatedAt: pastDate(2000),
+  });
+  await assertSucceeds(goodJoin.commit());
+
+  // Bob can now read the crew
+  await assertSucceeds(bob.collection("crews").doc(CREW_ID).get());
+  // Eve still cannot read the crew
+  await assertFails(eve.collection("crews").doc(CREW_ID).get());
+});
+
+test("Crew subcollections allow members and reject outsiders, extra @DocumentId 'id', and ghost fields", async () => {
+  await seedCrewWithAlice();
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const eve = testEnv.authenticatedContext(EVE_UID).firestore();
+  const now = pastDate(5000);
+
+  // Valid Memory create (no 'id' field, optional photoUri omitted)
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("memories").doc("mem_1").set({
+      userId: ALICE_UID,
+      title: "Midnight Tacos",
+      story: "Best tacos ever",
+      locationLabel: "Corner Stand",
+      tag: "#CoreMemory",
+      addedBy: "Alice",
+      mapX: 0.42,
+      mapY: 0.58,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Reject extra 'id' field (would crash @DocumentId)
+  await assertFails(
+    alice.collection("crews").doc(CREW_ID).collection("memories").doc("mem_bad_id").set({
+      id: "mem_bad_id",
+      userId: ALICE_UID,
+      title: "Bad ID",
+      story: "",
+      locationLabel: "",
+      tag: "#Fail",
+      addedBy: "Alice",
+      mapX: 0.5,
+      mapY: 0.5,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Reject ghost field
+  await assertFails(
+    alice.collection("crews").doc(CREW_ID).collection("memories").doc("mem_ghost").set({
+      userId: ALICE_UID,
+      title: "Ghost",
+      story: "",
+      locationLabel: "",
+      tag: "#Fail",
+      addedBy: "Alice",
+      mapX: 0.5,
+      mapY: 0.5,
+      isVerified: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Outsider Eve cannot read/list/create memories
+  await assertFails(eve.collection("crews").doc(CREW_ID).collection("memories").get());
+  await assertFails(
+    eve.collection("crews").doc(CREW_ID).collection("memories").doc("mem_eve").set({
+      userId: EVE_UID,
+      title: "Intrude",
+      story: "",
+      locationLabel: "",
+      tag: "#No",
+      addedBy: "Eve",
+      mapX: 0.5,
+      mapY: 0.5,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Valid Poll create + vote update
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("polls").doc("poll_1").set({
+      userId: ALICE_UID,
+      question: "Dinner?",
+      options: ["Ramen", "Pizza"],
+      voteCounts: [0, 0],
+      createdBy: "Alice",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("polls").doc("poll_1").update({
+      voteCounts: [1, 0],
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Valid Expense create
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("expenses").doc("exp_1").set({
+      userId: ALICE_UID,
+      title: "Pizza Night",
+      paidBy: "Alice",
+      amount: 42.5,
+      splitAmong: ["Alice", "Bob"],
+      linkedPlace: "Domino's",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  // Reject non-positive expense amount
+  await assertFails(
+    alice.collection("crews").doc(CREW_ID).collection("expenses").doc("exp_bad").set({
+      userId: ALICE_UID,
+      title: "Free",
+      paidBy: "Alice",
+      amount: 0,
+      splitAmong: ["Alice"],
+      linkedPlace: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Valid Message create + reaction update
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("messages").doc("msg_1").set({
+      userId: ALICE_UID,
+      senderName: "Alice",
+      senderEmoji: "😎",
+      content: "Heading out now!",
+      kind: "TEXT",
+      refLabel: "",
+      reactions: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("messages").doc("msg_1").update({
+      reactions: ["🔥"],
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Valid JamTrack create + play toggle
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("jamTracks").doc("trk_1").set({
+      userId: ALICE_UID,
+      title: "Midnight City",
+      artist: "M83",
+      addedBy: "Alice",
+      mood: "Late Night",
+      linkUrl: "",
+      votes: 1,
+      playing: false,
+      sessionName: "Main Jam",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("jamTracks").doc("trk_1").update({
+      playing: true,
+      updatedAt: pastDate(1000),
+    })
+  );
+});
+
+test("Invite owner check prevents hijacking another user's crew with a new invite code", async () => {
+  await seedCrewWithAlice();
+  const eve = testEnv.authenticatedContext(EVE_UID).firestore();
+  await assertFails(
+    eve.collection("crewInvites").doc("HIJACK-999").set({
+      crewId: CREW_ID,
+      crewName: "Hijacked",
+      ownerId: EVE_UID,
+      createdAt: pastDate(2000),
+    })
+  );
+});

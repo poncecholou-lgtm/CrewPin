@@ -1,0 +1,596 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared Security Primitives ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidInviteCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 16 && code.matches('^[A-Z0-9\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isCrewMember(crewId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/crews/$(crewId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/crews/$(crewId)).data.memberUids;
+    }
+
+    function isCrewOwner(crewId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/crews/$(crewId)) &&
+        get(/databases/$(database)/documents/crews/$(crewId)).data.ownerId == request.auth.uid;
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
+        data.emoji is string && data.emoji.size() >= 1 && data.emoji.size() <= 12 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        (!('activeCrewId' in data) || (data.activeCrewId is string && data.activeCrewId.size() <= 128)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCrew(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        isValidInviteCode(data.inviteCode) &&
+        data.currencySymbol is string && data.currencySymbol.size() >= 1 && data.currencySymbol.size() <= 4 &&
+        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 50 &&
+        data.memberUids[0] is string &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCrewInvite(data) {
+      return isValidId(data.crewId) &&
+        data.crewName is string && data.crewName.size() >= 1 && data.crewName.size() <= 60 &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidJoinClaim(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+        isValidInviteCode(data.code) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidFriend(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 50 &&
+        data.nickname is string && data.nickname.size() <= 40 &&
+        data.emoji is string && data.emoji.size() >= 1 && data.emoji.size() <= 12 &&
+        data.roleTag is string && data.roleTag.size() >= 1 && data.roleTag.size() <= 30 &&
+        data.colorIndex is int && data.colorIndex >= 0 && data.colorIndex <= 5 &&
+        data.selfFlag is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPing(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.friendName is string && data.friendName.size() >= 1 && data.friendName.size() <= 50 &&
+        data.emoji is string && data.emoji.size() >= 1 && data.emoji.size() <= 12 &&
+        data.statusText is string && data.statusText.size() >= 1 && data.statusText.size() <= 120 &&
+        (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90)) &&
+        (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180)) &&
+        data.mapX is number && data.mapX >= 0 && data.mapX <= 1 &&
+        data.mapY is number && data.mapY >= 0 && data.mapY <= 1 &&
+        data.kind in ['LIVE_OUT', 'COME_THROUGH', 'HOME_SAFE'] &&
+        (!('expiresAtMs' in data) || data.expiresAtMs is int) &&
+        data.active is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSpot(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.category in ['CAFE', 'FOOD', 'HANGOUT', 'AVOID'] &&
+        data.note is string && data.note.size() <= 300 &&
+        data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+        data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 50 &&
+        (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90)) &&
+        (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180)) &&
+        data.mapX is number && data.mapX >= 0 && data.mapX <= 1 &&
+        data.mapY is number && data.mapY >= 0 && data.mapY <= 1 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMemory(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        data.story is string && data.story.size() <= 1000 &&
+        (!('photoUri' in data) || (data.photoUri is string && data.photoUri.size() <= 500)) &&
+        data.locationLabel is string && data.locationLabel.size() <= 100 &&
+        data.tag is string && data.tag.size() >= 1 && data.tag.size() <= 40 &&
+        data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 50 &&
+        (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90)) &&
+        (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180)) &&
+        data.mapX is number && data.mapX >= 0 && data.mapX <= 1 &&
+        data.mapY is number && data.mapY >= 0 && data.mapY <= 1 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidQuote(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.quoteText is string && data.quoteText.size() >= 1 && data.quoteText.size() <= 400 &&
+        data.speakerName is string && data.speakerName.size() >= 1 && data.speakerName.size() <= 50 &&
+        data.contextNote is string && data.contextNote.size() <= 200 &&
+        data.locationLabel is string && data.locationLabel.size() <= 100 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidJoke(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        data.backstory is string && data.backstory.size() <= 600 &&
+        data.startedBy is string && data.startedBy.size() >= 1 && data.startedBy.size() <= 50 &&
+        data.useCount is int && data.useCount >= 1 && data.useCount <= 1000000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCapsule(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
+        (!('photoUri' in data) || (data.photoUri is string && data.photoUri.size() <= 500)) &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 50 &&
+        data.unlockAtMs is int &&
+        data.opened is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidJamTrack(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.artist is string && data.artist.size() <= 100 &&
+        data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 50 &&
+        data.mood is string && data.mood.size() >= 1 && data.mood.size() <= 30 &&
+        data.linkUrl is string && data.linkUrl.size() <= 300 &&
+        data.votes is int && data.votes >= 0 && data.votes <= 100000 &&
+        data.playing is bool &&
+        data.sessionName is string && data.sessionName.size() >= 1 && data.sessionName.size() <= 60 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMovie(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.genre is string && data.genre.size() >= 1 && data.genre.size() <= 40 &&
+        data.platform is string && data.platform.size() >= 1 && data.platform.size() <= 40 &&
+        data.suggestedBy is string && data.suggestedBy.size() >= 1 && data.suggestedBy.size() <= 50 &&
+        data.votes is int && data.votes >= 0 && data.votes <= 100000 &&
+        (!('scheduledAtMs' in data) || data.scheduledAtMs is int) &&
+        data.watched is bool &&
+        data.rating is int && data.rating >= 0 && data.rating <= 5 &&
+        data.crewReview is string && data.crewReview.size() <= 500 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPoll(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.question is string && data.question.size() >= 1 && data.question.size() <= 200 &&
+        data.options is list && data.options.size() >= 2 && data.options.size() <= 8 &&
+        data.options[0] is string &&
+        data.voteCounts is list && data.voteCounts.size() == data.options.size() &&
+        data.voteCounts[0] is int &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 50 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCountdown(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        data.emoji is string && data.emoji.size() >= 1 && data.emoji.size() <= 12 &&
+        data.targetAtMs is int &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMessage(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 50 &&
+        data.senderEmoji is string && data.senderEmoji.size() >= 1 && data.senderEmoji.size() <= 12 &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 1000 &&
+        data.kind in ['TEXT', 'HOME_SAFE', 'COME_THROUGH', 'MEMORY', 'JAM', 'MOVIE', 'EXPENSE'] &&
+        data.refLabel is string && data.refLabel.size() <= 60 &&
+        data.reactions is list && data.reactions.size() <= 20 &&
+        (data.reactions.size() == 0 || data.reactions[0] is string) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidExpense(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.paidBy is string && data.paidBy.size() >= 1 && data.paidBy.size() <= 50 &&
+        data.amount is number && data.amount > 0 && data.amount <= 10000000 &&
+        data.splitAmong is list && data.splitAmong.size() >= 1 && data.splitAmong.size() <= 50 &&
+        data.splitAmong[0] is string &&
+        data.linkedPlace is string && data.linkedPlace.size() <= 100 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // ---- /users/{userId} (strictly owner-isolated PII) ----
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'displayName', 'emoji', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'emoji', 'email', 'activeCrewId', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        request.auth.uid == userId &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'emoji', 'email', 'activeCrewId', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // ---- /crewInvites/{inviteCode} (exact-code lookup only, list forbidden) ----
+    match /crewInvites/{inviteCode} {
+      allow get: if isSignedIn() && isValidInviteCode(inviteCode);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidInviteCode(inviteCode) &&
+        isValidCrewInvite(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['crewId', 'crewName', 'ownerId', 'createdAt']) &&
+        incoming().keys().hasOnly(['crewId', 'crewName', 'ownerId', 'createdAt']) &&
+        getAfter(/databases/$(database)/documents/crews/$(incoming().crewId)).data.ownerId == request.auth.uid;
+
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidInviteCode(inviteCode) && existing().ownerId == request.auth.uid;
+    }
+
+    // ---- /crews/{crewId} ----
+    match /crews/{crewId} {
+      allow get: if isSignedIn() && isValidId(crewId) && request.auth.uid in existing().memberUids;
+      allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+      allow create: if isSignedIn() &&
+        isValidId(crewId) &&
+        isValidCrew(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().memberUids.size() == 1 &&
+        request.auth.uid in incoming().memberUids &&
+        incoming().keys().hasAll(['ownerId', 'name', 'inviteCode', 'currencySymbol', 'memberUids', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'name', 'inviteCode', 'currencySymbol', 'memberUids', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() &&
+        isValidId(crewId) &&
+        isValidCrew(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt && (
+          // Action 1: Owner updates crew settings or roster
+          (existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'currencySymbol', 'inviteCode', 'memberUids', 'updatedAt'])) ||
+          // Action 2: Friend joins using verified invite claim written in same batch
+          (!(request.auth.uid in existing().memberUids) &&
+            request.auth.uid in incoming().memberUids &&
+            existing().memberUids.size() < 50 &&
+            incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+            incoming().memberUids.hasAll(existing().memberUids) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+            existsAfter(/databases/$(database)/documents/crews/$(crewId)/joinClaims/$(request.auth.uid))) ||
+          // Action 3: Non-owner member leaves the crew
+          (request.auth.uid in existing().memberUids &&
+            request.auth.uid != existing().ownerId &&
+            !(request.auth.uid in incoming().memberUids) &&
+            incoming().memberUids.size() == existing().memberUids.size() - 1 &&
+            existing().memberUids.hasAll(incoming().memberUids) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+        );
+
+      allow delete: if isSignedIn() && isValidId(crewId) && existing().ownerId == request.auth.uid;
+
+      // ---- Atomic invite verification claim ----
+      match /joinClaims/{claimUid} {
+        allow get: if isSignedIn() && isValidId(claimUid) && request.auth.uid == claimUid;
+        allow list: if false;
+
+        allow create: if isSignedIn() &&
+          isValidId(crewId) &&
+          isValidId(claimUid) &&
+          request.auth.uid == claimUid &&
+          isValidJoinClaim(incoming()) &&
+          incoming().keys().hasAll(['userId', 'code', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'code', 'createdAt']) &&
+          exists(/databases/$(database)/documents/crews/$(crewId)) &&
+          incoming().code == get(/databases/$(database)/documents/crews/$(crewId)).data.inviteCode;
+
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(claimUid) && (request.auth.uid == claimUid || isCrewOwner(crewId));
+      }
+
+      // ---- Friends roster ----
+      match /friends/{friendId} {
+        allow get: if isValidId(friendId) && isCrewMember(crewId);
+        allow list: if isCrewMember(crewId);
+        allow create: if isSignedIn() && isValidId(friendId) && isValidFriend(incoming()) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll(['userId', 'name', 'nickname', 'emoji', 'roleTag', 'colorIndex', 'selfFlag', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'name', 'nickname', 'emoji', 'roleTag', 'colorIndex', 'selfFlag', 'createdAt', 'updatedAt']) &&
+          isCrewMember(crewId);
+        allow update: if isSignedIn() && isValidId(friendId) && isValidFriend(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isCrewMember(crewId) &&
+          (existing().userId == request.auth.uid || isCrewOwner(crewId)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nickname', 'emoji', 'roleTag', 'colorIndex', 'selfFlag', 'updatedAt']);
+        allow delete: if isValidId(friendId) && isCrewMember(crewId) &&
+          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+      }
+
+      // ---- Location Pings ----
+      match /pings/{pingId} {
+        allow get: if isValidId(pingId) && isCrewMember(crewId);
+        allow list: if isCrewMember(crewId);
+        allow create: if isSignedIn() && isValidId(pingId) && isValidPing(incoming()) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll(['userId', 'friendName', 'emoji', 'statusText', 'mapX', 'mapY', 'kind', 'active', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'friendName', 'emoji', 'statusText', 'latitude', 'longitude', 'mapX', 'mapY', 'kind', 'expiresAtMs', 'active', 'createdAt', 'updatedAt']) &&
+          isCrewMember(crewId);
+        allow update: if isSignedIn() && isValidId(pingId) && isValidPing(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isCrewMember(crewId) &&
+          (existing().userId == request.auth.uid || isCrewOwner(crewId)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['statusText', 'active', 'latitude', 'longitude', 'mapX', 'mapY', 'expiresAtMs', 'updatedAt']);
+        allow delete: if isValidId(pingId) && isCrewMember(crewId) &&
+          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+      }
+
+      // ---- Saved Spots ----
+      match /spots/{spotId} {
+        allow get: if isValidId(spotId) && isCrewMember(crewId);
+        allow list: if isCrewMember(crewId);
+        allow create: if isSignedIn() && isValidId(spotId) && isValidSpot(incoming()) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll(['userId', 'name', 'category', 'note', 'rating', 'addedBy', 'mapX', 'mapY', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'name', 'category', 'note', 'rating', 'addedBy', 'latitude', 'longitude', 'mapX', 'mapY', 'createdAt', 'updatedAt']) &&
+          isCrewMember(crewId);
+        allow update: if isSignedIn() && isValidId(spotId) && isValidSpot(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isCrewMember(crewId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'note', 'rating', 'updatedAt']);
+        allow delete: if isValidId(spotId) && isCrewMember(crewId) &&
+          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+      }
+
+      // ---- Memories Vault ----
+      match /memories/{memoryId} {
+        allow get: if isValidId(memoryId) && isCrewMember(crewId);
+        allow list: if isCrewMember(crewId);
+        allow create: if isSignedIn() && isValidId(memoryId) && isValidMemory(incoming()) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll(['userId', 'title', 'story', 'locationLabel', 'tag', 'addedBy', 'mapX', 'mapY', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'story', 'photoUri', 'locationLabel', 'tag', 'addedBy', 'latitude', 'longitude', 'mapX', 'mapY', 'createdAt', 'updatedAt']) &&
+          isCrewMember(crewId);
+        allow update: if isSignedIn() && isValidId(memoryId) && isValidMemory(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isCrewMember(crewId) &&
+          (existing().userId == request.auth.uid || isCrewOwner(crewId)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'story', 'locationLabel', 'tag', 'photoUri', 'updatedAt']);
+        allow delete: if isValidId(memoryId) && isCrewMember(crewId) &&
+          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+      }
+
+      // ---- Quote Board ----
+      match /quotes/{quoteId} {
+        allow get: if isValidId(quoteId) && isCrewMember(crewId);
+        allow list: if isCrewMember(crewId);
+        allow create: if isSignedIn() && isValidId(quoteId) && isValidQuote(incoming()) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll(['userId', 'quoteText', 'speakerName', 'contextNote', 'locationLabel', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'quoteText', 'speakerName', 'contextNote', 'locationLabel', 'createdAt', 'updatedAt']) &&
+          isCrewMember(crewId);
+        allow update: if isSignedIn() && isValidId(quoteId) && isValidQuote(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isCrewMember(crewId) &&
+          (existing().userId == request.auth.uid || isCrewOwner(crewId)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['quoteText', 'speakerName', 'contextNote', 'locationLabel', 'updatedAt']);
+        allow delete: if isValidId(quoteId) && isCrewMember(crewId) &&
+          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+      }
+
+      // ---- Inside Jokes ----
+      match /jokes/{jokeId} {
+        allow get: if isValidId(jokeId) && isCrewMember(crewId);
+        allow list: if isCrewMember(crewId);
+        allow create: if isSignedIn() && isValidId(jokeId) && isValidJoke(incoming()) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll(['userId', 'title', 'backstory', 'startedBy', 'useCount', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'backstory', 'startedBy', 'useCount', 'createdAt', 'updatedAt']) &&
+          isCrewMember(crewId);
+        allow update: if isSignedIn() && isValidId(jokeId) && isValidJoke(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isCrewMember(crewId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['useCount', 'updatedAt']);
+        allow delete: if isValidId(jokeId) && isCrewMember(crewId) &&
+          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+      }
+
+      // ---- Time Capsules ----
+      match /capsules/{capsuleId} {
+        allow get: if isValidId(capsuleId) && isCrewMember(crewId);
+        allow list: if isCrewMember(crewId);
+        allow create: if isSignedIn() && isValidId(capsuleId) && isValidCapsule(incoming()) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll(['userId', 'title', 'message', 'createdBy', 'unlockAtMs', 'opened', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'message', 'photoUri', 'createdBy', 'unlockAtMs', 'opened', 'createdAt', 'updatedAt']) &&
+          isCrewMember(crewId);
+        allow update: if isSignedIn() && isValidId(capsuleId) && isValidCapsule(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          existing().opened == false &&
+          incoming().opened == true &&
+          isCrewMember(crewId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['opened', 'updatedAt']);
+        allow delete: if isValidId(capsuleId) && isCrewMember(crewId) &&
+          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+      }
+
+      // ---- Music Jams ----
+      match /jamTracks/{trackId} {
+        allow get: if isValidId(trackId) && isCrewMember(crewId);
+        allow list: if isCrewMember(crewId);
+        allow create: if isSignedIn() && isValidId(trackId) && isValidJamTrack(incoming()) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll(['userId', 'title', 'artist', 'addedBy', 'mood', 'linkUrl', 'votes', 'playing', 'sessionName', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'artist', 'addedBy', 'mood', 'linkUrl', 'votes', 'playing', 'sessionName', 'createdAt', 'updatedAt']) &&
+          isCrewMember(crewId);
+        allow update: if isSignedIn() && isValidId(trackId) && isValidJamTrack(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isCrewMember(crewId) && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['votes', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['playing', 'updatedAt'])
+          );
+        allow delete: if isValidId(trackId) && isCrewMember(crewId) &&
+          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+      }
+
+      // ---- Movie Nights ----
+      match /movies/{movieId} {
+        allow get: if isValidId(movieId) && isCrewMember(crewId);
+        allow list: if isCrewMember(crewId);
+        allow create: if isSignedIn() && isValidId(movieId) && isValidMovie(incoming()) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll(['userId', 'title', 'genre', 'platform', 'suggestedBy', 'votes', 'watched', 'rating', 'crewReview', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'genre', 'platform', 'suggestedBy', 'votes', 'scheduledAtMs', 'watched', 'rating', 'crewReview', 'createdAt', 'updatedAt']) &&
+          isCrewMember(crewId);
+        allow update: if isSignedIn() && isValidId(movieId) && isValidMovie(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isCrewMember(crewId) && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['votes', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['watched', 'rating', 'crewReview', 'updatedAt'])
+          );
+        allow delete: if isValidId(movieId) && isCrewMember(crewId) &&
+          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+      }
+
+      // ---- Polls ----
+      match /polls/{pollId} {
+        allow get: if isValidId(pollId) && isCrewMember(crewId);
+        allow list: if isCrewMember(crewId);
+        allow create: if isSignedIn() && isValidId(pollId) && isValidPoll(incoming()) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll(['userId', 'question', 'options', 'voteCounts', 'createdBy', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'question', 'options', 'voteCounts', 'createdBy', 'createdAt', 'updatedAt']) &&
+          isCrewMember(crewId);
+        allow update: if isSignedIn() && isValidId(pollId) && isValidPoll(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isCrewMember(crewId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['voteCounts', 'updatedAt']);
+        allow delete: if isValidId(pollId) && isCrewMember(crewId) &&
+          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+      }
+
+      // ---- Countdowns ----
+      match /countdowns/{countdownId} {
+        allow get: if isValidId(countdownId) && isCrewMember(crewId);
+        allow list: if isCrewMember(crewId);
+        allow create: if isSignedIn() && isValidId(countdownId) && isValidCountdown(incoming()) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll(['userId', 'title', 'emoji', 'targetAtMs', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'emoji', 'targetAtMs', 'createdAt', 'updatedAt']) &&
+          isCrewMember(crewId);
+        allow update: if isSignedIn() && isValidId(countdownId) && isValidCountdown(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isCrewMember(crewId) &&
+          (existing().userId == request.auth.uid || isCrewOwner(crewId)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'emoji', 'targetAtMs', 'updatedAt']);
+        allow delete: if isValidId(countdownId) && isCrewMember(crewId) &&
+          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+      }
+
+      // ---- Chat Messages ----
+      match /messages/{messageId} {
+        allow get: if isValidId(messageId) && isCrewMember(crewId);
+        allow list: if isCrewMember(crewId);
+        allow create: if isSignedIn() && isValidId(messageId) && isValidMessage(incoming()) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll(['userId', 'senderName', 'senderEmoji', 'content', 'kind', 'refLabel', 'reactions', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'senderName', 'senderEmoji', 'content', 'kind', 'refLabel', 'reactions', 'createdAt', 'updatedAt']) &&
+          isCrewMember(crewId);
+        allow update: if isSignedIn() && isValidId(messageId) && isValidMessage(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isCrewMember(crewId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'updatedAt']);
+        allow delete: if isValidId(messageId) && isCrewMember(crewId) &&
+          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+      }
+
+      // ---- Shared Expenses ----
+      match /expenses/{expenseId} {
+        allow get: if isValidId(expenseId) && isCrewMember(crewId);
+        allow list: if isCrewMember(crewId);
+        allow create: if isSignedIn() && isValidId(expenseId) && isValidExpense(incoming()) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll(['userId', 'title', 'paidBy', 'amount', 'splitAmong', 'linkedPlace', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'paidBy', 'amount', 'splitAmong', 'linkedPlace', 'createdAt', 'updatedAt']) &&
+          isCrewMember(crewId);
+        allow update: if isSignedIn() && isValidId(expenseId) && isValidExpense(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isCrewMember(crewId) &&
+          (existing().userId == request.auth.uid || isCrewOwner(crewId)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'paidBy', 'amount', 'splitAmong', 'linkedPlace', 'updatedAt']);
+        allow delete: if isValidId(expenseId) && isCrewMember(crewId) &&
+          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+      }
+    }
+  }
+}

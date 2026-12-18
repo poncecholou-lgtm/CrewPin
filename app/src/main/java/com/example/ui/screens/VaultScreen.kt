@@ -1,0 +1,1008 @@
+package com.example.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.FormatQuote
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.TagFaces
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.data.local.InsideJokeEntity
+import com.example.data.local.MemoryEntity
+import com.example.data.local.QuoteEntity
+import com.example.data.local.TimeCapsuleEntity
+import com.example.ui.CrewPinUiState
+import com.example.ui.CrewPinViewModel
+import com.example.ui.CrewShareHelper
+import com.example.ui.theme.GoldenAmber
+import com.example.ui.theme.LavenderPop
+import com.example.ui.theme.MintPulse
+import com.example.ui.theme.SunsetCoral
+
+private val VAULT_TAGS = listOf("#CoreMemory", "#FoodTrip", "#Roadtrip", "#LateNight", "#Chaotic")
+
+@Composable
+fun VaultScreen(
+    uiState: CrewPinUiState,
+    viewModel: CrewPinViewModel,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var tabIndex by remember { mutableIntStateOf(0) }
+    val tabs = listOf("Memories", "Quotes", "Jokes", "Capsules")
+
+    var showMemoryDialog by remember { mutableStateOf(false) }
+    var showQuoteDialog by remember { mutableStateOf(false) }
+    var showJokeDialog by remember { mutableStateOf(false) }
+    var showCapsuleDialog by remember { mutableStateOf(false) }
+    var showQuizDialog by remember { mutableStateOf(false) }
+    var revealCapsule by remember { mutableStateOf<TimeCapsuleEntity?>(null) }
+
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 700.dp)
+        ) {
+            Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)) {
+                Text("Memories & Vault", style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    text = "Inside jokes, quotes, photos, and locked time capsules",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            ScrollableTabRow(
+                selectedTabIndex = tabIndex,
+                edgePadding = 16.dp,
+                containerColor = MaterialTheme.colorScheme.background
+            ) {
+                tabs.forEachIndexed { idx, title ->
+                    val count = when (idx) {
+                        0 -> uiState.memories.size
+                        1 -> uiState.quotes.size
+                        2 -> uiState.jokes.size
+                        else -> uiState.capsules.size
+                    }
+                    Tab(
+                        selected = tabIndex == idx,
+                        onClick = { tabIndex = idx },
+                        text = { Text(if (count > 0) "$title ($count)" else title, maxLines = 1) },
+                        modifier = Modifier.testTag("vault_tab_${title.lowercase()}")
+                    )
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                when (tabIndex) {
+                    0 -> {
+                        if (uiState.memories.isEmpty()) {
+                            item {
+                                CrewEmptyCard(
+                                    icon = Icons.Default.AutoAwesome,
+                                    title = "Start Your Memory Vault",
+                                    subtitle = "Pin a favorite photo, story, and location tag. Every memory also shows up on your Hangout Map!",
+                                    ctaLabel = "Pin Memory",
+                                    onCta = { showMemoryDialog = true }
+                                )
+                            }
+                        } else {
+                            // Throwback spotlight (oldest memory)
+                            if (uiState.memories.size >= 2) {
+                                val oldest = uiState.memories.last()
+                                item {
+                                    Card(
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                                        ),
+                                        shape = MaterialTheme.shapes.medium
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(14.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text("🕰️")
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text("Throwback Spotlight", style = MaterialTheme.typography.labelLarge, color = GoldenAmber)
+                                                Text(
+                                                    text = "${oldest.title} • ${formatDateShort(oldest.createdAtMs)}",
+                                                    style = MaterialTheme.typography.bodySmall
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            items(uiState.memories, key = { it.id }) { mem ->
+                                MemoryCard(
+                                    memory = mem,
+                                    onShare = {
+                                        CrewShareHelper.shareText(
+                                            context,
+                                            mem.title,
+                                            "📸 ${mem.title} (${mem.tag})\n${mem.story}\n${if (mem.locationLabel.isNotBlank()) "📍 ${mem.locationLabel}" else ""}"
+                                        )
+                                    },
+                                    onDelete = { viewModel.deleteMemory(mem.id) }
+                                )
+                            }
+                        }
+                    }
+
+                    1 -> {
+                        if (uiState.quotes.size >= 2) {
+                            item {
+                                FilledTonalButton(
+                                    onClick = { showQuizDialog = true },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("start_quote_quiz_button")
+                                ) {
+                                    Icon(Icons.Default.Quiz, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Play \"Guess Who Said It?\"")
+                                }
+                            }
+                        }
+                        if (uiState.quotes.isEmpty()) {
+                            item {
+                                CrewEmptyCard(
+                                    icon = Icons.Default.FormatQuote,
+                                    title = "No Quotes Yet",
+                                    subtitle = "Capture iconic out-of-context quotes from your friends. Once you have 2+, unlock the Guess Who Said It quiz!",
+                                    ctaLabel = "Save Quote",
+                                    onCta = { showQuoteDialog = true }
+                                )
+                            }
+                        } else {
+                            items(uiState.quotes, key = { it.id }) { quote ->
+                                QuoteCard(
+                                    quote = quote,
+                                    onShare = {
+                                        CrewShareHelper.shareText(
+                                            context,
+                                            "Crew Quote",
+                                            "\"${quote.quoteText}\"\n— ${quote.speakerName}" +
+                                                if (quote.contextNote.isNotBlank()) " (${quote.contextNote})" else ""
+                                        )
+                                    },
+                                    onDelete = { viewModel.deleteQuote(quote.id) }
+                                )
+                            }
+                        }
+                    }
+
+                    2 -> {
+                        if (uiState.jokes.isEmpty()) {
+                            item {
+                                CrewEmptyCard(
+                                    icon = Icons.Default.TagFaces,
+                                    title = "Inside Joke Dictionary",
+                                    subtitle = "Write down the origin story of your group's running jokes and tap +1 every time someone says it.",
+                                    ctaLabel = "Add Inside Joke",
+                                    onCta = { showJokeDialog = true }
+                                )
+                            }
+                        } else {
+                            items(uiState.jokes, key = { it.id }) { joke ->
+                                InsideJokeCard(
+                                    joke = joke,
+                                    onPlusOne = { viewModel.incrementJoke(joke.id) },
+                                    onShare = {
+                                        CrewShareHelper.shareText(
+                                            context,
+                                            joke.title,
+                                            "😂 Inside Joke: ${joke.title}\n${joke.backstory}\n(Said ${joke.useCount}x • started by ${joke.startedBy})"
+                                        )
+                                    },
+                                    onDelete = { viewModel.deleteJoke(joke.id) }
+                                )
+                            }
+                        }
+                    }
+
+                    3 -> {
+                        if (uiState.capsules.isEmpty()) {
+                            item {
+                                CrewEmptyCard(
+                                    icon = Icons.Default.Lock,
+                                    title = "Lock a Time Capsule",
+                                    subtitle = "Write a note or save a photo for your future selves — it stays sealed until the unlock date.",
+                                    ctaLabel = "Create Capsule",
+                                    onCta = { showCapsuleDialog = true }
+                                )
+                            }
+                        } else {
+                            items(uiState.capsules, key = { it.id }) { cap ->
+                                TimeCapsuleCard(
+                                    capsule = cap,
+                                    onOpen = {
+                                        viewModel.openCapsule(cap)
+                                        revealCapsule = cap.copy(opened = true)
+                                    },
+                                    onDelete = { viewModel.deleteCapsule(cap.id) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        FloatingActionButton(
+            onClick = {
+                when (tabIndex) {
+                    0 -> showMemoryDialog = true
+                    1 -> showQuoteDialog = true
+                    2 -> showJokeDialog = true
+                    else -> showCapsuleDialog = true
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(20.dp)
+                .testTag("vault_add_fab")
+        ) {
+            Icon(Icons.Default.Add, contentDescription = "Add to Vault")
+        }
+    }
+
+    if (showMemoryDialog) {
+        AddMemoryDialog(
+            onDismiss = { showMemoryDialog = false },
+            onSave = { title, story, photo, loc, tag ->
+                val gps = CrewShareHelper.getBestLastKnownLocation(context)
+                viewModel.addMemory(title, story, photo, loc, tag, gps?.latitude, gps?.longitude)
+                showMemoryDialog = false
+            }
+        )
+    }
+
+    if (showQuoteDialog) {
+        AddQuoteDialog(
+            members = uiState.memberNames,
+            onDismiss = { showQuoteDialog = false },
+            onSave = { text, speaker, ctx, place ->
+                viewModel.addQuote(text, speaker, ctx, place)
+                showQuoteDialog = false
+            }
+        )
+    }
+
+    if (showJokeDialog) {
+        AddJokeDialog(
+            members = uiState.memberNames,
+            onDismiss = { showJokeDialog = false },
+            onSave = { title, backstory, startedBy ->
+                viewModel.addJoke(title, backstory, startedBy)
+                showJokeDialog = false
+            }
+        )
+    }
+
+    if (showCapsuleDialog) {
+        AddCapsuleDialog(
+            onDismiss = { showCapsuleDialog = false },
+            onSave = { title, message, photo, unlockMs ->
+                viewModel.addCapsule(title, message, photo, unlockMs)
+                showCapsuleDialog = false
+            }
+        )
+    }
+
+    if (showQuizDialog) {
+        GuessSpeakerQuizDialog(
+            quotes = uiState.quotes,
+            members = uiState.memberNames,
+            onDismiss = { showQuizDialog = false }
+        )
+    }
+
+    revealCapsule?.let { cap ->
+        AlertDialog(
+            onDismissRequest = { revealCapsule = null },
+            title = { Text("🎉 ${cap.title}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (!cap.photoUri.isNullOrBlank()) {
+                        AsyncImage(
+                            model = Uri.parse(cap.photoUri),
+                            contentDescription = cap.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(180.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                        )
+                    }
+                    Text(cap.message, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        text = "Sealed by ${cap.createdBy} on ${formatDateShort(cap.createdAtMs)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { revealCapsule = null }) { Text("Close") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun MemoryCard(
+    memory: MemoryEntity,
+    onShare: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Column {
+            if (!memory.photoUri.isNullOrBlank()) {
+                AsyncImage(
+                    model = Uri.parse(memory.photoUri),
+                    contentDescription = memory.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(190.dp)
+                        .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                )
+            }
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TagPill(text = memory.tag, accent = SunsetCoral)
+                    Text(
+                        text = formatDateShort(memory.createdAtMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(memory.title, style = MaterialTheme.typography.titleLarge)
+                if (memory.story.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = memory.story,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = buildString {
+                            if (memory.locationLabel.isNotBlank()) append("📍 ${memory.locationLabel} • ")
+                            append("by ${memory.addedBy}")
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Row {
+                        IconButton(onClick = onShare) {
+                            Icon(Icons.Default.Share, contentDescription = "Share memory", modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(onClick = onDelete) {
+                            Icon(Icons.Default.DeleteOutline, contentDescription = "Delete memory", modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuoteCard(
+    quote: QuoteEntity,
+    onShare: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "“${quote.quoteText}”",
+                style = MaterialTheme.typography.titleLarge,
+                fontStyle = FontStyle.Italic
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "— ${quote.speakerName}",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = SunsetCoral
+                    )
+                    val meta = listOf(quote.contextNote, quote.locationLabel, formatDateShort(quote.createdAtMs))
+                        .filter { it.isNotBlank() }
+                        .joinToString(" • ")
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = onShare) {
+                    Icon(Icons.Default.Share, contentDescription = "Share quote", modifier = Modifier.size(20.dp))
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete quote", modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InsideJokeCard(
+    joke: InsideJokeEntity,
+    onPlusOne: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = MaterialTheme.shapes.medium
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(joke.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                TagPill(text = "${joke.useCount}x said", accent = GoldenAmber)
+            }
+            if (joke.backstory.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = joke.backstory,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                FilledTonalButton(onClick = onPlusOne) {
+                    Text("+1 Someone Said It")
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onShare) {
+                        Icon(Icons.Default.Share, contentDescription = "Share inside joke", modifier = Modifier.size(20.dp))
+                    }
+                    IconButton(onClick = onDelete) {
+                        Icon(Icons.Default.DeleteOutline, contentDescription = "Delete inside joke", modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimeCapsuleCard(
+    capsule: TimeCapsuleEntity,
+    onOpen: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val canUnlock = System.currentTimeMillis() >= capsule.unlockAtMs
+    val accent = when {
+        capsule.opened -> MintPulse
+        canUnlock -> GoldenAmber
+        else -> LavenderPop
+    }
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (capsule.opened || canUnlock) Icons.Default.LockOpen else Icons.Default.Lock,
+                    contentDescription = null,
+                    tint = accent
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(capsule.title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = when {
+                        capsule.opened -> "Opened • by ${capsule.createdBy}"
+                        canUnlock -> "Ready to unlock!"
+                        else -> "Unlocks ${formatDateTimeShort(capsule.unlockAtMs)}"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accent
+                )
+            }
+            if (canUnlock || capsule.opened) {
+                FilledTonalButton(onClick = onOpen) {
+                    Text(if (capsule.opened) "View" else "Open")
+                }
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete capsule", modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddMemoryDialog(
+    onDismiss: () -> Unit,
+    onSave: (String, String, String?, String, String) -> Unit
+) {
+    val context = LocalContext.current
+    var title by remember { mutableStateOf("") }
+    var story by remember { mutableStateOf("") }
+    var locationLabel by remember { mutableStateOf("") }
+    var tag by remember { mutableStateOf(VAULT_TAGS.first()) }
+    var photoUri by remember { mutableStateOf<String?>(null) }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            photoUri = uri.toString()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pin a Memory") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        photoPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (photoUri == null) "Add Photo (Optional)" else "Change Photo")
+                }
+                if (!photoUri.isNullOrBlank()) {
+                    AsyncImage(
+                        model = Uri.parse(photoUri),
+                        contentDescription = "Selected photo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(120.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    )
+                }
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Title") },
+                    placeholder = { Text("e.g., 2 AM Ramen Run") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = story,
+                    onValueChange = { story = it },
+                    label = { Text("What happened?") },
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = locationLabel,
+                    onValueChange = { locationLabel = it },
+                    label = { Text("Place (Optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    VAULT_TAGS.forEach { t ->
+                        FilterChip(selected = tag == t, onClick = { tag = t }, label = { Text(t) })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(title.trim(), story.trim(), photoUri, locationLabel.trim(), tag) },
+                enabled = title.isNotBlank()
+            ) {
+                Text("Pin It")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddQuoteDialog(
+    members: List<String>,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String, String) -> Unit
+) {
+    var text by remember { mutableStateOf("") }
+    var speaker by remember { mutableStateOf(members.firstOrNull() ?: "You") }
+    var contextNote by remember { mutableStateOf("") }
+    var locationLabel by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Save Quote") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text("What did they say?") },
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = speaker,
+                    onValueChange = { speaker = it },
+                    label = { Text("Who said it?") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    members.forEach { m ->
+                        FilterChip(selected = speaker == m, onClick = { speaker = m }, label = { Text(m) })
+                    }
+                }
+                OutlinedTextField(
+                    value = contextNote,
+                    onValueChange = { contextNote = it },
+                    label = { Text("Context (Optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = locationLabel,
+                    onValueChange = { locationLabel = it },
+                    label = { Text("Place (Optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(text, speaker, contextNote, locationLabel) },
+                enabled = text.isNotBlank()
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddJokeDialog(
+    members: List<String>,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String) -> Unit
+) {
+    var title by remember { mutableStateOf("") }
+    var backstory by remember { mutableStateOf("") }
+    var startedBy by remember { mutableStateOf(members.firstOrNull() ?: "Crew") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New Inside Joke") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Joke Name") },
+                    placeholder = { Text("e.g., \"5 minutes away\"") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = backstory,
+                    onValueChange = { backstory = it },
+                    label = { Text("Backstory / Lore") },
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("Started by", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    members.forEach { m ->
+                        FilterChip(selected = startedBy == m, onClick = { startedBy = m }, label = { Text(m) })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(title, backstory, startedBy) },
+                enabled = title.isNotBlank()
+            ) {
+                Text("Add")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddCapsuleDialog(
+    onDismiss: () -> Unit,
+    onSave: (String, String, String?, Long) -> Unit
+) {
+    val context = LocalContext.current
+    var title by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var photoUri by remember { mutableStateOf<String?>(null) }
+    var offsetMs by remember { mutableLongStateOf(7L * 24 * 60 * 60_000L) }
+
+    val picker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            photoUri = uri.toString()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Seal a Time Capsule") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Capsule Title") },
+                    placeholder = { Text("e.g., Next Year's Birthday") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = message,
+                    onValueChange = { message = it },
+                    label = { Text("Secret Message for Later") },
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedButton(
+                    onClick = {
+                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (photoUri == null) "Attach Photo (Optional)" else "Photo Attached")
+                }
+                Text("Unlock in", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        60_000L to "1 min",
+                        24L * 60 * 60_000L to "1 day",
+                        7L * 24 * 60 * 60_000L to "1 week",
+                        30L * 24 * 60 * 60_000L to "1 month",
+                        365L * 24 * 60 * 60_000L to "1 year"
+                    ).forEach { (ms, label) ->
+                        FilterChip(
+                            selected = offsetMs == ms,
+                            onClick = { offsetMs = ms },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(title, message, photoUri, System.currentTimeMillis() + offsetMs) },
+                enabled = title.isNotBlank() && message.isNotBlank()
+            ) {
+                Text("Seal It")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GuessSpeakerQuizDialog(
+    quotes: List<QuoteEntity>,
+    members: List<String>,
+    onDismiss: () -> Unit
+) {
+    var index by remember { mutableIntStateOf(0) }
+    var guessed by remember { mutableStateOf<String?>(null) }
+    val current = quotes[index % quotes.size]
+    val choices = remember(current.id, members) {
+        (members + quotes.map { it.speakerName } + current.speakerName)
+            .distinct()
+            .take(4)
+            .let { if (current.speakerName in it) it else it.drop(1) + current.speakerName }
+            .sorted()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Guess Who Said It?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "“${current.quoteText}”",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontStyle = FontStyle.Italic
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    choices.forEach { person ->
+                        FilterChip(
+                            selected = guessed == person,
+                            onClick = { guessed = person },
+                            label = { Text(person) }
+                        )
+                    }
+                }
+                if (guessed != null) {
+                    val correct = guessed == current.speakerName
+                    Text(
+                        text = if (correct) "🎯 Spot on! It was ${current.speakerName}." else "😅 Nope! It was ${current.speakerName}.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (correct) MintPulse else SunsetCoral
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                guessed = null
+                index = (index + 1) % quotes.size
+            }) {
+                Text("Next Quote")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Done") } }
+    )
+}
