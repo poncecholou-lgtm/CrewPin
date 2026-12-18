@@ -71,12 +71,12 @@ fun formatCooldownRemaining(untilMs: Long?): String {
 }
 
 fun AccountStatus.displayLabel(): String = when (this) {
-    AccountStatus.ACTIVE -> "ACTIVE"
-    AccountStatus.STANDBY -> "STANDBY"
-    AccountStatus.LOW_QUOTA -> "LOW QUOTA"
-    AccountStatus.EXHAUSTED -> "EXHAUSTED"
+    AccountStatus.ACTIVE -> "IN USE"
+    AccountStatus.STANDBY -> "READY"
+    AccountStatus.LOW_QUOTA -> "LOW"
+    AccountStatus.EXHAUSTED -> "EMPTY"
     AccountStatus.PAUSED -> "PAUSED"
-    AccountStatus.INVALID_KEY -> "INVALID KEY"
+    AccountStatus.INVALID_KEY -> "FIX KEY"
 }
 
 fun AccountStatus.accentColor(): Color = when (this) {

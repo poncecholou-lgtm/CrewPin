@@ -101,11 +101,11 @@ fun AccountsScreen(
             item {
                 Column {
                     Text(
-                        text = "Claude Key Vault",
+                        text = "Your Keys",
                         style = MaterialTheme.typography.headlineMedium
                     )
                     Text(
-                        text = "Keys rotate top-to-bottom automatically when tokens run out. Encrypted locally via Android Keystore.",
+                        text = "Used from top to bottom. Stored privately on your phone.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -143,12 +143,12 @@ fun AccountsScreen(
                             }
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = "No Claude API Keys Yet",
+                                text = "No Keys Added Yet",
                                 style = MaterialTheme.typography.titleLarge
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Add a Primary key and at least one Backup key so RelayKey can switch accounts seamlessly without interrupting your conversation.",
+                                text = "Add your main Claude key and at least one backup key so your chats never stop when credits run out.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -159,7 +159,7 @@ fun AccountsScreen(
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Add Claude API Key")
+                                Text("Add Key")
                             }
                         }
                     }

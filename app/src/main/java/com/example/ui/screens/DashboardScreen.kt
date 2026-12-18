@@ -102,16 +102,19 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "RelayKey Monitor",
+                            text = "RelayKey",
                             style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onBackground
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1
                         )
                         Text(
-                            text = "Claude API rotation & live notification telemetry",
+                            text = "Auto-switch your Claude accounts",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -121,7 +124,7 @@ fun DashboardScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-                                contentDescription = "How RelayKey Works"
+                                contentDescription = "How It Works"
                             )
                         }
                         Surface(
@@ -152,7 +155,7 @@ fun DashboardScreen(
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = if (uiState.settings.autoRotateEnabled) "AUTO-FAILOVER" else "MANUAL",
+                                    text = if (uiState.settings.autoRotateEnabled) "AUTO ON" else "MANUAL",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = if (uiState.settings.autoRotateEnabled) EmeraldHealthy else MaterialTheme.colorScheme.onSurfaceVariant
@@ -331,19 +334,19 @@ fun DashboardScreen(
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
                                 text = if (uiState.accounts.isEmpty()) {
-                                    "Connect Your Claude API Keys"
+                                    "Add Your Claude Accounts"
                                 } else {
-                                    "All Claude Accounts Exhausted"
+                                    "All Accounts Are Empty"
                                 },
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = if (uiState.accounts.isEmpty()) {
-                                    "Add a primary key and one or more backup keys so RelayKey can rotate seamlessly when free tokens run out."
+                                    "Add a main key and a backup key. When one runs out, RelayKey switches to the next one for you."
                                 } else {
-                                    "All configured keys hit rate limits. Add another backup key or reset cooldowns in Key Vault."
+                                    "Add another backup key or wait for your accounts to reset."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -361,7 +364,7 @@ fun DashboardScreen(
                                 ) {
                                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(if (uiState.accounts.isEmpty()) "Add API Keys" else "Key Vault")
+                                    Text(if (uiState.accounts.isEmpty()) "Add Keys" else "View Keys")
                                 }
                                 OutlinedButton(
                                     onClick = { onOpenWalkthrough(1) },
@@ -371,7 +374,7 @@ fun DashboardScreen(
                                 ) {
                                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("429 Simulator")
+                                    Text("Try Demo")
                                 }
                             }
                         }
@@ -419,11 +422,11 @@ fun DashboardScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "Walkthrough & 429 Simulator",
+                                    text = "How It Works & Demo",
                                     style = MaterialTheme.typography.titleSmall
                                 )
                                 Text(
-                                    text = "See how key rotation replays chat context without interruption",
+                                    text = "Quick 4-step guide and practice switch demo",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -434,7 +437,7 @@ fun DashboardScreen(
                             onClick = { onOpenWalkthrough(0) },
                             modifier = Modifier.testTag("open_walkthrough_button")
                         ) {
-                            Text("Explore")
+                            Text("Open")
                         }
                     }
                 }
@@ -447,19 +450,19 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     PoolStatTile(
-                        title = "Ready Backups",
+                        title = "Ready",
                         value = readyCount.toString(),
                         accent = EmeraldHealthy,
                         modifier = Modifier.weight(1f)
                     )
                     PoolStatTile(
-                        title = "Low Quota",
+                        title = "Low",
                         value = lowCount.toString(),
                         accent = AmberSecondary,
                         modifier = Modifier.weight(1f)
                     )
                     PoolStatTile(
-                        title = "Exhausted",
+                        title = "Empty",
                         value = exhaustedCount.toString(),
                         accent = CrimsonExhausted,
                         modifier = Modifier.weight(1f)
@@ -591,11 +594,11 @@ fun DashboardScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Auto-Rotate on Token Exhaustion",
+                                    text = "Auto-Switch When Empty",
                                     style = MaterialTheme.typography.titleSmall
                                 )
                                 Text(
-                                    text = "Failover on HTTP 429 / depleted credits without breaking chat",
+                                    text = "Moves to your backup key without stopping your chat",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -618,7 +621,7 @@ fun DashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Rotation Audit Log",
+                        text = "Recent Switches",
                         style = MaterialTheme.typography.titleLarge
                     )
                     if (uiState.rotationEvents.isNotEmpty()) {

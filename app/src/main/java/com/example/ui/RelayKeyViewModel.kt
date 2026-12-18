@@ -27,12 +27,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class SimulationStage(val label: String, val detail: String) {
-    IDLE("Ready", "Sandbox Primary is active at 12% free tokens; Sandbox Backup #1 is standing by at 100%."),
-    SENDING_PRIMARY("Sending to Primary", "Dispatching full conversation payload with Sandbox Primary (sk-ant-demo•••10a1)…"),
-    HIT_429("HTTP 429 Exhausted", "Anthropic returned 429 rate_limit_error (free tokens depleted). Marking Primary exhausted with cooldown."),
-    PROMOTING_BACKUP("Promoting Backup", "Auto-rotating priority queue: Sandbox Backup #1 (sk-ant-demo•••88b4) promoted to ACTIVE."),
-    REPLAYING_CONTEXT("Replaying Context", "Re-sending all prior messages + latest prompt to Sandbox Backup #1 without dropping the thread…"),
-    COMPLETED("Seamless Reply Delivered", "Conversation continued uninterrupted on Sandbox Backup #1 with zero lost messages.")
+    IDLE("Ready", "Account 1 is almost out of credits (12% left). Account 2 is full and ready to take over."),
+    SENDING_PRIMARY("Sending message…", "Sending your message using Account 1."),
+    HIT_429("Out of credits", "Account 1 ran out of free credits, so RelayKey catches it automatically."),
+    PROMOTING_BACKUP("Switching accounts", "Account 2 takes over automatically—you don't need to tap anything."),
+    REPLAYING_CONTEXT("Continuing chat", "Sending your chat history to Account 2 so it remembers everything…"),
+    COMPLETED("Done", "Your chat kept going on Account 2 without losing a single message.")
 }
 
 data class SimulationMessage(
@@ -54,13 +54,13 @@ data class SimulationUiState(
         SimulationMessage(
             id = 1,
             role = "user",
-            content = "Help me refactor this Kotlin Repository to use Flow."
+            content = "Can you plan a simple 2-day weekend trip?"
         ),
         SimulationMessage(
             id = 2,
             role = "assistant",
-            content = "Sure! Expose a cold Flow from your DAO and map it with stateIn inside the ViewModel.",
-            accountBadge = "Sandbox Primary • 318 tok"
+            content = "Sure! Day 1: morning coffee walk, city museum, and dinner downtown.",
+            accountBadge = "Account 1"
         )
     )
 )
@@ -385,10 +385,10 @@ class RelayKeyViewModel(
         )
     }
 
-    fun runFailoverSimulation(customPrompt: String = "Now add Room caching without interrupting this chat.") {
+    fun runFailoverSimulation(customPrompt: String = "Add a few good budget food spots for Day 1.") {
         if (simulationStateFlow.value.isRunning) return
         val prompt = customPrompt.trim().ifBlank {
-            "Now add Room caching without interrupting this chat."
+            "Add a few good budget food spots for Day 1."
         }
 
         simulationJob?.cancel()
@@ -428,8 +428,8 @@ class RelayKeyViewModel(
                     messages = it.messages + SimulationMessage(
                         id = 4,
                         role = "switch",
-                        content = "HTTP 429: Free tokens depleted",
-                        accountBadge = "Sandbox Primary → Sandbox Backup #1"
+                        content = "Out of free credits",
+                        accountBadge = "Switched to Account 2"
                     )
                 )
             }
@@ -451,8 +451,8 @@ class RelayKeyViewModel(
                     messages = it.messages + SimulationMessage(
                         id = 5,
                         role = "assistant",
-                        content = "Seamless switch complete! Continuing right where we left off: wrap your DAO Flow in a Repository and add @Entity caching with zero lost context.",
-                        accountBadge = "Sandbox Backup #1 • 412 tok"
+                        content = "Here are 3 affordable lunch & dinner picks near downtown—and we picked up right where your trip plan left off!",
+                        accountBadge = "Account 2"
                     )
                 )
             }

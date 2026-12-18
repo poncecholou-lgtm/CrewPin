@@ -77,11 +77,11 @@ fun AlertsScreen(
             item {
                 Column {
                     Text(
-                        text = "Alert Studio",
+                        text = "Notifications",
                         style = MaterialTheme.typography.headlineMedium
                     )
                     Text(
-                        text = "Customize rotation alerts, cooldown recovery, and notification bar status dashboard.",
+                        text = "Choose how RelayKey updates you when switching accounts.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -139,12 +139,12 @@ fun AlertsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "Failover & Cooldown Rules",
+                            text = "Auto-Switch Settings",
                             style = MaterialTheme.typography.titleMedium
                         )
                         ToggleSettingRow(
-                            title = "Seamless Auto-Failover",
-                            subtitle = "Automatically switch to backup key and replay context on HTTP 429 / exhausted credits",
+                            title = "Auto-Switch When Empty",
+                            subtitle = "Moves to your backup key automatically when credits run out",
                             checked = settings.autoRotateEnabled,
                             onCheckedChange = { enabled ->
                                 onUpdateSettings { it.copy(autoRotateEnabled = enabled) }
@@ -179,7 +179,7 @@ fun AlertsScreen(
                         }
 
                         Text(
-                            text = "Default Cooldown Recovery Window",
+                            text = "Wait Time Before Retrying an Empty Key",
                             style = MaterialTheme.typography.titleSmall
                         )
                         FlowRow(

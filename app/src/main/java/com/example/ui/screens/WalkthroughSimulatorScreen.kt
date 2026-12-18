@@ -5,7 +5,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +38,6 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.AccountStatus
 import com.example.ui.SimulationMessage
@@ -79,49 +78,44 @@ import com.example.ui.theme.TerracottaPrimary
 import kotlinx.coroutines.launch
 
 private data class WalkthroughStep(
-    val stepNumber: String,
+    val stepLabel: String,
     val title: String,
-    val subtitle: String,
     val detail: String,
-    val codeBadge: String,
+    val tip: String,
     val icon: ImageVector,
     val accent: Color
 )
 
 private val WALKTHROUGH_STEPS = listOf(
     WalkthroughStep(
-        stepNumber = "01",
-        title = "Encrypted Key Vault & Priority Order",
-        subtitle = "Store multiple Anthropic Console keys safely on-device",
-        detail = "Add your primary and backup sk-ant-api03-... keys in the Keys tab. Each key is encrypted at rest using Android Keystore AES-GCM and ranked #1, #2, #3 to define the automatic failover sequence.",
-        codeBadge = "AndroidKeystore • AES-256-GCM • Priority #1 → #N",
+        stepLabel = "1 of 4",
+        title = "Add Your Claude Keys",
+        detail = "Open the Keys tab and paste your main Claude API key plus a backup key. RelayKey saves them safely on your phone and uses them from top to bottom.",
+        tip = "Tip: You can add as many backup keys as you like.",
         icon = Icons.Default.Key,
         accent = TerracottaPrimary
     ),
     WalkthroughStep(
-        stepNumber = "02",
-        title = "Live Quota & Header Telemetry",
-        subtitle = "Track remaining free tokens on every Claude response",
-        detail = "After each message, RelayKey inspects Anthropic's ratelimit headers (tokens-remaining, requests-remaining, and reset timestamps) to keep your token gauge and low-quota warnings accurate.",
-        codeBadge = "anthropic-ratelimit-tokens-remaining • usage.input+output",
+        stepLabel = "2 of 4",
+        title = "We Watch Your Usage",
+        detail = "Every time Claude replies, RelayKey automatically checks how much free allowance is left and shows a simple meter on your home screen.",
+        tip = "Tip: You'll see a gentle warning before an account runs empty.",
         icon = Icons.Default.Speed,
         accent = EmeraldHealthy
     ),
     WalkthroughStep(
-        stepNumber = "03",
-        title = "Seamless 429 Failover & Context Replay",
-        subtitle = "Switch keys mid-conversation with zero lost turns",
-        detail = "When your active key returns HTTP 429 or runs out of credits, RelayKey marks it exhausted with a cooldown, promotes the next healthy backup, and immediately replays the full message history in-flight.",
-        codeBadge = "HTTP 429 → Promote Backup → Replay messages[]",
+        stepLabel = "3 of 4",
+        title = "Automatic Backup Switching",
+        detail = "When your current key runs out, RelayKey switches to the next ready key right away and keeps your whole conversation going without starting over.",
+        tip = "Tip: Zero lost messages—just keep chatting.",
         icon = Icons.Default.Autorenew,
         accent = AmberSecondary
     ),
     WalkthroughStep(
-        stepNumber = "04",
-        title = "Notification Bar Dashboard & Alerts",
-        subtitle = "Monitor and rotate keys from anywhere on Android",
-        detail = "The persistent notification bar dashboard displays your active key, remaining token bar, and backup count alongside Next Key, Open Chat, and Pause actions—plus customizable rotation alerts.",
-        codeBadge = "Quick Status Shade • Next Key • Open Chat • Pause",
+        stepLabel = "4 of 4",
+        title = "Quick Notification Bar Controls",
+        detail = "Pull down your phone's notification shade anytime to see which account is active, check what's left, or tap Next Key, Open Chat, or Pause.",
+        tip = "Tip: Customize alerts and sounds in the Alerts tab.",
         icon = Icons.Default.NotificationsActive,
         accent = TerracottaPrimary
     )
@@ -149,7 +143,7 @@ fun WalkthroughSimulatorScreen(
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
         ) {
-            // Top Bar
+            // Clean, uncrowded top bar
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 tonalElevation = 2.dp
@@ -158,7 +152,7 @@ fun WalkthroughSimulatorScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(
@@ -167,46 +161,24 @@ fun WalkthroughSimulatorScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back to Monitor"
+                                contentDescription = "Back"
                             )
                         }
+                        Spacer(modifier = Modifier.width(4.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "How RelayKey Works",
-                                style = MaterialTheme.typography.titleLarge
+                                text = "How It Works",
+                                style = MaterialTheme.typography.titleLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Interactive guide & 429 failover simulator",
+                                text = "Simple guide & practice demo",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                        }
-                        if (selectedTab == 1) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = AmberSecondary.copy(alpha = 0.16f),
-                                border = BorderStroke(1.dp, AmberSecondary.copy(alpha = 0.45f)),
-                                modifier = Modifier.padding(end = 8.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Science,
-                                        contentDescription = null,
-                                        tint = AmberSecondary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = "SIMULATION MODE",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = AmberSecondary
-                                    )
-                                }
-                            }
                         }
                     }
 
@@ -214,13 +186,13 @@ fun WalkthroughSimulatorScreen(
                         Tab(
                             selected = selectedTab == 0,
                             onClick = { selectedTab = 0 },
-                            text = { Text("Walkthrough") },
+                            text = { Text("Guide") },
                             modifier = Modifier.testTag("tab_walkthrough")
                         )
                         Tab(
                             selected = selectedTab == 1,
                             onClick = { selectedTab = 1 },
-                            text = { Text("429 Simulator") },
+                            text = { Text("Try Demo") },
                             modifier = Modifier.testTag("tab_simulator")
                         )
                     }
@@ -268,7 +240,7 @@ private fun WalkthroughPagerContent(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                     ),
-                    border = BorderStroke(1.dp, step.accent.copy(alpha = 0.4f)),
+                    border = BorderStroke(1.dp, step.accent.copy(alpha = 0.35f)),
                     shape = MaterialTheme.shapes.large,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -280,21 +252,21 @@ private fun WalkthroughPagerContent(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = step.accent.copy(alpha = 0.16f)
+                                color = step.accent.copy(alpha = 0.14f)
                             ) {
                                 Text(
-                                    text = "STEP ${step.stepNumber} OF 04",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    text = "Step ${step.stepLabel}",
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = step.accent,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                 )
                             }
                             Box(
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(CircleShape)
-                                    .background(step.accent.copy(alpha = 0.16f)),
+                                    .background(step.accent.copy(alpha = 0.14f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -306,18 +278,12 @@ private fun WalkthroughPagerContent(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(18.dp))
                         Text(
                             text = step.title,
                             style = MaterialTheme.typography.headlineSmall
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = step.subtitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = step.accent
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = step.detail,
                             style = MaterialTheme.typography.bodyLarge,
@@ -330,8 +296,8 @@ private fun WalkthroughPagerContent(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = step.codeBadge,
-                                style = MaterialTheme.typography.labelMedium,
+                                text = step.tip,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.padding(12.dp)
                             )
@@ -341,7 +307,6 @@ private fun WalkthroughPagerContent(
             }
         }
 
-        // Step Dots & Navigation
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -358,7 +323,7 @@ private fun WalkthroughPagerContent(
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Prev")
+                    Text("Back")
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -389,7 +354,7 @@ private fun WalkthroughPagerContent(
                 ) {
                     Text(
                         if (pagerState.currentPage < WALKTHROUGH_STEPS.lastIndex) "Next"
-                        else "Simulate"
+                        else "Try Demo"
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -397,13 +362,12 @@ private fun WalkthroughPagerContent(
             }
         }
 
-        // Action CTAs
         item {
             Card(
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
                 ),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
                 shape = MaterialTheme.shapes.medium
             ) {
                 Column(
@@ -413,11 +377,11 @@ private fun WalkthroughPagerContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Ready to see failover in action?",
+                        text = "Want to see it switch automatically?",
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
-                        text = "Test an isolated HTTP 429 switch in the simulator or jump to Key Vault to connect your Anthropic Console API keys.",
+                        text = "Run a quick practice chat with fake accounts, or jump straight to adding your real Claude keys.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -433,7 +397,7 @@ private fun WalkthroughPagerContent(
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Try 429 Simulator")
+                            Text("Try Demo")
                         }
                         OutlinedButton(
                             onClick = onOpenAccounts,
@@ -443,7 +407,7 @@ private fun WalkthroughPagerContent(
                         ) {
                             Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Add Real Key")
+                            Text("Add Keys")
                         }
                     }
                 }
@@ -460,19 +424,19 @@ private fun FailoverSimulatorContent(
     onToggleFireRealAlert: (Boolean) -> Unit,
     onOpenAccounts: () -> Unit
 ) {
-    var customPrompt by remember { mutableStateOf("Now add Room caching without interrupting this chat.") }
+    var customPrompt by remember { mutableStateOf("Add a few good budget food spots for Day 1.") }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Explicit Simulation Mode Notice
+        // Friendly Practice Notice
         item {
             Surface(
                 shape = MaterialTheme.shapes.medium,
                 color = AmberSecondary.copy(alpha = 0.12f),
-                border = BorderStroke(1.dp, AmberSecondary.copy(alpha = 0.45f)),
+                border = BorderStroke(1.dp, AmberSecondary.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -482,11 +446,12 @@ private fun FailoverSimulatorContent(
                     Icon(
                         imageVector = Icons.Default.Science,
                         contentDescription = null,
-                        tint = AmberSecondary
+                        tint = AmberSecondary,
+                        modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Isolated Simulation Sandbox: Uses virtual keys only. Your real Anthropic Console keys and live chats are never modified.",
+                        text = "Practice demo — uses fake accounts only. Your real keys stay untouched.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -494,22 +459,22 @@ private fun FailoverSimulatorContent(
             }
         }
 
-        // Dual Sandbox Key Cards
+        // Clean Side-by-Side Account Cards
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                SandboxKeyCard(
-                    title = "Sandbox Primary",
-                    maskedKey = "sk-ant-demo•••10a1",
+                DemoAccountCard(
+                    title = "Account 1",
+                    subtitle = "Main key",
                     quotaPercent = state.primaryQuotaPercent,
                     status = state.primaryStatus,
                     modifier = Modifier.weight(1f)
                 )
-                SandboxKeyCard(
-                    title = "Sandbox Backup #1",
-                    maskedKey = "sk-ant-demo•••88b4",
+                DemoAccountCard(
+                    title = "Account 2",
+                    subtitle = "Backup key",
                     quotaPercent = state.backupQuotaPercent,
                     status = state.backupStatus,
                     modifier = Modifier.weight(1f)
@@ -517,8 +482,15 @@ private fun FailoverSimulatorContent(
             }
         }
 
-        // Live Pipeline Stage Visualizer
+        // Spacious Step Status Card (no touching labels!)
         item {
+            val statusColor = when (state.stage) {
+                SimulationStage.HIT_429 -> CrimsonExhausted
+                SimulationStage.COMPLETED -> EmeraldHealthy
+                SimulationStage.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
+                else -> AmberSecondary
+            }
+
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -527,8 +499,8 @@ private fun FailoverSimulatorContent(
                 shape = MaterialTheme.shapes.medium
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -536,19 +508,24 @@ private fun FailoverSimulatorContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Failover Pipeline",
-                            style = MaterialTheme.typography.titleMedium
+                            text = "What Happened",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f)
                         )
-                        Text(
-                            text = state.stage.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = when (state.stage) {
-                                SimulationStage.HIT_429 -> CrimsonExhausted
-                                SimulationStage.COMPLETED -> EmeraldHealthy
-                                SimulationStage.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
-                                else -> AmberSecondary
-                            }
-                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = statusColor.copy(alpha = 0.14f)
+                        ) {
+                            Text(
+                                text = state.stage.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = statusColor,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
                     }
 
                     Row(
@@ -557,17 +534,17 @@ private fun FailoverSimulatorContent(
                     ) {
                         val stages = listOf(
                             SimulationStage.SENDING_PRIMARY to "Send",
-                            SimulationStage.HIT_429 to "429 Hit",
+                            SimulationStage.HIT_429 to "Empty",
                             SimulationStage.PROMOTING_BACKUP to "Switch",
-                            SimulationStage.REPLAYING_CONTEXT to "Replay",
+                            SimulationStage.REPLAYING_CONTEXT to "Reply",
                             SimulationStage.COMPLETED to "Done"
                         )
                         stages.forEach { (stepStage, shortName) ->
                             val reached = state.stage.ordinal >= stepStage.ordinal && state.stage != SimulationStage.IDLE
-                            val isHit429 = stepStage == SimulationStage.HIT_429 && reached
+                            val isEmpty = stepStage == SimulationStage.HIT_429 && reached
                             val chipColor by animateColorAsState(
                                 targetValue = when {
-                                    isHit429 -> CrimsonExhausted
+                                    isEmpty -> CrimsonExhausted
                                     reached -> EmeraldHealthy
                                     else -> MaterialTheme.colorScheme.surfaceContainerHigh
                                 },
@@ -575,22 +552,23 @@ private fun FailoverSimulatorContent(
                             )
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (reached) chipColor.copy(alpha = 0.2f) else chipColor,
+                                color = if (reached) chipColor.copy(alpha = 0.18f) else chipColor,
                                 border = BorderStroke(
                                     1.dp,
-                                    if (reached) chipColor else MaterialTheme.colorScheme.outlineVariant
+                                    if (reached) chipColor.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outlineVariant
                                 ),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Box(
-                                    modifier = Modifier.padding(vertical = 6.dp),
+                                    modifier = Modifier.padding(vertical = 7.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = shortName,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = if (reached) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (reached) chipColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (reached) chipColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
                                     )
                                 }
                             }
@@ -599,14 +577,14 @@ private fun FailoverSimulatorContent(
 
                     Text(
                         text = state.stage.detail,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
         }
 
-        // Controls
+        // Friendly Controls Card
         item {
             Card(
                 colors = CardDefaults.cardColors(
@@ -616,13 +594,13 @@ private fun FailoverSimulatorContent(
                 shape = MaterialTheme.shapes.medium
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     OutlinedTextField(
                         value = customPrompt,
                         onValueChange = { customPrompt = it },
-                        label = { Text("Simulated Follow-Up Prompt") },
+                        label = { Text("Sample message to send") },
                         enabled = !state.isRunning,
                         maxLines = 2,
                         modifier = Modifier
@@ -637,15 +615,16 @@ private fun FailoverSimulatorContent(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Dispatch Real Alert Notification",
+                                text = "Send sample notification",
                                 style = MaterialTheme.typography.titleSmall
                             )
                             Text(
-                                text = "Fires a [Simulation] alert using your Alert Studio template",
+                                text = "Preview what the switch alert looks like on your phone",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
                         Switch(
                             checked = state.fireRealAlert,
                             onCheckedChange = onToggleFireRealAlert,
@@ -658,37 +637,49 @@ private fun FailoverSimulatorContent(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Button(
-                            onClick = { onRunSimulation(customPrompt) },
-                            enabled = !state.isRunning && state.stage != SimulationStage.COMPLETED,
+                            onClick = {
+                                if (state.stage == SimulationStage.COMPLETED) {
+                                    onResetSimulation()
+                                } else {
+                                    onRunSimulation(customPrompt)
+                                }
+                            },
+                            enabled = !state.isRunning,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("run_simulation_button")
                         ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(
+                                imageVector = if (state.stage == SimulationStage.COMPLETED) Icons.Default.Refresh else Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                if (state.isRunning) "Simulating…"
-                                else if (state.stage == SimulationStage.COMPLETED) "Completed"
-                                else "Trigger 429 Failover"
+                                when {
+                                    state.isRunning -> "Running…"
+                                    state.stage == SimulationStage.COMPLETED -> "Try Again"
+                                    else -> "Run Auto-Switch"
+                                }
                             )
                         }
-                        OutlinedButton(
-                            onClick = onResetSimulation,
-                            modifier = Modifier.testTag("reset_simulation_button")
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Reset")
+                        if (state.stage != SimulationStage.IDLE && state.stage != SimulationStage.COMPLETED) {
+                            OutlinedButton(
+                                onClick = onResetSimulation,
+                                modifier = Modifier.testTag("reset_simulation_button")
+                            ) {
+                                Text("Reset")
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Sandbox Conversation Timeline
+        // Demo Chat Thread
         item {
             Text(
-                text = "Simulated Conversation Thread",
+                text = "Example Chat",
                 style = MaterialTheme.typography.titleMedium
             )
         }
@@ -714,11 +705,10 @@ private fun FailoverSimulatorContent(
             }
         }
 
-        // Bottom CTA to add real keys
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
+                horizontalArrangement = Arrangement.Center
             ) {
                 TextButton(
                     onClick = onOpenAccounts,
@@ -726,7 +716,7 @@ private fun FailoverSimulatorContent(
                 ) {
                     Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Configure Real Anthropic Keys")
+                    Text("Ready? Add your real Claude keys")
                 }
             }
         }
@@ -734,9 +724,9 @@ private fun FailoverSimulatorContent(
 }
 
 @Composable
-private fun SandboxKeyCard(
+private fun DemoAccountCard(
     title: String,
-    maskedKey: String,
+    subtitle: String,
     quotaPercent: Int,
     status: AccountStatus,
     modifier: Modifier = Modifier
@@ -752,32 +742,33 @@ private fun SandboxKeyCard(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(
             width = if (status == AccountStatus.ACTIVE) 1.5.dp else 1.dp,
-            color = status.accentColor().copy(alpha = if (status == AccountStatus.ACTIVE) 0.75f else 0.35f)
+            color = status.accentColor().copy(alpha = if (status == AccountStatus.ACTIVE) 0.7f else 0.35f)
         )
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(14.dp)) {
             StatusPill(status = status)
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(text = title, style = MaterialTheme.typography.titleSmall)
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(text = title, style = MaterialTheme.typography.titleMedium)
             Text(
-                text = maskedKey,
-                style = MaterialTheme.typography.labelSmall,
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             LinearProgressIndicator(
                 progress = { animatedProgress },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(5.dp)
+                    .height(6.dp)
                     .clip(RoundedCornerShape(50)),
                 color = status.accentColor(),
                 trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "$quotaPercent% tokens left",
-                style = MaterialTheme.typography.labelSmall,
+                text = "$quotaPercent% left",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -789,7 +780,9 @@ private fun SimulationMessageRow(msg: SimulationMessage) {
     when (msg.role) {
         "switch" -> {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 HorizontalDivider(
@@ -799,11 +792,11 @@ private fun SimulationMessageRow(msg: SimulationMessage) {
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = AmberSecondary.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, AmberSecondary.copy(alpha = 0.45f)),
+                    border = BorderStroke(1.dp, AmberSecondary.copy(alpha = 0.4f)),
                     modifier = Modifier.padding(horizontal = 8.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -812,12 +805,13 @@ private fun SimulationMessageRow(msg: SimulationMessage) {
                             tint = AmberSecondary,
                             modifier = Modifier.size(14.dp)
                         )
-                        Spacer(modifier = Modifier.width(5.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Seamless Switch • ${msg.accountBadge ?: ""}",
+                            text = msg.accountBadge ?: "Switched account",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = AmberSecondary
+                            color = AmberSecondary,
+                            maxLines = 1
                         )
                     }
                 }
@@ -841,7 +835,7 @@ private fun SimulationMessageRow(msg: SimulationMessage) {
                         text = msg.content,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                     )
                 }
             }
@@ -856,24 +850,24 @@ private fun SimulationMessageRow(msg: SimulationMessage) {
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier.widthIn(max = 420.dp)
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                         Text(
                             text = msg.content,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         if (!msg.accountBadge.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(5.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     imageVector = Icons.Default.CheckCircle,
                                     contentDescription = null,
                                     tint = EmeraldHealthy,
-                                    modifier = Modifier.size(12.dp)
+                                    modifier = Modifier.size(13.dp)
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = msg.accountBadge,
+                                    text = "Answered by ${msg.accountBadge}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

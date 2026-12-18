@@ -616,10 +616,12 @@ private fun SwitchEventDivider(message: ChatMessageEntity) {
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Seamless Switch • ${message.accountLabel ?: ""}",
+                    text = "Switched • ${message.accountLabel ?: ""}",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = AmberSecondary
+                    color = AmberSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
