@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.local.AccountStatus
+import com.example.data.local.ApiProvider
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.CrimsonExhausted
 import com.example.ui.theme.EmeraldHealthy
@@ -40,6 +41,19 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+val OPENROUTER_FREE_MODELS = listOf(
+    "openrouter/free" to "Auto Free",
+    "google/gemma-4-31b-it:free" to "Gemma 4 31B Free",
+    "nvidia/nemotron-3.5-lightning:free" to "Nemotron Lightning Free",
+    "google/gemma-4-26b-a4b-it:free" to "Gemma 4 26B Free"
+)
+
+val GEMINI_FREE_MODELS = listOf(
+    "gemini-3.8-flash" to "Gemini 3.8 Flash",
+    "gemini-3.6-flash" to "Gemini 3.6 Flash",
+    "gemini-3.5-flash-lite" to "Gemini 3.5 Flash Lite"
+)
+
 val CLAUDE_MODELS = listOf(
     "claude-sonnet-4-20250514" to "Claude Sonnet 4",
     "claude-3-7-sonnet-latest" to "Claude 3.7 Sonnet",
@@ -47,8 +61,15 @@ val CLAUDE_MODELS = listOf(
     "claude-opus-4-20250514" to "Claude Opus 4"
 )
 
+fun modelsForProvider(provider: ApiProvider): List<Pair<String, String>> = when (provider) {
+    ApiProvider.OPENROUTER -> OPENROUTER_FREE_MODELS
+    ApiProvider.GEMINI -> GEMINI_FREE_MODELS
+    ApiProvider.ANTHROPIC -> CLAUDE_MODELS
+}
+
 fun modelDisplayName(modelId: String): String {
-    return CLAUDE_MODELS.firstOrNull { it.first == modelId }?.second ?: modelId
+    return (OPENROUTER_FREE_MODELS + GEMINI_FREE_MODELS + CLAUDE_MODELS)
+        .firstOrNull { it.first == modelId }?.second ?: modelId
 }
 
 fun formatTokens(tokens: Long): String {
@@ -115,6 +136,32 @@ fun StatusPill(
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
             color = color
+        )
+    }
+}
+
+@Composable
+fun ProviderBadge(
+    provider: ApiProvider,
+    modifier: Modifier = Modifier
+) {
+    val accent = when (provider) {
+        ApiProvider.OPENROUTER -> EmeraldHealthy
+        ApiProvider.GEMINI -> AmberSecondary
+        ApiProvider.ANTHROPIC -> TerracottaPrimary
+    }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(accent.copy(alpha = 0.14f))
+            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    ) {
+        Text(
+            text = if (provider.isFreeTierFriendly) "${provider.badge} FREE" else provider.badge,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = accent
         )
     }
 }

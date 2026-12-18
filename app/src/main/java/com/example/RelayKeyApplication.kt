@@ -4,7 +4,7 @@ import android.app.Application
 import com.example.data.crypto.AndroidKeystoreKeyProtector
 import com.example.data.local.AppDatabase
 import com.example.data.prefs.MonitorPreferencesRepository
-import com.example.data.remote.AnthropicClaudeGateway
+import com.example.data.remote.MultiProviderGateway
 import com.example.data.repository.RelayKeyRepository
 import com.example.service.KeyMonitorService
 import com.example.service.RelayNotificationManager
@@ -35,7 +35,7 @@ class RelayKeyApplication : Application() {
         }
         val prefsRepo = MonitorPreferencesRepository(this)
         val keyProtector = AndroidKeystoreKeyProtector()
-        val claudeGateway = AnthropicClaudeGateway()
+        val claudeGateway = MultiProviderGateway()
 
         repository = RelayKeyRepository(
             accountDao = database.apiAccountDao(),

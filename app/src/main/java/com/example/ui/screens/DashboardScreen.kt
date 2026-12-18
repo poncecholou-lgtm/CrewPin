@@ -110,7 +110,7 @@ fun DashboardScreen(
                             maxLines = 1
                         )
                         Text(
-                            text = "Auto-switch your Claude accounts",
+                            text = "Auto-switch free & backup AI keys",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -246,7 +246,13 @@ fun DashboardScreen(
                                 )
                                 Spacer(modifier = Modifier.width(16.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    StatusPill(status = active.status)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        StatusPill(status = active.status)
+                                        ProviderBadge(provider = active.provider)
+                                    }
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = active.label,
@@ -334,9 +340,9 @@ fun DashboardScreen(
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
                                 text = if (uiState.accounts.isEmpty()) {
-                                    "Add Your Claude Accounts"
+                                    "Add Your API Keys"
                                 } else {
-                                    "All Accounts Are Empty"
+                                    "All Keys Are Empty"
                                 },
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -344,9 +350,9 @@ fun DashboardScreen(
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = if (uiState.accounts.isEmpty()) {
-                                    "Add a main key and a backup key. When one runs out, RelayKey switches to the next one for you."
+                                    "Start free with OpenRouter or Gemini (no card needed), or add Claude keys. RelayKey auto-switches when one runs out."
                                 } else {
-                                    "Add another backup key or wait for your accounts to reset."
+                                    "Add another free backup key or wait for your limits to reset."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -546,7 +552,7 @@ fun DashboardScreen(
                                             text = if (active != null) {
                                                 "${active.maskedKey} • ${formatTokens(active.tokensRemainingEstimate)} / ${formatTokens(active.tokenBudget)} left"
                                             } else {
-                                                "Add Claude keys to monitor live quota in notification shade"
+                                                "Add API keys to monitor live usage in the notification shade"
                                             },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -661,7 +667,7 @@ fun DashboardScreen(
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
-                                text = "No key switches yet. When Claude exhausts a key's tokens or you tap Switch Backup, events appear here.",
+                                text = "No key switches yet. When a key hits its limit or you tap Switch Backup, switches appear here.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

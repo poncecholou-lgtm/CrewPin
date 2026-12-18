@@ -4,6 +4,7 @@ import com.example.data.crypto.KeyProtector
 import com.example.data.local.AccountStatus
 import com.example.data.local.ApiAccountDao
 import com.example.data.local.ApiAccountEntity
+import com.example.data.local.ApiProvider
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.ConversationDao
 import com.example.data.local.ConversationEntity
@@ -83,7 +84,8 @@ class RelayKeyRepository(
         label: String,
         rawApiKey: String,
         preferredModel: String,
-        tokenBudget: Long
+        tokenBudget: Long,
+        provider: ApiProvider = ApiProvider.ANTHROPIC
     ): Long = rotationMutex.withLock {
         val existing = accountDao.getAllOnce()
         val hasActive = existing.any { it.status == AccountStatus.ACTIVE || it.status == AccountStatus.LOW_QUOTA }
@@ -91,14 +93,15 @@ class RelayKeyRepository(
         val sanitizedBudget = tokenBudget.coerceAtLeast(1_000L)
         val id = accountDao.insert(
             ApiAccountEntity(
-                label = label.trim().ifBlank { "Claude Key ${nextPriority + 1}" },
+                label = label.trim().ifBlank { "${provider.displayName} Key ${nextPriority + 1}" },
                 encryptedApiKey = keyProtector.encrypt(rawApiKey.trim()),
                 maskedKey = keyProtector.maskKey(rawApiKey),
                 priority = nextPriority,
                 status = if (hasActive) AccountStatus.STANDBY else AccountStatus.ACTIVE,
-                preferredModel = preferredModel.ifBlank { ApiAccountEntity.DEFAULT_CLAUDE_MODEL },
+                preferredModel = preferredModel.ifBlank { provider.defaultModel },
                 tokenBudget = sanitizedBudget,
-                tokensRemainingEstimate = sanitizedBudget
+                tokensRemainingEstimate = sanitizedBudget,
+                provider = provider
             )
         )
         notificationBridge.refreshDashboard()
@@ -110,19 +113,22 @@ class RelayKeyRepository(
         label: String,
         newRawApiKey: String?,
         preferredModel: String,
-        tokenBudget: Long
+        tokenBudget: Long,
+        provider: ApiProvider? = null
     ) = rotationMutex.withLock {
         val current = accountDao.getById(accountId) ?: return@withLock
         val sanitizedBudget = tokenBudget.coerceAtLeast(1_000L)
+        val resolvedProvider = provider ?: current.provider
         val updated = current.copy(
             label = label.trim().ifBlank { current.label },
             encryptedApiKey = if (!newRawApiKey.isNullOrBlank()) keyProtector.encrypt(newRawApiKey.trim()) else current.encryptedApiKey,
             maskedKey = if (!newRawApiKey.isNullOrBlank()) keyProtector.maskKey(newRawApiKey) else current.maskedKey,
-            preferredModel = preferredModel.ifBlank { current.preferredModel },
+            preferredModel = preferredModel.ifBlank { resolvedProvider.defaultModel },
             tokenBudget = sanitizedBudget,
             tokensRemainingEstimate = current.tokensRemainingEstimate.coerceAtMost(sanitizedBudget),
             status = if (!newRawApiKey.isNullOrBlank() && current.status == AccountStatus.INVALID_KEY) AccountStatus.STANDBY else current.status,
-            lastError = if (!newRawApiKey.isNullOrBlank()) null else current.lastError
+            lastError = if (!newRawApiKey.isNullOrBlank()) null else current.lastError,
+            provider = resolvedProvider
         )
         accountDao.update(updated)
         notificationBridge.refreshDashboard()
@@ -270,11 +276,12 @@ class RelayKeyRepository(
     suspend fun verifyAccountKey(accountId: Long): VerifyKeyOutcome {
         val acct = accountDao.getById(accountId) ?: return VerifyKeyOutcome.Invalid("Account not found")
         val rawKey = keyProtector.decrypt(acct.encryptedApiKey)
-        val result = claudeGateway.sendMessage(
+        val result = claudeGateway.sendMessageForProvider(
+            provider = acct.provider,
             apiKey = rawKey,
             request = ClaudeMessageRequest(
-                model = acct.preferredModel,
-                maxTokens = 4,
+                model = acct.preferredModel.ifBlank { acct.provider.defaultModel },
+                maxTokens = 8,
                 messages = listOf(ClaudeApiMessage(role = "user", content = "ping"))
             )
         )
@@ -324,20 +331,21 @@ class RelayKeyRepository(
     }
 
     suspend fun createConversation(
-        title: String = "New Claude Thread",
-        model: String = ApiAccountEntity.DEFAULT_CLAUDE_MODEL,
+        title: String = "New Chat",
+        model: String = "",
         systemPrompt: String = ""
     ): Long {
-        val activeLabel = accountDao.getAllOnce()
+        val activeAccount = accountDao.getAllOnce()
             .firstOrNull { it.status == AccountStatus.ACTIVE || it.status == AccountStatus.LOW_QUOTA }
-            ?.label
-            ?: ""
+        val resolvedModel = model.ifBlank {
+            activeAccount?.preferredModel ?: ApiProvider.OPENROUTER.defaultModel
+        }
         return conversationDao.insert(
             ConversationEntity(
                 title = title,
-                model = model,
+                model = resolvedModel,
                 systemPrompt = systemPrompt,
-                activeAccountLabel = activeLabel
+                activeAccountLabel = activeAccount?.label.orEmpty()
             )
         )
     }
@@ -372,7 +380,7 @@ class RelayKeyRepository(
             )
         )
 
-        val updatedTitle = if (isFirstUserMessage && conv.title == "New Claude Thread") {
+        val updatedTitle = if (isFirstUserMessage && (conv.title == "New Chat" || conv.title == "New Claude Thread")) {
             cleanText.take(36).let { if (cleanText.length > 36) "$it…" else it }
         } else {
             conv.title
@@ -399,7 +407,7 @@ class RelayKeyRepository(
         }
 
         val initialAccount = pickOrPromoteActiveAccount()
-            ?: return SendMessageOutcome.Error("No Claude API keys configured. Add a primary key first.")
+            ?: return SendMessageOutcome.Error("No API keys configured. Add a free OpenRouter, Gemini, or Claude key first.")
 
         var currentAccount = initialAccount
         var firstFailedLabel: String? = null
@@ -408,8 +416,13 @@ class RelayKeyRepository(
         while (true) {
             attemptedIds.add(currentAccount.id)
             val rawKey = keyProtector.decrypt(currentAccount.encryptedApiKey)
-            val modelToUse = conv.model.ifBlank { currentAccount.preferredModel }
-            val result = claudeGateway.sendMessage(
+            val modelToUse = if (conv.model.isNotBlank() && modelBelongsToProvider(conv.model, currentAccount.provider)) {
+                conv.model
+            } else {
+                currentAccount.preferredModel.ifBlank { currentAccount.provider.defaultModel }
+            }
+            val result = claudeGateway.sendMessageForProvider(
+                provider = currentAccount.provider,
                 apiKey = rawKey,
                 request = ClaudeMessageRequest(
                     model = modelToUse,
@@ -524,7 +537,7 @@ class RelayKeyRepository(
                         }
                         notificationBridge.refreshDashboard()
                         return SendMessageOutcome.AllExhausted(
-                            "All Claude backup accounts are exhausted. Last error from ${currentAccount.label}: $reason"
+                            "All backup keys are out of credits or hit limits. Last error from ${currentAccount.label}: $reason"
                         )
                     }
 
@@ -681,6 +694,14 @@ class RelayKeyRepository(
         return account.status == AccountStatus.STANDBY ||
             account.status == AccountStatus.ACTIVE ||
             account.status == AccountStatus.LOW_QUOTA
+    }
+
+    private fun modelBelongsToProvider(modelId: String, provider: ApiProvider): Boolean {
+        return when (provider) {
+            ApiProvider.OPENROUTER -> modelId.contains("/")
+            ApiProvider.GEMINI -> modelId.startsWith("gemini-")
+            ApiProvider.ANTHROPIC -> modelId.startsWith("claude-")
+        }
     }
 
     private fun buildApiMessages(entities: List<ChatMessageEntity>): List<ClaudeApiMessage> {

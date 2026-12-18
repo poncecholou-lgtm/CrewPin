@@ -6,6 +6,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 class RelayKeyConverters {
     @TypeConverter
@@ -21,6 +23,13 @@ class RelayKeyConverters {
     @TypeConverter
     fun toMessageRole(value: String): MessageRole =
         runCatching { MessageRole.valueOf(value) }.getOrDefault(MessageRole.USER)
+
+    @TypeConverter
+    fun fromApiProvider(value: ApiProvider): String = value.name
+
+    @TypeConverter
+    fun toApiProvider(value: String): ApiProvider =
+        runCatching { ApiProvider.valueOf(value) }.getOrDefault(ApiProvider.ANTHROPIC)
 }
 
 @Database(
@@ -30,7 +39,7 @@ class RelayKeyConverters {
         ChatMessageEntity::class,
         RotationEventEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(RelayKeyConverters::class)
@@ -43,6 +52,14 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE api_accounts ADD COLUMN provider TEXT NOT NULL DEFAULT 'ANTHROPIC'"
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -50,6 +67,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "relaykey.db"
                 )
+                    .addMigrations(MIGRATION_1_2)
                     .fallbackToDestructiveMigration(dropAllTables = false)
                     .build()
                     .also { INSTANCE = it }

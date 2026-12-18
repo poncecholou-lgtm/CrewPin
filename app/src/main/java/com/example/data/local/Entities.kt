@@ -5,6 +5,40 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+enum class ApiProvider(
+    val displayName: String,
+    val badge: String,
+    val keyPlaceholder: String,
+    val keyHelp: String,
+    val defaultModel: String,
+    val isFreeTierFriendly: Boolean
+) {
+    OPENROUTER(
+        displayName = "OpenRouter (Free)",
+        badge = "OPENROUTER",
+        keyPlaceholder = "sk-or-v1-...",
+        keyHelp = "Get a free key at openrouter.ai/keys (no card needed).",
+        defaultModel = "openrouter/free",
+        isFreeTierFriendly = true
+    ),
+    GEMINI(
+        displayName = "Gemini (Free)",
+        badge = "GEMINI",
+        keyPlaceholder = "AIza...",
+        keyHelp = "Get a free key at aistudio.google.com/apikey (no card needed).",
+        defaultModel = "gemini-3.8-flash",
+        isFreeTierFriendly = true
+    ),
+    ANTHROPIC(
+        displayName = "Claude",
+        badge = "CLAUDE",
+        keyPlaceholder = "sk-ant-api03-...",
+        keyHelp = "Requires a Claude API key from console.anthropic.com (prepaid credits).",
+        defaultModel = "claude-sonnet-4-20250514",
+        isFreeTierFriendly = false
+    )
+}
+
 enum class AccountStatus {
     ACTIVE,
     STANDBY,
@@ -36,7 +70,8 @@ data class ApiAccountEntity(
     val cooldownUntilEpochMs: Long? = null,
     val lastError: String? = null,
     val lastUsedAtMs: Long? = null,
-    val createdAtMs: Long = System.currentTimeMillis()
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val provider: ApiProvider = ApiProvider.ANTHROPIC
 ) {
     val remainingRatio: Float
         get() = if (tokenBudget <= 0L) 0f

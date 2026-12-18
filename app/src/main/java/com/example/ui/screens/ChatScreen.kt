@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
@@ -64,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.ApiAccountEntity
+import com.example.data.local.ApiProvider
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.MessageRole
 import com.example.ui.RelayKeyUiState
@@ -98,7 +101,14 @@ fun ChatScreen(
     }
 
     val activeAccount = uiState.activeAccount
-    val activeModel = uiState.activeConversation?.model ?: ApiAccountEntity.DEFAULT_CLAUDE_MODEL
+    val activeProvider = activeAccount?.provider ?: ApiProvider.OPENROUTER
+    val availableModels = modelsForProvider(activeProvider)
+    val convModel = uiState.activeConversation?.model.orEmpty()
+    val activeModel = if (convModel.isNotBlank() && availableModels.any { it.first == convModel }) {
+        convModel
+    } else {
+        activeAccount?.preferredModel?.takeIf { it.isNotBlank() } ?: activeProvider.defaultModel
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -139,7 +149,7 @@ fun ChatScreen(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = uiState.activeConversation?.title ?: "Claude Relay Chat",
+                                    text = uiState.activeConversation?.title ?: "RelayKey Chat",
                                     style = MaterialTheme.typography.titleMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -159,7 +169,7 @@ fun ChatScreen(
                                         text = if (activeAccount != null) {
                                             "${activeAccount.label} • ${formatTokens(activeAccount.tokensRemainingEstimate)} left • ${uiState.readyBackupCount} backups"
                                         } else {
-                                            "No active Claude key"
+                                            "No active API key"
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -194,40 +204,48 @@ fun ChatScreen(
                     }
 
                     // Model picker row
-                    Box {
-                        FilterChip(
-                            selected = true,
-                            onClick = { showModelMenu = true },
-                            label = {
-                                Text(
-                                    text = modelDisplayName(activeModel),
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            },
-                            modifier = Modifier.testTag("chat_model_chip")
-                        )
-                        DropdownMenu(
-                            expanded = showModelMenu,
-                            onDismissRequest = { showModelMenu = false }
-                        ) {
-                            CLAUDE_MODELS.forEach { (id, label) ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Column {
-                                            Text(label, style = MaterialTheme.typography.bodyMedium)
-                                            Text(
-                                                id,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box {
+                            FilterChip(
+                                selected = true,
+                                onClick = { showModelMenu = true },
+                                label = {
+                                    Text(
+                                        text = modelDisplayName(activeModel),
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                },
+                                modifier = Modifier.testTag("chat_model_chip")
+                            )
+                            DropdownMenu(
+                                expanded = showModelMenu,
+                                onDismissRequest = { showModelMenu = false }
+                            ) {
+                                availableModels.forEach { (id, label) ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text(label, style = MaterialTheme.typography.bodyMedium)
+                                                Text(
+                                                    id,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            onUpdateModel(id)
+                                            showModelMenu = false
                                         }
-                                    },
-                                    onClick = {
-                                        onUpdateModel(id)
-                                        showModelMenu = false
-                                    }
-                                )
+                                    )
+                                }
                             }
+                        }
+                        if (activeAccount != null) {
+                            ProviderBadge(provider = activeAccount.provider)
                         }
                     }
                 }
@@ -264,15 +282,15 @@ fun ChatScreen(
                         }
                         Spacer(modifier = Modifier.height(14.dp))
                         Text(
-                            text = "Zero-Interruption Claude Chat",
+                            text = "Uninterrupted AI Chat",
                             style = MaterialTheme.typography.headlineSmall
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = if (uiState.accounts.isEmpty()) {
-                                "Add your Claude API keys in Key Vault first. When one key runs out of free tokens, RelayKey automatically replays the full context on your backup key."
+                                "Add a free OpenRouter or Gemini key (or a Claude key) in Keys first. When one hits its limit, RelayKey switches to your backup and keeps going."
                             } else {
-                                "If ${activeAccount?.label ?: "your active key"} hits a 429 rate limit or runs out of free tokens mid-conversation, RelayKey silently promotes the next backup key and continues your thread."
+                                "If ${activeAccount?.label ?: "your active key"} hits a limit mid-chat, RelayKey automatically switches to your next backup key—even across OpenRouter, Gemini, and Claude."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -285,7 +303,7 @@ fun ChatScreen(
                             ) {
                                 Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Add Claude API Keys")
+                                Text("Add API Keys")
                             }
                         }
                     }
@@ -318,7 +336,7 @@ fun ChatScreen(
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
-                                    text = "Waiting for Claude (${activeAccount?.label ?: "Backup"})…",
+                                    text = "Waiting for reply (${activeAccount?.label ?: "Backup"})…",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -374,8 +392,8 @@ fun ChatScreen(
                         onValueChange = { draft = it },
                         placeholder = {
                             Text(
-                                if (uiState.accounts.isEmpty()) "Add a Claude API key to start…"
-                                else "Message Claude…"
+                                if (uiState.accounts.isEmpty()) "Add an API key to start…"
+                                else "Send a message…"
                             )
                         },
                         maxLines = 5,
@@ -487,11 +505,14 @@ fun ChatScreen(
         var selectedModel by remember { mutableStateOf(activeModel) }
         AlertDialog(
             onDismissRequest = { showNewThreadDialog = false },
-            title = { Text("New Claude Conversation") },
+            title = { Text("New Conversation") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Model", style = MaterialTheme.typography.labelLarge)
-                    CLAUDE_MODELS.forEach { (id, label) ->
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Model (${activeProvider.displayName})", style = MaterialTheme.typography.labelLarge)
+                    availableModels.forEach { (id, label) ->
                         FilterChip(
                             selected = selectedModel == id,
                             onClick = { selectedModel = id },

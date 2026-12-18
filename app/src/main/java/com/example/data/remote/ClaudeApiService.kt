@@ -1,5 +1,6 @@
 package com.example.data.remote
 
+import com.example.data.local.ApiProvider
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
@@ -105,6 +106,12 @@ interface AnthropicRetrofitApi {
 
 interface ClaudeGateway {
     suspend fun sendMessage(apiKey: String, request: ClaudeMessageRequest): ClaudeCallResult
+
+    suspend fun sendMessageForProvider(
+        provider: ApiProvider,
+        apiKey: String,
+        request: ClaudeMessageRequest
+    ): ClaudeCallResult = sendMessage(apiKey, request)
 }
 
 class AnthropicClaudeGateway(

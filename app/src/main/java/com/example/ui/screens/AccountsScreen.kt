@@ -19,9 +19,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -69,13 +71,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.AccountStatus
 import com.example.data.local.ApiAccountEntity
+import com.example.data.local.ApiProvider
 import com.example.ui.RelayKeyUiState
 
 @Composable
 fun AccountsScreen(
     uiState: RelayKeyUiState,
-    onAddAccount: (label: String, rawKey: String, model: String, tokenBudget: Long) -> Unit,
-    onUpdateAccount: (id: Long, label: String, newRawKey: String?, model: String, tokenBudget: Long) -> Unit,
+    onAddAccount: (label: String, rawKey: String, model: String, tokenBudget: Long, provider: ApiProvider) -> Unit,
+    onUpdateAccount: (id: Long, label: String, newRawKey: String?, model: String, tokenBudget: Long, provider: ApiProvider?) -> Unit,
     onDeleteAccount: (Long) -> Unit,
     onSetActiveAccount: (Long) -> Unit,
     onTogglePauseAccount: (Long) -> Unit,
@@ -148,7 +151,7 @@ fun AccountsScreen(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Add your main Claude key and at least one backup key so your chats never stop when credits run out.",
+                                text = "Add a free OpenRouter or Gemini key (no card needed) — or a Claude key. Add a backup key so chats keep going automatically.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -194,7 +197,7 @@ fun AccountsScreen(
                 .padding(20.dp)
                 .testTag("add_account_fab")
         ) {
-            Icon(Icons.Default.Add, contentDescription = "Add Claude API account")
+            Icon(Icons.Default.Add, contentDescription = "Add API key")
         }
     }
 
@@ -202,8 +205,8 @@ fun AccountsScreen(
         AccountEditorDialog(
             existing = null,
             onDismiss = { showAddDialog = false },
-            onSave = { label, key, model, budget ->
-                onAddAccount(label, key, model, budget)
+            onSave = { label, key, model, budget, provider ->
+                onAddAccount(label, key, model, budget, provider)
                 showAddDialog = false
             }
         )
@@ -213,8 +216,8 @@ fun AccountsScreen(
         AccountEditorDialog(
             existing = account,
             onDismiss = { showEditorFor = null },
-            onSave = { label, key, model, budget ->
-                onUpdateAccount(account.id, label, key.ifBlank { null }, model, budget)
+            onSave = { label, key, model, budget, provider ->
+                onUpdateAccount(account.id, label, key.ifBlank { null }, model, budget, provider)
                 showEditorFor = null
             }
         )
@@ -276,12 +279,20 @@ private fun AccountCard(
                     }
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = account.label,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = account.label,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            ProviderBadge(provider = account.provider)
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = "${account.maskedKey} • ${modelDisplayName(account.preferredModel)}",
                             style = MaterialTheme.typography.labelSmall,
@@ -424,32 +435,66 @@ private fun AccountCard(
 private fun AccountEditorDialog(
     existing: ApiAccountEntity?,
     onDismiss: () -> Unit,
-    onSave: (label: String, rawKey: String, model: String, tokenBudget: Long) -> Unit
+    onSave: (label: String, rawKey: String, model: String, tokenBudget: Long, provider: ApiProvider) -> Unit
 ) {
+    var selectedProvider by remember {
+        mutableStateOf(existing?.provider ?: ApiProvider.OPENROUTER)
+    }
     var label by remember { mutableStateOf(existing?.label ?: "") }
     var rawKey by remember { mutableStateOf("") }
     var showKey by remember { mutableStateOf(false) }
     var selectedModel by remember {
-        mutableStateOf(existing?.preferredModel ?: ApiAccountEntity.DEFAULT_CLAUDE_MODEL)
+        mutableStateOf(existing?.preferredModel ?: ApiProvider.OPENROUTER.defaultModel)
     }
     var budgetText by remember {
         mutableStateOf((existing?.tokenBudget ?: 100_000L).toString())
     }
 
+    val providerModels = modelsForProvider(selectedProvider)
     val isSaveValid = label.isNotBlank() && (existing != null || rawKey.trim().length >= 8)
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(if (existing == null) "Add Claude API Account" else "Edit Claude Account")
+            Text(if (existing == null) "Add API Key" else "Edit API Key")
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Service", style = MaterialTheme.typography.labelLarge)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    ApiProvider.entries.forEach { provider ->
+                        FilterChip(
+                            selected = selectedProvider == provider,
+                            onClick = {
+                                selectedProvider = provider
+                                val allowed = modelsForProvider(provider).map { it.first }
+                                if (selectedModel !in allowed) {
+                                    selectedModel = provider.defaultModel
+                                }
+                            },
+                            label = { Text(provider.displayName, maxLines = 1) },
+                            modifier = Modifier.testTag("provider_chip_${provider.name.lowercase()}")
+                        )
+                    }
+                }
+
+                Text(
+                    text = selectedProvider.keyHelp,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
                 OutlinedTextField(
                     value = label,
                     onValueChange = { label = it },
-                    label = { Text("Account Label") },
-                    placeholder = { Text("e.g., Personal Free, Backup #1") },
+                    label = { Text("Name") },
+                    placeholder = { Text("e.g., Free Main, Backup #1") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -461,11 +506,11 @@ private fun AccountEditorDialog(
                     onValueChange = { rawKey = it },
                     label = {
                         Text(
-                            if (existing == null) "Claude API Key"
-                            else "New API Key (leave blank to keep ${existing.maskedKey})"
+                            if (existing == null) "${selectedProvider.badge} API Key"
+                            else "New Key (leave blank to keep ${existing.maskedKey})"
                         )
                     },
-                    placeholder = { Text("sk-ant-api03-...") },
+                    placeholder = { Text(selectedProvider.keyPlaceholder) },
                     singleLine = true,
                     visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
@@ -484,7 +529,7 @@ private fun AccountEditorDialog(
                 OutlinedTextField(
                     value = budgetText,
                     onValueChange = { input -> budgetText = input.filter { it.isDigit() } },
-                    label = { Text("Free Token Budget") },
+                    label = { Text("Local Token Estimate") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier
@@ -510,7 +555,7 @@ private fun AccountEditorDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    CLAUDE_MODELS.forEach { (id, name) ->
+                    providerModels.forEach { (id, name) ->
                         FilterChip(
                             selected = selectedModel == id,
                             onClick = { selectedModel = id },
@@ -524,7 +569,7 @@ private fun AccountEditorDialog(
             Button(
                 onClick = {
                     val budget = budgetText.toLongOrNull()?.coerceAtLeast(1_000L) ?: 100_000L
-                    onSave(label.trim(), rawKey.trim(), selectedModel, budget)
+                    onSave(label.trim(), rawKey.trim(), selectedModel, budget, selectedProvider)
                 },
                 enabled = isSaveValid,
                 modifier = Modifier.testTag("save_account_button")

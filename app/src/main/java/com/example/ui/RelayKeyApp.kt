@@ -80,7 +80,7 @@ private val NAV_TABS = listOf(
     ),
     NavTab(
         route = ROUTE_CHAT,
-        label = "Claude",
+        label = "Chat",
         selectedIcon = Icons.AutoMirrored.Filled.Chat,
         unselectedIcon = Icons.AutoMirrored.Outlined.Chat,
         testTag = "nav_chat"

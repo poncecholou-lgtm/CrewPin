@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.AccountStatus
 import com.example.data.local.ApiAccountEntity
+import com.example.data.local.ApiProvider
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.ConversationEntity
 import com.example.data.local.RotationEventEntity
@@ -170,7 +171,7 @@ class RelayKeyViewModel(
     }
 
     fun createNewConversation(
-        model: String = ApiAccountEntity.DEFAULT_CLAUDE_MODEL,
+        model: String = "",
         systemPrompt: String = ""
     ) {
         viewModelScope.launch {
@@ -254,11 +255,12 @@ class RelayKeyViewModel(
         label: String,
         rawApiKey: String,
         preferredModel: String,
-        tokenBudget: Long
+        tokenBudget: Long,
+        provider: ApiProvider = ApiProvider.OPENROUTER
     ) {
         viewModelScope.launch {
-            repository.addAccount(label, rawApiKey, preferredModel, tokenBudget)
-            snackbarFlow.value = "Added Claude account \"$label\""
+            repository.addAccount(label, rawApiKey, preferredModel, tokenBudget, provider)
+            snackbarFlow.value = "Added ${provider.displayName} key \"$label\""
         }
     }
 
@@ -267,10 +269,11 @@ class RelayKeyViewModel(
         label: String,
         newRawApiKey: String?,
         preferredModel: String,
-        tokenBudget: Long
+        tokenBudget: Long,
+        provider: ApiProvider? = null
     ) {
         viewModelScope.launch {
-            repository.updateAccountDetails(accountId, label, newRawApiKey, preferredModel, tokenBudget)
+            repository.updateAccountDetails(accountId, label, newRawApiKey, preferredModel, tokenBudget, provider)
             snackbarFlow.value = "Updated \"$label\""
         }
     }
@@ -285,7 +288,7 @@ class RelayKeyViewModel(
     fun setActiveAccount(accountId: Long) {
         viewModelScope.launch {
             repository.setActiveAccount(accountId)
-            snackbarFlow.value = "Active Claude account updated"
+            snackbarFlow.value = "Active key updated"
         }
     }
 
