@@ -111,6 +111,15 @@ jobs:
           path: release-assets/*.apk
           if-no-files-found: error
 
+      - name: Remove previous RelayKey releases and stale latest tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for tag in $(gh release list --limit 20 --json tagName,name --jq '.[] | select(.tagName == "latest" or (.name | test("RelayKey"; "i"))) | .tagName'); do
+            gh release delete "$tag" --yes || true
+          done
+          git push origin :refs/tags/latest 2>/dev/null || true
+
       - name: Publish APKs to public GitHub Release
         uses: softprops/action-gh-release@v2
         with:

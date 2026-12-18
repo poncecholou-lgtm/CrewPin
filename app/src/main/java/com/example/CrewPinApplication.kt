@@ -2,18 +2,21 @@ package com.example
 
 import android.app.Application
 import com.example.data.repository.CrewPinRepository
+import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
 
 class CrewPinApplication : Application() {
-    lateinit var firestore: FirebaseFirestore
-        private set
+    val firestore: FirebaseFirestore? by lazy {
+        if (FirebaseApp.getApps(this).isNotEmpty()) {
+            runCatching {
+                FirebaseFirestore.getInstance(getString(R.string.firestore_database_id))
+            }.getOrNull()
+        } else {
+            null
+        }
+    }
 
-    lateinit var repository: CrewPinRepository
-        private set
-
-    override fun onCreate() {
-        super.onCreate()
-        firestore = FirebaseFirestore.getInstance(getString(R.string.firestore_database_id))
-        repository = CrewPinRepository(firestore)
+    val repository: CrewPinRepository? by lazy {
+        firestore?.let { CrewPinRepository(it) }
     }
 }

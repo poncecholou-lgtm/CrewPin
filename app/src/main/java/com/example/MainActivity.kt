@@ -8,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -37,9 +38,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             CrewPinTheme {
-                val firebaseReady = FirebaseApp.getApps(this).isNotEmpty()
-                val currentUser by (if (firebaseReady) Firebase.auth.authStateFlow() else flowOf(null))
-                    .collectAsStateWithLifecycle(initialValue = if (firebaseReady) Firebase.auth.currentUser else null)
+                val firebaseAuth = remember(this) {
+                    if (FirebaseApp.getApps(this).isNotEmpty()) {
+                        runCatching { Firebase.auth }.getOrNull()
+                    } else {
+                        null
+                    }
+                }
+                val currentUser by (firebaseAuth?.authStateFlow() ?: flowOf(null))
+                    .collectAsStateWithLifecycle(initialValue = firebaseAuth?.currentUser)
                 var isGuestMode by rememberSaveable { mutableStateOf(false) }
 
                 val user = currentUser
