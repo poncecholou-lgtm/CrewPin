@@ -1,6 +1,6 @@
 # CrewPin
 
-A friend-group hangout app for live check-ins, shared memories, inside jokes, music jams, movie nights, polls, chat, and bill splitting — synced live with Firebase and Google Sign-In.
+A friend-group hangout app for live check-ins, shared memories, inside jokes, music jams, movie nights, polls, chat, and bill splitting — synced live with Firebase and Google Sign-In, with a local **Guest Preview** mode for trying all tabs without signing in.
 
 ## Features (5 Tabs)
 
@@ -12,11 +12,16 @@ A friend-group hangout app for live check-ins, shared memories, inside jokes, mu
 
 ## Privacy & Data
 
-- Sign in with Google to sync your private crews in real time through Cloud Firestore.
+- Sign in with Google to sync your private crews in real time through Cloud Firestore, or tap **Explore as Guest** to try a local sample crew on the device.
 - Location sharing is strictly opt-in (foreground only when you drop a pin or start **I'm Out**).
 - Photo selection uses Android's built-in Photo Picker without broad storage permissions.
 
-## Download APK
+## GitHub Builds & Releases
 
-Updated debug builds are published via GitHub Actions to:
-`https://github.com/poncecholou-lgtm/RelayKey/releases/latest`
+Pushing to `main` or `master` (or running the **Build Android APK** workflow manually) automatically publishes APKs to the repository's **Releases → Latest** page:
+
+- **`CrewPin-debug.apk`**: Built automatically using `debug.keystore.base64` (matching the Firebase SHA-1 registered for Google Sign-In), ready to install directly on Android.
+- **`CrewPin-release.apk`** *(optional)*: Built and attached automatically once you add these GitHub repository secrets for your upload keystore (alias `upload`):
+  - `RELEASE_KEYSTORE_BASE64`
+  - `STORE_PASSWORD`
+  - `KEY_PASSWORD`
