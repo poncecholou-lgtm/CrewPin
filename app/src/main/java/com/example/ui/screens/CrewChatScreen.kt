@@ -42,25 +42,36 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.ChatKind
 import com.example.data.local.CrewMessageEntity
+import com.example.data.prefs.CrewPetKind
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
+import com.example.ui.theme.LavenderPop
 import com.example.ui.theme.MintPulse
 import com.example.ui.theme.SunsetCoral
 
 private val QUICK_REACTIONS = listOf("❤️", "😂", "🔥", "😭", "👑")
+private val STARTER_CHIPS = listOf(
+    "Who's free? 🙌",
+    "Drop a Soundtrip song! 🎧",
+    "On my way! 🚗",
+    "Home safe 💚"
+)
 
 @Composable
 fun CrewChatScreen(
@@ -85,18 +96,38 @@ fun CrewChatScreen(
                 .fillMaxSize()
                 .widthIn(max = 740.dp)
         ) {
-            Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 2.dp) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                ElectricSky.copy(alpha = 0.14f),
+                                LavenderPop.copy(alpha = 0.14f),
+                                MintPulse.copy(alpha = 0.10f)
+                            )
+                        )
+                    )
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    AnimatedCrewPet(
+                        pet = uiState.settings.petKind,
+                        size = 46.dp,
+                        onPetTapped = {
+                            val next = CrewPetKind.entries[(uiState.settings.petKind.ordinal + 1) % CrewPetKind.entries.size]
+                            viewModel.setPetKind(next)
+                        }
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Text("${uiState.settings.crewName} Chat", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            text = "Activity feed for memories, jams, movies & check-ins",
+                            text = "Messages, soundtrips, movies & safe check-ins",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -125,19 +156,18 @@ fun CrewChatScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Chat,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(44.dp)
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            AnimatedCrewPet(pet = CrewPetKind.CAT, isVibing = true, size = 66.dp)
+                            AnimatedCrewPet(pet = CrewPetKind.DOG, isVibing = true, size = 66.dp)
+                        }
                         Spacer(modifier = Modifier.height(10.dp))
                         Text("Say hi to your crew!", style = MaterialTheme.typography.titleLarge)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Check-ins, pinned memories, queued songs, movie picks, and split bills appear right here too.",
+                            text = "Tap any quick message below to start, or watch memories, songs, and check-ins appear here.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
@@ -158,9 +188,25 @@ fun CrewChatScreen(
                 }
             }
 
-            // Sender chip bar & composer
+            // Starter quick-reply chips, sender chip bar & composer
             Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 3.dp) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        STARTER_CHIPS.forEach { starter ->
+                            FilterChip(
+                                selected = false,
+                                onClick = { viewModel.sendChat(starter, activeSender) },
+                                label = { Text(starter, maxLines = 1) }
+                            )
+                        }
+                    }
+
                     if (uiState.memberNames.size > 1) {
                         Row(
                             modifier = Modifier
@@ -308,12 +354,14 @@ private fun CrewMessageBubble(
                 val active = emoji in message.reactions
                 Box(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(50))
                         .background(
                             if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
                         )
                         .clickable { onReact(emoji) }
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(emoji, fontSize = if (active) 14.sp else 12.sp)
                 }

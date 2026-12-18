@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -9,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +29,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -37,17 +42,21 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Poll
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
@@ -57,11 +66,14 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -71,23 +83,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
 import com.example.data.local.CountdownEntity
 import com.example.data.local.JamTrackEntity
 import com.example.data.local.MovieNightEntity
 import com.example.data.local.PollEntity
+import com.example.data.music.MusicSearchResult
+import com.example.data.music.PreviewPlayerState
+import com.example.data.prefs.CrewPetKind
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
+import com.example.ui.MusicSearchUiState
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
+import com.example.ui.theme.LavenderPop
 import com.example.ui.theme.MintPulse
+import com.example.ui.theme.SoftRose
+import com.example.ui.theme.SpotifyGreen
 import com.example.ui.theme.SunsetCoral
+import com.example.ui.theme.YouTubeRed
 
 @Composable
 fun HangoutScreen(
@@ -96,8 +122,12 @@ fun HangoutScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val musicSearchState by viewModel.musicSearchState.collectAsStateWithLifecycle()
+    val audioState by viewModel.audioPlayerState.collectAsStateWithLifecycle()
+    val trackMediaCache by viewModel.trackMediaCache.collectAsStateWithLifecycle()
+
     var tabIndex by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Jams", "Movies", "Polls")
+    val tabs = listOf("Soundtrip", "Movies", "Polls")
 
     var showTrackDialog by remember { mutableStateOf(false) }
     var showMovieDialog by remember { mutableStateOf(false) }
@@ -106,27 +136,69 @@ fun HangoutScreen(
     var spunMovie by remember { mutableStateOf<MovieNightEntity?>(null) }
     var reviewMovie by remember { mutableStateOf<MovieNightEntity?>(null) }
 
+    DisposableEffect(Unit) {
+        onDispose { viewModel.stopAudioPreview() }
+    }
+
+    LaunchedEffect(uiState.nowPlaying?.id) {
+        uiState.nowPlaying?.let { viewModel.resolveArtworkIfNeeded(it) }
+    }
+
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 700.dp)
         ) {
-            Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)) {
-                Text("Hangout Hub", style = MaterialTheme.typography.headlineMedium)
-                Text(
-                    text = "Music jams, movie nights, quick polls & countdowns",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            // Vibrant Hangout Header with Pet DJ
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                SunsetCoral.copy(alpha = 0.14f),
+                                LavenderPop.copy(alpha = 0.16f),
+                                ElectricSky.copy(alpha = 0.12f)
+                            )
+                        )
+                    )
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Hangout & Soundtrip", style = MaterialTheme.typography.headlineMedium)
+                        Text(
+                            text = "Real music search, Spotify & YouTube sync, movies & polls",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    AnimatedCrewPet(
+                        pet = uiState.settings.petKind,
+                        isVibing = uiState.nowPlaying != null || audioState.isPlaying,
+                        size = 54.dp,
+                        onPetTapped = {
+                            val next = CrewPetKind.entries[(uiState.settings.petKind.ordinal + 1) % CrewPetKind.entries.size]
+                            viewModel.setPetKind(next)
+                        }
+                    )
+                }
             }
 
-            TabRow(selectedTabIndex = tabIndex, containerColor = MaterialTheme.colorScheme.background) {
+            PrimaryTabRow(
+                selectedTabIndex = tabIndex,
+                containerColor = MaterialTheme.colorScheme.background
+            ) {
                 tabs.forEachIndexed { idx, label ->
                     Tab(
                         selected = tabIndex == idx,
                         onClick = { tabIndex = idx },
-                        text = { Text(label, maxLines = 1) },
+                        text = { Text(label, maxLines = 1, fontWeight = FontWeight.SemiBold) },
                         modifier = Modifier.testTag("hangout_tab_${label.lowercase()}")
                     )
                 }
@@ -139,43 +211,101 @@ fun HangoutScreen(
             ) {
                 when (tabIndex) {
                     0 -> {
-                        // Now Playing Jam Banner
-                        uiState.nowPlaying?.let { np ->
-                            item {
-                                NowPlayingJamCard(
-                                    track = np,
-                                    onStop = { viewModel.stopJamTrack() },
-                                    onOpenLink = { CrewShareHelper.openExternalUrl(context, np.linkUrl) },
-                                    onShare = {
-                                        CrewShareHelper.shareText(
-                                            context,
-                                            "Now Playing",
-                                            "🎧 Listening together: \"${np.title}\" by ${np.artist}\n${np.linkUrl}"
-                                        )
+                        // Real Music Search & Share Playlist Quick Actions (always right at the top)
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { showTrackDialog = true },
+                                    colors = ButtonDefaults.buttonColors(containerColor = SunsetCoral),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("search_real_music_button")
+                                ) {
+                                    Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Search Real Music", maxLines = 1)
+                                }
+                                if (uiState.jamTracks.isNotEmpty()) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            CrewShareHelper.shareText(
+                                                context,
+                                                "${uiState.settings.crewName} Soundtrip",
+                                                CrewShareHelper.formatSoundtripShareText(uiState.settings.crewName, uiState.jamTracks)
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("share_soundtrip_button")
+                                    ) {
+                                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Share Soundtrip", maxLines = 1)
                                     }
+                                }
+                            }
+                        }
+
+                        if (uiState.settings.showBeginnerGuide) {
+                            item {
+                                BeginnerQuickGuideCard(
+                                    title = "Soundtrip Quick Start",
+                                    accent = ElectricSky,
+                                    steps = listOf(
+                                        "🔎" to "Tap + or Search Real Music to pick any song from real artists.",
+                                        "🎧" to "Tap Preview 30s to listen right here, or jump straight into Spotify & YouTube.",
+                                        "🎶" to "Tap Share Soundtrip to send everyone clickable Spotify & YouTube links!"
+                                    ),
+                                    onDismiss = { viewModel.dismissBeginnerGuide() }
                                 )
                             }
                         }
 
-                        if (uiState.jamTracks.isNotEmpty()) {
+                        // Now Playing Soundtrip Deck
+                        uiState.nowPlaying?.let { np ->
                             item {
-                                OutlinedButton(
-                                    onClick = {
-                                        val list = uiState.jamTracks.mapIndexed { idx, t ->
-                                            "${idx + 1}. ${t.title} — ${t.artist} (by ${t.addedBy})"
-                                        }.joinToString("\n")
-                                        CrewShareHelper.shareText(
+                                val cached = trackMediaCache[trackCacheKey(np.title, np.artist)]
+                                NowPlayingJamCard(
+                                    track = np,
+                                    artworkUrl = cached?.artworkUrl,
+                                    audioState = audioState,
+                                    petKind = uiState.settings.petKind,
+                                    onToggleAudio = { viewModel.toggleJamPreview(np) },
+                                    onStop = {
+                                        viewModel.stopAudioPreview()
+                                        viewModel.stopJamTrack()
+                                    },
+                                    onOpenSpotify = {
+                                        CrewShareHelper.openExternalUrl(
                                             context,
-                                            "${uiState.settings.crewName} Jam Queue",
-                                            "🎶 Our Jam Queue:\n$list"
+                                            CrewShareHelper.spotifyLinkForTrack(np.title, np.artist, np.linkUrl)
                                         )
                                     },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Share Jam Playlist")
-                                }
+                                    onOpenYouTube = {
+                                        CrewShareHelper.openExternalUrl(
+                                            context,
+                                            CrewShareHelper.youtubeLinkForTrack(np.title, np.artist, np.linkUrl)
+                                        )
+                                    },
+                                    onOpenYtMusic = {
+                                        CrewShareHelper.openExternalUrl(
+                                            context,
+                                            CrewShareHelper.youtubeMusicLinkForTrack(np.title, np.artist)
+                                        )
+                                    },
+                                    onShare = {
+                                        val sp = CrewShareHelper.spotifyLinkForTrack(np.title, np.artist, np.linkUrl)
+                                        val yt = CrewShareHelper.youtubeLinkForTrack(np.title, np.artist, np.linkUrl)
+                                        CrewShareHelper.shareText(
+                                            context,
+                                            "Now Playing Soundtrip",
+                                            "🎧 Listening together: \"${np.title}\" by ${np.artist}\nSpotify: $sp\nYouTube: $yt"
+                                        )
+                                    }
+                                )
                             }
                         }
 
@@ -183,19 +313,37 @@ fun HangoutScreen(
                             item {
                                 CrewEmptyCard(
                                     icon = Icons.Default.MusicNote,
-                                    title = "Start a Music Jam",
-                                    subtitle = "Queue songs with your friends, upvote what plays next, and drop Spotify or YouTube links so everyone listens together.",
-                                    ctaLabel = "Add First Song",
+                                    title = "Build Your Crew Soundtrip",
+                                    subtitle = "Search real songs, preview 30-second clips in-app, upvote what plays next, and open directly in Spotify or YouTube!",
+                                    ctaLabel = "Search & Add First Song",
                                     onCta = { showTrackDialog = true }
                                 )
                             }
                         } else {
                             items(uiState.jamTracks, key = { it.id }) { track ->
+                                LaunchedEffect(track.id) {
+                                    viewModel.resolveArtworkIfNeeded(track)
+                                }
+                                val cached = trackMediaCache[trackCacheKey(track.title, track.artist)]
                                 JamTrackCard(
                                     track = track,
-                                    onPlay = { viewModel.playJamTrack(track.id) },
+                                    artworkUrl = cached?.artworkUrl,
+                                    audioState = audioState,
+                                    onPlayQueue = { viewModel.playJamTrack(track.id) },
+                                    onTogglePreview = { viewModel.toggleJamPreview(track) },
                                     onVote = { viewModel.voteJamTrack(track.id) },
-                                    onOpenLink = { CrewShareHelper.openExternalUrl(context, track.linkUrl) },
+                                    onOpenSpotify = {
+                                        CrewShareHelper.openExternalUrl(
+                                            context,
+                                            CrewShareHelper.spotifyLinkForTrack(track.title, track.artist, track.linkUrl)
+                                        )
+                                    },
+                                    onOpenYouTube = {
+                                        CrewShareHelper.openExternalUrl(
+                                            context,
+                                            CrewShareHelper.youtubeLinkForTrack(track.title, track.artist, track.linkUrl)
+                                        )
+                                    },
                                     onDelete = { viewModel.deleteJamTrack(track.id) }
                                 )
                             }
@@ -208,6 +356,7 @@ fun HangoutScreen(
                             item {
                                 Button(
                                     onClick = { spunMovie = unwatched.random() },
+                                    colors = ButtonDefaults.buttonColors(containerColor = LavenderPop),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("spin_movie_wheel_button")
@@ -223,7 +372,7 @@ fun HangoutScreen(
                                 CrewEmptyCard(
                                     icon = Icons.Default.Movie,
                                     title = "Plan a Movie Night",
-                                    subtitle = "Build a crew watchlist, vote on picks, spin the tie-breaker wheel, and rate movies after watching together.",
+                                    subtitle = "Build a crew watchlist, vote on picks, watch YouTube trailers, spin the tie-breaker wheel, and rate movies after watching together.",
                                     ctaLabel = "Add Movie",
                                     onCta = { showMovieDialog = true }
                                 )
@@ -233,6 +382,12 @@ fun HangoutScreen(
                                 MovieCard(
                                     movie = movie,
                                     onVote = { viewModel.voteMovie(movie.id) },
+                                    onWatchTrailer = {
+                                        CrewShareHelper.openExternalUrl(
+                                            context,
+                                            CrewShareHelper.youtubeTrailerLink(movie.title)
+                                        )
+                                    },
                                     onMarkWatched = { reviewMovie = movie },
                                     onShare = {
                                         CrewShareHelper.shareText(
@@ -321,9 +476,33 @@ fun HangoutScreen(
     if (showTrackDialog) {
         AddJamTrackDialog(
             members = uiState.memberNames,
-            onDismiss = { showTrackDialog = false },
-            onSave = { title, artist, mood, link, addedBy ->
-                viewModel.addJamTrack(title, artist, mood, link, addedBy)
+            searchState = musicSearchState,
+            audioState = audioState,
+            onSearch = { viewModel.searchMusic(it) },
+            onTogglePreview = { viewModel.toggleSearchResultPreview(it) },
+            onPickSearchResult = { result, mood, addedBy ->
+                viewModel.stopAudioPreview()
+                viewModel.cacheTrackMetadata(result.title, result.artist, result)
+                viewModel.addJamTrack(
+                    title = result.title,
+                    artist = result.artist,
+                    mood = mood,
+                    linkUrl = result.spotifySearchUrl,
+                    addedBy = addedBy
+                )
+                viewModel.clearMusicSearch()
+                showTrackDialog = false
+            },
+            onDismiss = {
+                viewModel.stopAudioPreview()
+                viewModel.clearMusicSearch()
+                showTrackDialog = false
+            },
+            onSaveManual = { title, artist, mood, link, addedBy ->
+                viewModel.stopAudioPreview()
+                val safeLink = link.trim().ifBlank { CrewShareHelper.spotifyLinkForTrack(title, artist) }
+                viewModel.addJamTrack(title, artist, mood, safeLink, addedBy)
+                viewModel.clearMusicSearch()
                 showTrackDialog = false
             }
         )
@@ -363,7 +542,15 @@ fun HangoutScreen(
     spunMovie?.let { pick ->
         AlertDialog(
             onDismissRequest = { spunMovie = null },
-            title = { Text("🎲 Tonight's Winner!") },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    AnimatedCrewPet(pet = uiState.settings.petKind, isVibing = true, size = 44.dp)
+                    Text("🎲 Tonight's Winner!")
+                }
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(pick.title, style = MaterialTheme.typography.headlineMedium, color = ElectricSky)
@@ -398,60 +585,175 @@ fun HangoutScreen(
     }
 }
 
+private fun trackCacheKey(title: String, artist: String): String =
+    "${title.trim().lowercase()}|${artist.trim().lowercase()}"
+
 @Composable
 private fun NowPlayingJamCard(
     track: JamTrackEntity,
+    artworkUrl: String?,
+    audioState: PreviewPlayerState,
+    petKind: CrewPetKind,
+    onToggleAudio: () -> Unit,
     onStop: () -> Unit,
-    onOpenLink: () -> Unit,
+    onOpenSpotify: () -> Unit,
+    onOpenYouTube: () -> Unit,
+    onOpenYtMusic: () -> Unit,
     onShare: () -> Unit
 ) {
+    val isPreviewActive = audioState.activeTrackId == track.id
+    val isPlayingAudio = isPreviewActive && audioState.isPlaying
+    val isBufferingAudio = isPreviewActive && audioState.isBuffering
+
     val transition = rememberInfiniteTransition(label = "eq")
     val bar1 by transition.animateFloat(0.25f, 1f, infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse), label = "b1")
     val bar2 by transition.animateFloat(0.85f, 0.2f, infiniteRepeatable(tween(340, easing = LinearEasing), RepeatMode.Reverse), label = "b2")
     val bar3 by transition.animateFloat(0.35f, 0.95f, infiniteRepeatable(tween(520, easing = LinearEasing), RepeatMode.Reverse), label = "b3")
 
     Card(
-        colors = CardDefaults.cardColors(containerColor = GoldenAmber.copy(alpha = 0.14f)),
-        border = BorderStroke(1.5.dp, GoldenAmber.copy(alpha = 0.6f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(
+            1.5.dp,
+            Brush.horizontalGradient(listOf(GoldenAmber, SunsetCoral, LavenderPop))
+        ),
         shape = MaterialTheme.shapes.large
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.height(28.dp),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(60.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            Brush.linearGradient(listOf(GoldenAmber.copy(alpha = 0.28f), SunsetCoral.copy(alpha = 0.28f)))
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
-                    listOf(bar1, bar2, bar3).forEach { h ->
-                        Box(
-                            modifier = Modifier
-                                .width(5.dp)
-                                .height((28 * h).dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(GoldenAmber)
+                    if (!artworkUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = artworkUrl,
+                            contentDescription = "${track.title} album art",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
                         )
+                    } else {
+                        AnimatedCrewPet(pet = petKind, isVibing = true, size = 54.dp)
                     }
                 }
+
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("NOW PLAYING", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = GoldenAmber)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.height(14.dp),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            listOf(bar1, bar2, bar3).forEach { h ->
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.dp)
+                                        .height((14 * h).dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(GoldenAmber)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "NOW PLAYING SOUNDTRIP",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = GoldenAmber
+                        )
+                    }
                     Text(track.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         text = "${track.artist.ifBlank { "Unknown" }} • Added by ${track.addedBy}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (track.linkUrl.isNotBlank()) {
-                    Button(onClick = onOpenLink) {
-                        Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("Open Link")
+
+            AnimatedVisibility(visible = isPreviewActive) {
+                LinearProgressIndicator(
+                    progress = { if (isBufferingAudio) 0.2f else audioState.progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(CircleShape),
+                    color = GoldenAmber,
+                    trackColor = MaterialTheme.colorScheme.outlineVariant
+                )
+            }
+
+            // Primary Playback + Platform Launchers
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onToggleAudio,
+                    colors = ButtonDefaults.buttonColors(containerColor = GoldenAmber, contentColor = Color(0xFF231600))
+                ) {
+                    if (isBufferingAudio) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF231600))
+                    } else {
+                        Icon(
+                            imageVector = if (isPlayingAudio) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(if (isPlayingAudio) "Pause 30s" else "Play 30s")
                 }
-                FilledTonalButton(onClick = onShare) { Text("Share") }
+
+                FilledTonalButton(
+                    onClick = onOpenSpotify,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = SpotifyGreen.copy(alpha = 0.20f),
+                        contentColor = SpotifyGreen
+                    )
+                ) {
+                    Text("Spotify", fontWeight = FontWeight.Bold)
+                }
+
+                FilledTonalButton(
+                    onClick = onOpenYouTube,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = YouTubeRed.copy(alpha = 0.20f),
+                        contentColor = YouTubeRed
+                    )
+                ) {
+                    Text("YouTube", fontWeight = FontWeight.Bold)
+                }
+
+                FilledTonalButton(
+                    onClick = onOpenYtMusic,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = SunsetCoral.copy(alpha = 0.20f),
+                        contentColor = SunsetCoral
+                    )
+                ) {
+                    Text("YT Music", fontWeight = FontWeight.Bold)
+                }
+
+                OutlinedButton(onClick = onShare) {
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Share")
+                }
+
                 OutlinedButton(onClick = onStop) {
                     Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
@@ -465,54 +767,125 @@ private fun NowPlayingJamCard(
 @Composable
 private fun JamTrackCard(
     track: JamTrackEntity,
-    onPlay: () -> Unit,
+    artworkUrl: String?,
+    audioState: PreviewPlayerState,
+    onPlayQueue: () -> Unit,
+    onTogglePreview: () -> Unit,
     onVote: () -> Unit,
-    onOpenLink: () -> Unit,
+    onOpenSpotify: () -> Unit,
+    onOpenYouTube: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val isPreviewPlaying = audioState.activeTrackId == track.id && audioState.isPlaying
+    val isBuffering = audioState.activeTrackId == track.id && audioState.isBuffering
+
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         border = BorderStroke(1.dp, if (track.playing) GoldenAmber else MaterialTheme.colorScheme.outlineVariant),
         shape = MaterialTheme.shapes.medium
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onPlay) {
-                Icon(Icons.Default.PlayArrow, contentDescription = "Set now playing", tint = GoldenAmber)
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(GoldenAmber.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (!artworkUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = artworkUrl,
+                            contentDescription = "${track.title} cover",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(Icons.Default.MusicNote, contentDescription = null, tint = GoldenAmber)
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        TagPill(track.mood, GoldenAmber)
+                    }
                     Text(
-                        text = track.title,
-                        style = MaterialTheme.typography.titleMedium,
+                        text = "${track.artist.ifBlank { "Unknown" }} • by ${track.addedBy}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        overflow = TextOverflow.Ellipsis
                     )
-                    TagPill(track.mood, GoldenAmber)
                 }
-                Text(
-                    text = "${track.artist.ifBlank { "Unknown" }} • by ${track.addedBy}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (track.linkUrl.isNotBlank()) {
-                IconButton(onClick = onOpenLink) {
-                    Icon(Icons.Default.OpenInNew, contentDescription = "Open song link", modifier = Modifier.size(19.dp))
+
+                IconButton(onClick = onPlayQueue) {
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = "Set now playing",
+                        tint = GoldenAmber
+                    )
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Default.DeleteOutline, contentDescription = "Remove song", modifier = Modifier.size(19.dp))
                 }
             }
-            TextButton(onClick = onVote) {
-                Icon(Icons.Default.ThumbUp, contentDescription = "Upvote song", modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("${track.votes}")
-            }
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Default.DeleteOutline, contentDescription = "Remove song", modifier = Modifier.size(19.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilledTonalButton(
+                    onClick = onTogglePreview,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    if (isBuffering) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(
+                            imageVector = if (isPreviewPlaying) Icons.Default.Pause else Icons.Default.PlayCircle,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(if (isPreviewPlaying) "Pause" else "Preview 30s", style = MaterialTheme.typography.labelMedium)
+                }
+
+                OutlinedButton(
+                    onClick = onOpenSpotify,
+                    border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.55f)),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text("Spotify", color = SpotifyGreen, style = MaterialTheme.typography.labelMedium)
+                }
+
+                OutlinedButton(
+                    onClick = onOpenYouTube,
+                    border = BorderStroke(1.dp, YouTubeRed.copy(alpha = 0.55f)),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text("YouTube", color = YouTubeRed, style = MaterialTheme.typography.labelMedium)
+                }
+
+                TextButton(onClick = onVote) {
+                    Icon(Icons.Default.ThumbUp, contentDescription = "Upvote song", modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("${track.votes}")
+                }
             }
         }
     }
@@ -522,6 +895,7 @@ private fun JamTrackCard(
 private fun MovieCard(
     movie: MovieNightEntity,
     onVote: () -> Unit,
+    onWatchTrailer: () -> Unit,
     onMarkWatched: () -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit
@@ -567,9 +941,14 @@ private fun MovieCard(
                     }
                 }
             }
-            if (!movie.watched) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (!movie.watched) {
                     FilledTonalButton(onClick = onVote) {
                         Icon(Icons.Default.ThumbUp, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(5.dp))
@@ -580,6 +959,14 @@ private fun MovieCard(
                         Spacer(modifier = Modifier.width(5.dp))
                         Text("Watched")
                     }
+                }
+                OutlinedButton(
+                    onClick = onWatchTrailer,
+                    border = BorderStroke(1.dp, YouTubeRed.copy(alpha = 0.55f))
+                ) {
+                    Icon(Icons.Default.PlayCircle, contentDescription = null, tint = YouTubeRed, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("YouTube Trailer", color = YouTubeRed)
                 }
             }
         }
@@ -679,9 +1066,16 @@ private fun PollCard(
 @Composable
 private fun AddJamTrackDialog(
     members: List<String>,
+    searchState: MusicSearchUiState,
+    audioState: PreviewPlayerState,
+    onSearch: (String) -> Unit,
+    onTogglePreview: (MusicSearchResult) -> Unit,
+    onPickSearchResult: (MusicSearchResult, String, String) -> Unit,
     onDismiss: () -> Unit,
-    onSave: (String, String, String, String, String) -> Unit
+    onSaveManual: (String, String, String, String, String) -> Unit
 ) {
+    var searchQuery by remember { mutableStateOf("") }
+    var showManualFields by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
     var artist by remember { mutableStateOf("") }
     var mood by remember { mutableStateOf("Chill") }
@@ -690,30 +1084,172 @@ private fun AddJamTrackDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Song to Jam") },
+        title = { Text("Add Song to Soundtrip") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Song Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = artist, onValueChange = { artist = it }, label = { Text("Artist") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = linkUrl, onValueChange = { linkUrl = it }, label = { Text("Spotify / YouTube Link (Optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text(
+                    text = "Search real songs (auto-links Spotify, YouTube & 30s audio preview):",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        label = { Text("Song or Artist") },
+                        placeholder = { Text("e.g. Dua Lipa, SZA, Eraserheads") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { onSearch(searchQuery) }),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("music_search_input")
+                    )
+                    FilledTonalButton(
+                        onClick = { onSearch(searchQuery) },
+                        enabled = searchQuery.isNotBlank() && !searchState.isSearching
+                    ) {
+                        Icon(Icons.Default.Search, contentDescription = "Search real songs")
+                    }
+                }
+
+                // Beginner-friendly 1-tap mood searches
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("OPM Hits", "Lo-Fi Chill", "Roadtrip Pop", "Late Night R&B", "K-Pop").forEach { preset ->
+                        FilterChip(
+                            selected = searchQuery == preset,
+                            onClick = {
+                                searchQuery = preset
+                                onSearch(preset)
+                            },
+                            label = { Text(preset, maxLines = 1) }
+                        )
+                    }
+                }
+
+                Text("Vibe", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("Chill", "Hype", "Roadtrip", "Late Night", "Throwback").forEach { m ->
                         FilterChip(selected = mood == m, onClick = { mood = m }, label = { Text(m) })
                     }
                 }
+
                 Text("Added by", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     members.forEach { p -> FilterChip(selected = addedBy == p, onClick = { addedBy = p }, label = { Text(p) }) }
                 }
+
+                if (searchState.isSearching) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Searching real songs…", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+
+                searchState.errorMessage?.let { err ->
+                    Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+
+                if (searchState.results.isNotEmpty()) {
+                    Text(
+                        text = "Tap a song to queue (${searchState.results.size} found):",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MintPulse
+                    )
+                    searchState.results.take(6).forEach { res ->
+                        val isPlaying = audioState.activeTrackId == "search_${res.id}" && audioState.isPlaying
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onPickSearchResult(res, mood, addedBy) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(GoldenAmber.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (!res.artworkUrl.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = res.artworkUrl,
+                                            contentDescription = res.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Icon(Icons.Default.MusicNote, contentDescription = null, tint = GoldenAmber)
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(res.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(res.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                IconButton(onClick = { onTogglePreview(res) }) {
+                                    Icon(
+                                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayCircle,
+                                        contentDescription = "Preview 30s",
+                                        tint = GoldenAmber
+                                    )
+                                }
+                                Icon(Icons.Default.Add, contentDescription = "Queue song", tint = MintPulse)
+                            }
+                        }
+                    }
+                }
+
+                TextButton(
+                    onClick = { showManualFields = !showManualFields },
+                    modifier = Modifier.align(Alignment.Start)
+                ) {
+                    Text(if (showManualFields) "Hide manual entry" else "Or paste a Spotify / YouTube link manually")
+                }
+
+                AnimatedVisibility(visible = showManualFields) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Song Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = artist, onValueChange = { artist = it }, label = { Text("Artist") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = linkUrl, onValueChange = { linkUrl = it }, label = { Text("Spotify / YouTube URL (Optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    }
+                }
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(title, artist, mood, linkUrl, addedBy) }, enabled = title.isNotBlank()) { Text("Queue It") }
+            if (showManualFields) {
+                Button(
+                    onClick = { onSaveManual(title, artist, mood, linkUrl, addedBy) },
+                    enabled = title.isNotBlank()
+                ) { Text("Queue Song") }
+            }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
     )
 }
 

@@ -39,6 +39,8 @@ class CrewPinLaunchRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("nav_hangout").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("search_real_music_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("share_soundtrip_button").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_chat").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("nav_crew").performClick()

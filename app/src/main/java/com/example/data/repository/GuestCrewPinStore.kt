@@ -143,9 +143,21 @@ class GuestCrewPinStore(defaultCurrency: String) {
 
     private val _jamTracks = MutableStateFlow(
         listOf(
-            JamTrackEntity("t1", GUEST_USER_ID, "Sunset Drive", "Midnight Waves", "Maya", "Chill", "", 5L, true, "Main Jam", ts(-90), ts(-20)),
-            JamTrackEntity("t2", GUEST_USER_ID, "Electric Rooftop", "Neon Orchard", "Leo", "Hype", "", 3L, false, "Main Jam", ts(-60), ts(-60)),
-            JamTrackEntity("t3", GUEST_USER_ID, "Coffee Shop Echo", "Lo-Fi Coast", "Priya", "Late Night", "", 2L, false, "Main Jam", ts(-30), ts(-30))
+            JamTrackEntity(
+                "t1", GUEST_USER_ID, "Levitating", "Dua Lipa",
+                "Maya", "Hype", "https://open.spotify.com/search/Levitating%20Dua%20Lipa",
+                6L, true, "Main Jam", ts(-90), ts(-20)
+            ),
+            JamTrackEntity(
+                "t2", GUEST_USER_ID, "Blinding Lights", "The Weeknd",
+                "Leo", "Roadtrip", "https://open.spotify.com/search/Blinding%20Lights%20The%20Weeknd",
+                4L, false, "Main Jam", ts(-60), ts(-60)
+            ),
+            JamTrackEntity(
+                "t3", GUEST_USER_ID, "Good Days", "SZA",
+                "Priya", "Chill", "https://open.spotify.com/search/Good%20Days%20SZA",
+                3L, false, "Main Jam", ts(-30), ts(-30)
+            )
         )
     )
     val jamTracks: StateFlow<List<JamTrackEntity>> = _jamTracks.asStateFlow()

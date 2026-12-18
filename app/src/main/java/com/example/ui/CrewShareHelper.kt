@@ -8,9 +8,14 @@ import android.location.Location
 import android.location.LocationManager
 import android.net.Uri
 import androidx.core.content.ContextCompat
+import com.example.data.local.JamTrackEntity
+import java.net.URLEncoder
 import kotlin.math.abs
 
 object CrewShareHelper {
+
+    private fun encodeUrlParam(text: String): String =
+        URLEncoder.encode(text.trim(), "UTF-8").replace("+", "%20")
 
     fun shareText(context: Context, title: String, text: String) {
         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -24,7 +29,11 @@ object CrewShareHelper {
     fun openExternalUrl(context: Context, url: String): Boolean {
         val trimmed = url.trim()
         if (trimmed.isEmpty()) return false
-        val normalized = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+        val normalized = if (
+            trimmed.startsWith("http://") ||
+            trimmed.startsWith("https://") ||
+            trimmed.startsWith("spotify:")
+        ) {
             trimmed
         } else {
             "https://$trimmed"
@@ -34,6 +43,42 @@ object CrewShareHelper {
             context.startActivity(intent)
             true
         }.getOrDefault(false)
+    }
+
+    fun spotifyLinkForTrack(title: String, artist: String, savedLink: String = ""): String {
+        val trimmed = savedLink.trim()
+        if (trimmed.contains("spotify.com", ignoreCase = true) || trimmed.startsWith("spotify:", ignoreCase = true)) {
+            return trimmed
+        }
+        val query = "$title $artist".trim()
+        return "https://open.spotify.com/search/${encodeUrlParam(query)}"
+    }
+
+    fun youtubeLinkForTrack(title: String, artist: String, savedLink: String = ""): String {
+        val trimmed = savedLink.trim()
+        if (trimmed.contains("youtube.com", ignoreCase = true) || trimmed.contains("youtu.be", ignoreCase = true)) {
+            return trimmed
+        }
+        val query = "$title $artist official audio".trim()
+        return "https://www.youtube.com/results?search_query=${encodeUrlParam(query)}"
+    }
+
+    fun youtubeMusicLinkForTrack(title: String, artist: String): String {
+        val query = "$title $artist".trim()
+        return "https://music.youtube.com/search?q=${encodeUrlParam(query)}"
+    }
+
+    fun youtubeTrailerLink(movieTitle: String): String =
+        "https://www.youtube.com/results?search_query=${encodeUrlParam("$movieTitle official trailer")}"
+
+    fun formatSoundtripShareText(crewName: String, tracks: List<JamTrackEntity>): String {
+        val lines = tracks.mapIndexed { idx, t ->
+            val artistPart = if (t.artist.isNotBlank()) " — ${t.artist}" else ""
+            val spotify = spotifyLinkForTrack(t.title, t.artist, t.linkUrl)
+            val youtube = youtubeLinkForTrack(t.title, t.artist, t.linkUrl)
+            "${idx + 1}. ${t.title}$artistPart (by ${t.addedBy})\n   Spotify: $spotify\n   YouTube: $youtube"
+        }.joinToString("\n\n")
+        return "🎶 $crewName Soundtrip Playlist:\n\n$lines"
     }
 
     fun openInMaps(context: Context, lat: Double?, lng: Double?, label: String) {

@@ -4,6 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.firebase.unwrapFirestoreError
 import com.example.data.local.*
+import com.example.data.music.MusicSearchRepository
+import com.example.data.music.MusicSearchResult
+import com.example.data.music.PreviewPlayerState
+import com.example.data.music.SoundtripAudioPlayer
+import com.example.data.prefs.CrewPetKind
+import com.example.data.prefs.CrewPreferencesRepository
 import com.example.data.prefs.CrewSettings
 import com.example.data.repository.CrewAward
 import com.example.data.repository.CrewPinRepository
@@ -15,11 +21,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Currency
 import java.util.Locale
@@ -86,13 +94,23 @@ data class CrewPinUiState(
         get() = activeCrew?.ownerId == currentUserId
 }
 
+data class MusicSearchUiState(
+    val query: String = "",
+    val isSearching: Boolean = false,
+    val results: List<MusicSearchResult> = emptyList(),
+    val errorMessage: String? = null
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class CrewPinViewModel(
     private val repository: CrewPinRepository?,
     private val currentUserId: String,
     initialDisplayName: String,
     initialEmail: String?,
-    private val guestStore: GuestCrewPinStore? = null
+    private val guestStore: GuestCrewPinStore? = null,
+    private val prefsRepo: CrewPreferencesRepository? = null,
+    private val musicRepository: MusicSearchRepository = MusicSearchRepository(),
+    private val audioPlayer: SoundtripAudioPlayer = SoundtripAudioPlayer()
 ) : ViewModel() {
 
     private val isGuestMode: Boolean = guestStore != null
@@ -100,6 +118,16 @@ class CrewPinViewModel(
     private val errorFlow = MutableStateFlow<String?>(null)
     private val selectedCrewIdFlow = MutableStateFlow<String?>(null)
     private val isBootstrappingFlow = MutableStateFlow(!isGuestMode)
+    private val selectedPetFlow = MutableStateFlow(CrewPetKind.CAT)
+    private val showGuideFlow = MutableStateFlow(true)
+
+    private val _musicSearchState = MutableStateFlow(MusicSearchUiState())
+    val musicSearchState: StateFlow<MusicSearchUiState> = _musicSearchState.asStateFlow()
+
+    val audioPlayerState: StateFlow<PreviewPlayerState> = audioPlayer.state
+
+    private val _trackMediaCache = MutableStateFlow<Map<String, MusicSearchResult>>(emptyMap())
+    val trackMediaCache: StateFlow<Map<String, MusicSearchResult>> = _trackMediaCache.asStateFlow()
 
     private val defaultCurrency: String = runCatching {
         Currency.getInstance(Locale.getDefault()).symbol
@@ -164,9 +192,10 @@ class CrewPinViewModel(
         profileFlow,
         crewsFlow,
         activeCrewFlow,
-        isBootstrappingFlow
-    ) { profile, crews, activeCrew, bootstrapping ->
-        MetaSlice(profile, crews, activeCrew, bootstrapping)
+        isBootstrappingFlow,
+        combine(selectedPetFlow, showGuideFlow) { pet, guide -> pet to guide }
+    ) { profile, crews, activeCrew, bootstrapping, (pet, guide) ->
+        MetaSlice(profile, crews, activeCrew, bootstrapping, pet, guide)
     }
 
     private val socialFlow = combine(friendsFlow, pingsFlow, spotsFlow) { friends, pings, spots ->
@@ -199,7 +228,9 @@ class CrewPinViewModel(
             myName = profile?.displayName ?: initialDisplayName.ifBlank { "You" },
             myEmoji = profile?.emoji ?: "😎",
             currencySymbol = crew?.currencySymbol ?: defaultCurrency,
-            inviteCode = crew?.inviteCode ?: ""
+            inviteCode = crew?.inviteCode ?: "",
+            petKind = meta.petKind,
+            showBeginnerGuide = meta.showGuide
         )
         CrewPinUiState(
             isLoading = meta.bootstrapping,
@@ -232,6 +263,23 @@ class CrewPinViewModel(
     )
 
     init {
+        viewModelScope.launch {
+            audioPlayer.state.collect { audio ->
+                val err = audio.errorMessage
+                if (!err.isNullOrBlank()) {
+                    snackbarFlow.value = err
+                    audioPlayer.clearError()
+                }
+            }
+        }
+        if (prefsRepo != null) {
+            viewModelScope.launch {
+                prefsRepo.settings.collect { prefs ->
+                    selectedPetFlow.value = prefs.petKind
+                    showGuideFlow.value = prefs.showBeginnerGuide
+                }
+            }
+        }
         if (repository != null) {
             viewModelScope.launch {
                 val res = repository.ensureUserProfile(
@@ -243,6 +291,112 @@ class CrewPinViewModel(
                 isBootstrappingFlow.value = false
             }
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        audioPlayer.stop()
+    }
+
+    fun setPetKind(petKind: CrewPetKind) {
+        selectedPetFlow.value = petKind
+        prefsRepo?.let { repo ->
+            viewModelScope.launch { repo.setPetKind(petKind) }
+        }
+    }
+
+    fun dismissBeginnerGuide() {
+        showGuideFlow.value = false
+        prefsRepo?.let { repo ->
+            viewModelScope.launch { repo.setShowBeginnerGuide(false) }
+        }
+    }
+
+    fun restoreBeginnerGuide() {
+        showGuideFlow.value = true
+        prefsRepo?.let { repo ->
+            viewModelScope.launch { repo.setShowBeginnerGuide(true) }
+        }
+    }
+
+    fun searchMusic(query: String) {
+        _musicSearchState.update { it.copy(query = query, isSearching = query.isNotBlank(), errorMessage = null) }
+        if (query.isBlank()) {
+            _musicSearchState.value = MusicSearchUiState()
+            return
+        }
+        viewModelScope.launch {
+            val result = musicRepository.searchSongs(query)
+            result.onSuccess { list ->
+                _musicSearchState.update { state ->
+                    if (state.query == query) state.copy(isSearching = false, results = list, errorMessage = null)
+                    else state
+                }
+            }.onFailure { err ->
+                _musicSearchState.update {
+                    it.copy(isSearching = false, errorMessage = err.localizedMessage ?: "Could not search songs right now")
+                }
+            }
+        }
+    }
+
+    fun clearMusicSearch() {
+        _musicSearchState.value = MusicSearchUiState()
+    }
+
+    fun cacheTrackMetadata(title: String, artist: String, result: MusicSearchResult) {
+        val key = trackCacheKey(title, artist)
+        _trackMediaCache.update { it + (key to result) }
+    }
+
+    fun resolveArtworkIfNeeded(track: JamTrackEntity) {
+        val key = trackCacheKey(track.title, track.artist)
+        if (_trackMediaCache.value.containsKey(key)) return
+        viewModelScope.launch {
+            val resolved = musicRepository.resolveBestMatch(track.title, track.artist)
+            if (resolved != null) {
+                _trackMediaCache.update { it + (key to resolved) }
+            }
+        }
+    }
+
+    fun toggleJamPreview(track: JamTrackEntity) {
+        val current = audioPlayerState.value
+        if (current.activeTrackId == track.id && (current.isPlaying || current.isBuffering)) {
+            audioPlayer.stop()
+            return
+        }
+        val key = trackCacheKey(track.title, track.artist)
+        val cached = _trackMediaCache.value[key]
+        if (cached?.previewUrl != null) {
+            audioPlayer.playPreview(track.id, cached.previewUrl)
+            return
+        }
+        viewModelScope.launch {
+            val resolved = musicRepository.resolveBestMatch(track.title, track.artist)
+            if (resolved != null) {
+                _trackMediaCache.update { it + (key to resolved) }
+            }
+            val url = resolved?.previewUrl
+            if (url != null) {
+                audioPlayer.playPreview(track.id, url)
+            } else {
+                snackbarFlow.value = "No 30s audio preview found — tap Spotify or YouTube to listen!"
+            }
+        }
+    }
+
+    fun toggleSearchResultPreview(result: MusicSearchResult) {
+        val url = result.previewUrl
+        if (url.isNullOrBlank()) {
+            snackbarFlow.value = "No 30s audio preview for this song — tap Spotify or YouTube!"
+            return
+        }
+        audioPlayer.playPreview("search_${result.id}", url)
+    }
+
+    fun stopAudioPreview() {
+        audioPlayer.stop()
     }
 
     fun consumeSnackbar() {
@@ -816,11 +970,16 @@ class CrewPinViewModel(
         return state.friends.firstOrNull { it.name == name }?.emoji ?: "😄"
     }
 
+    private fun trackCacheKey(title: String, artist: String): String =
+        "${title.trim().lowercase()}|${artist.trim().lowercase()}"
+
     private data class MetaSlice(
         val profile: UserProfileDoc?,
         val crews: List<CrewDoc>,
         val activeCrew: CrewDoc?,
-        val bootstrapping: Boolean
+        val bootstrapping: Boolean,
+        val petKind: CrewPetKind,
+        val showGuide: Boolean
     )
 
     private data class SocialSlice(

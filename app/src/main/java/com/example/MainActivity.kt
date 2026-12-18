@@ -17,6 +17,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.firebase.authStateFlow
+import com.example.data.prefs.CrewPreferencesRepository
 import com.example.data.repository.CrewPinRepository
 import com.example.data.repository.GUEST_USER_ID
 import com.example.data.repository.GuestCrewPinStore
@@ -69,7 +70,8 @@ class MainActivity : ComponentActivity() {
                                             repository = CrewPinRepository(db),
                                             currentUserId = user.uid,
                                             initialDisplayName = user.displayName ?: "You",
-                                            initialEmail = user.email
+                                            initialEmail = user.email,
+                                            prefsRepo = CrewPreferencesRepository(app)
                                         )
                                     }
                                 }
@@ -84,6 +86,7 @@ class MainActivity : ComponentActivity() {
                                 key = GUEST_USER_ID,
                                 factory = viewModelFactory {
                                     initializer {
+                                        val app = checkNotNull(this[APPLICATION_KEY])
                                         val symbol = runCatching {
                                             Currency.getInstance(Locale.getDefault()).symbol
                                         }.getOrDefault("$")
@@ -92,7 +95,8 @@ class MainActivity : ComponentActivity() {
                                             currentUserId = GUEST_USER_ID,
                                             initialDisplayName = "Guest",
                                             initialEmail = null,
-                                            guestStore = GuestCrewPinStore(symbol)
+                                            guestStore = GuestCrewPinStore(symbol),
+                                            prefsRepo = CrewPreferencesRepository(app)
                                         )
                                     }
                                 }

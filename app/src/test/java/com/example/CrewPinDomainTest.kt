@@ -84,4 +84,26 @@ class CrewPinDomainTest {
         assertEquals(ChatKind.TEXT, msg.chatKind)
         assertTrue(msg.reactions.isEmpty())
     }
+
+    @Test
+    fun crewShareHelper_formatsRealSpotifyAndYoutubeLinks() {
+        val sp = com.example.ui.CrewShareHelper.spotifyLinkForTrack("Levitating", "Dua Lipa")
+        val yt = com.example.ui.CrewShareHelper.youtubeLinkForTrack("Levitating", "Dua Lipa")
+        val ytm = com.example.ui.CrewShareHelper.youtubeMusicLinkForTrack("Levitating", "Dua Lipa")
+        assertTrue(sp.startsWith("https://open.spotify.com/search/"))
+        assertTrue(yt.startsWith("https://www.youtube.com/results?search_query="))
+        assertTrue(ytm.startsWith("https://music.youtube.com/search?q="))
+
+        val explicitYt = "https://youtu.be/abc123"
+        assertEquals(explicitYt, com.example.ui.CrewShareHelper.youtubeLinkForTrack("Song", "Artist", explicitYt))
+
+        val text = com.example.ui.CrewShareHelper.formatSoundtripShareText(
+            crewName = "Weekend Crew",
+            tracks = listOf(JamTrackEntity(id = "j1", title = "Good Days", artist = "SZA"))
+        )
+        assertTrue(text.contains("Weekend Crew Soundtrip"))
+        assertTrue(text.contains("Good Days"))
+        assertTrue(text.contains("Spotify:"))
+        assertTrue(text.contains("YouTube:"))
+    }
 }

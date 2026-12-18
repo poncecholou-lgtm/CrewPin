@@ -64,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -75,9 +76,11 @@ import com.example.data.local.InsideJokeEntity
 import com.example.data.local.MemoryEntity
 import com.example.data.local.QuoteEntity
 import com.example.data.local.TimeCapsuleEntity
+import com.example.data.prefs.CrewPetKind
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
+import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
 import com.example.ui.theme.LavenderPop
 import com.example.ui.theme.MintPulse
@@ -101,6 +104,7 @@ fun VaultScreen(
     var showCapsuleDialog by remember { mutableStateOf(false) }
     var showQuizDialog by remember { mutableStateOf(false) }
     var revealCapsule by remember { mutableStateOf<TimeCapsuleEntity?>(null) }
+    var selectedMemoryTag by remember { mutableStateOf<String?>(null) }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -108,13 +112,42 @@ fun VaultScreen(
                 .fillMaxSize()
                 .widthIn(max = 700.dp)
         ) {
-            Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)) {
-                Text("Memories & Vault", style = MaterialTheme.typography.headlineMedium)
-                Text(
-                    text = "Inside jokes, quotes, photos, and locked time capsules",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                GoldenAmber.copy(alpha = 0.14f),
+                                SunsetCoral.copy(alpha = 0.14f),
+                                LavenderPop.copy(alpha = 0.14f)
+                            )
+                        )
+                    )
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Memories & Vault", style = MaterialTheme.typography.headlineMedium)
+                        Text(
+                            text = "Inside jokes, quotes, photos, and locked time capsules",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    AnimatedCrewPet(
+                        pet = uiState.settings.petKind,
+                        size = 52.dp,
+                        onPetTapped = {
+                            val next = CrewPetKind.entries[(uiState.settings.petKind.ordinal + 1) % CrewPetKind.entries.size]
+                            viewModel.setPetKind(next)
+                        }
+                    )
+                }
             }
 
             ScrollableTabRow(
@@ -152,18 +185,42 @@ fun VaultScreen(
                                     title = "Start Your Memory Vault",
                                     subtitle = "Pin a favorite photo, story, and location tag. Every memory also shows up on your Hangout Map!",
                                     ctaLabel = "Pin Memory",
+                                    pet = uiState.settings.petKind,
                                     onCta = { showMemoryDialog = true }
                                 )
                             }
                         } else {
+                            // Tag filter chips for easy browsing
+                            item {
+                                androidx.compose.foundation.layout.FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = selectedMemoryTag == null,
+                                        onClick = { selectedMemoryTag = null },
+                                        label = { Text("All (${uiState.memories.size})") }
+                                    )
+                                    VAULT_TAGS.forEach { tag ->
+                                        FilterChip(
+                                            selected = selectedMemoryTag == tag,
+                                            onClick = {
+                                                selectedMemoryTag = if (selectedMemoryTag == tag) null else tag
+                                            },
+                                            label = { Text(tag) }
+                                        )
+                                    }
+                                }
+                            }
                             // Throwback spotlight (oldest memory)
-                            if (uiState.memories.size >= 2) {
+                            if (uiState.memories.size >= 2 && selectedMemoryTag == null) {
                                 val oldest = uiState.memories.last()
                                 item {
                                     Card(
                                         colors = CardDefaults.cardColors(
                                             containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
                                         ),
+                                        border = BorderStroke(1.dp, GoldenAmber.copy(alpha = 0.35f)),
                                         shape = MaterialTheme.shapes.medium
                                     ) {
                                         Row(
@@ -183,7 +240,12 @@ fun VaultScreen(
                                     }
                                 }
                             }
-                            items(uiState.memories, key = { it.id }) { mem ->
+                            val shownMemories = if (selectedMemoryTag == null) {
+                                uiState.memories
+                            } else {
+                                uiState.memories.filter { it.tag == selectedMemoryTag }
+                            }
+                            items(shownMemories, key = { it.id }) { mem ->
                                 MemoryCard(
                                     memory = mem,
                                     onShare = {

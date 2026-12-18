@@ -114,6 +114,7 @@ fun CrewEmptyCard(
     subtitle: String,
     ctaLabel: String,
     onCta: () -> Unit,
+    pet: com.example.data.prefs.CrewPetKind? = null,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -128,19 +129,27 @@ fun CrewEmptyCard(
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                modifier = Modifier
-                    .size(54.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp)
+            if (pet != null) {
+                AnimatedCrewPet(
+                    pet = pet,
+                    isVibing = true,
+                    size = 76.dp
                 )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(12.dp))
             Text(

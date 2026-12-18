@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -55,6 +56,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -71,6 +73,7 @@ import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
+import com.example.ui.theme.LavenderPop
 import com.example.ui.theme.MintPulse
 import com.example.ui.theme.SunsetCoral
 import java.util.Locale
@@ -107,7 +110,10 @@ fun CrewScreen(
                 val activeCrew = uiState.activeCrew
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    border = BorderStroke(
+                        1.dp,
+                        Brush.horizontalGradient(listOf(SunsetCoral.copy(alpha = 0.45f), LavenderPop.copy(alpha = 0.45f)))
+                    ),
                     shape = MaterialTheme.shapes.large
                 ) {
                     Column(
@@ -253,6 +259,15 @@ fun CrewScreen(
                         }
                     }
                 }
+            }
+
+            // Cute Animated Crew Pet Mascot Picker (Cat, Dog, Bunny, Bear)
+            item {
+                CrewPetCompanionBar(
+                    petKind = uiState.settings.petKind,
+                    isVibing = uiState.nowPlaying != null || uiState.activeLiveOut != null,
+                    onPetSelect = { viewModel.setPetKind(it) }
+                )
             }
 
             if (uiState.activeCrew == null) {
@@ -431,6 +446,18 @@ fun CrewScreen(
                 }
             }
 
+            if (!uiState.settings.showBeginnerGuide) {
+                item {
+                    OutlinedButton(
+                        onClick = { viewModel.restoreBeginnerGuide() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Lightbulb, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Show Beginner Quick Tips Again")
+                    }
+                }
+            }
             item { LocalModeBanner(isGuestMode = uiState.isGuestMode) }
             item { Spacer(modifier = Modifier.height(16.dp)) }
         }

@@ -60,9 +60,11 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.firebase.attemptAutoSignIn
 import com.example.data.firebase.onGoogleSignInClicked
+import com.example.data.prefs.CrewPetKind
 import com.example.ui.theme.DuskBackground
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
+import com.example.ui.theme.LavenderPop
 import com.example.ui.theme.MintPulse
 import com.example.ui.theme.SunsetCoral
 
@@ -98,7 +100,15 @@ fun CrewAuthScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        LavenderPop.copy(alpha = 0.16f),
+                        MaterialTheme.colorScheme.background,
+                        SunsetCoral.copy(alpha = 0.10f)
+                    )
+                )
+            )
             .safeDrawingPadding(),
         contentAlignment = Alignment.Center
     ) {
@@ -129,7 +139,7 @@ fun CrewAuthScreen(
                             Brush.verticalGradient(
                                 listOf(
                                     Color.Transparent,
-                                    MaterialTheme.colorScheme.background.copy(alpha = 0.78f)
+                                    MaterialTheme.colorScheme.background.copy(alpha = 0.82f)
                                 )
                             )
                         )
@@ -161,9 +171,21 @@ fun CrewAuthScreen(
                         )
                     }
                 }
+
+                // Animated Cat & Dog Mascot Duo peeking from hero banner
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AnimatedCrewPet(pet = CrewPetKind.CAT, isVibing = true, size = 56.dp)
+                    AnimatedCrewPet(pet = CrewPetKind.DOG, isVibing = true, size = 56.dp)
+                }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             Text(
                 text = "CrewPin",
@@ -173,7 +195,7 @@ fun CrewAuthScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Your friend group's shared home for live hangout pins, inside jokes, music jams, movie nights, and group chat.",
+                text = "Your friend group's cozy home for live hangout pins, inside jokes, Spotify & YouTube soundtrips, movie nights, and group chat.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -189,17 +211,20 @@ fun CrewAuthScreen(
             ) {
                 FeatureBadge(Icons.Default.Place, "Hangout Map", SunsetCoral, Modifier.weight(1f))
                 FeatureBadge(Icons.Default.AutoAwesome, "Jokes & Vault", GoldenAmber, Modifier.weight(1f))
-                FeatureBadge(Icons.Default.MusicNote, "Jams & Movies", ElectricSky, Modifier.weight(1f))
+                FeatureBadge(Icons.Default.MusicNote, "Real Soundtrip", ElectricSky, Modifier.weight(1f))
                 FeatureBadge(Icons.AutoMirrored.Filled.Chat, "Chat & Splits", MintPulse, Modifier.weight(1f))
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                border = BorderStroke(
+                    1.dp,
+                    Brush.horizontalGradient(listOf(SunsetCoral.copy(alpha = 0.45f), LavenderPop.copy(alpha = 0.45f)))
+                )
             ) {
                 Column(
                     modifier = Modifier

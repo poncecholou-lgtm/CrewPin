@@ -94,11 +94,13 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.SpotCategory
 import com.example.data.local.SpotEntity
+import com.example.data.prefs.CrewPetKind
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
+import com.example.ui.theme.LavenderPop
 import com.example.ui.theme.MintPulse
 import com.example.ui.theme.SoftRose
 import com.example.ui.theme.SunsetCoral
@@ -244,13 +246,18 @@ fun MapScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Hero Header Card
+            // Hero Header Card with Animated Pet Mascot
             item {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(144.dp)
+                        .height(148.dp)
                         .clip(MaterialTheme.shapes.large)
+                        .border(
+                            1.dp,
+                            Brush.horizontalGradient(listOf(SunsetCoral.copy(alpha = 0.55f), LavenderPop.copy(alpha = 0.55f))),
+                            MaterialTheme.shapes.large
+                        )
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.img_crewpin_hero_1797619867573),
@@ -264,42 +271,71 @@ fun MapScreen(
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        Color.Black.copy(alpha = 0.25f),
-                                        Color(0xFF131118).copy(alpha = 0.90f)
+                                        Color.Black.copy(alpha = 0.22f),
+                                        Color(0xFF100E19).copy(alpha = 0.90f)
                                     )
                                 )
                             )
                     )
-                    Column(
+                    Row(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .padding(16.dp)
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = uiState.settings.crewName,
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (uiState.activeLiveOut != null) {
-                                TagPill(text = "I'M OUT", accent = MintPulse)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = uiState.settings.crewName,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (uiState.activeLiveOut != null) {
+                                    TagPill(text = "I'M OUT", accent = MintPulse)
+                                }
                             }
+                            Text(
+                                text = "${pinNodes.size} map pins • ${uiState.memories.size} memories • ${uiState.spots.size} spots",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
                         }
-                        Text(
-                            text = "${pinNodes.size} map pins • ${uiState.memories.size} memories • ${uiState.spots.size} spots",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.85f)
+                        AnimatedCrewPet(
+                            pet = uiState.settings.petKind,
+                            isVibing = uiState.activeLiveOut != null || uiState.nowPlaying != null,
+                            size = 56.dp,
+                            onPetTapped = {
+                                val next = CrewPetKind.entries[(uiState.settings.petKind.ordinal + 1) % CrewPetKind.entries.size]
+                                viewModel.setPetKind(next)
+                            }
                         )
                     }
                 }
             }
 
             item { LocalModeBanner(isGuestMode = uiState.isGuestMode) }
+
+            if (uiState.settings.showBeginnerGuide) {
+                item {
+                    BeginnerQuickGuideCard(
+                        title = "Welcome to CrewPin!",
+                        accent = MintPulse,
+                        steps = listOf(
+                            "📍" to "Tap \"I'm Out\" or \"Drop Come Through\" to share where you're hanging out.",
+                            "⭐" to "Tap any colored circle on the map below to open Directions or Share.",
+                            "🐾" to "Tap ${uiState.settings.petKind.displayName} anytime to pet or switch between Cat, Dog, Bunny & Bear!"
+                        ),
+                        onDismiss = { viewModel.dismissBeginnerGuide() }
+                    )
+                }
+            }
 
             // Opt-in Live Status & Safe Check-in Actions
             item {
@@ -878,7 +914,7 @@ private fun LiveOutDialog(
 ) {
     var status by remember { mutableStateOf("") }
     var duration by remember { mutableStateOf<Int?>(60) }
-    val presets = listOf("Getting coffee", "At the mall", "On the way", "Food trip!")
+    val presets = listOf("Grabbing coffee ☕", "At the mall 🛍️", "On the way 🚗", "Food trip! 🍜")
 
     AlertDialog(
         onDismissRequest = onDismiss,
