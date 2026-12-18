@@ -15,6 +15,7 @@ import com.example.data.prefs.AppThemeMode
 import com.example.data.prefs.CrewPetKind
 import com.example.data.prefs.CrewPreferencesRepository
 import com.example.data.prefs.CrewSettings
+import com.example.data.prefs.PresenceStatus
 import com.example.data.repository.CrewAward
 import com.example.data.repository.CrewPinRepository
 import com.example.data.repository.GuestCrewPinStore
@@ -97,7 +98,66 @@ data class CrewPinUiState(
 
     val isCrewOwner: Boolean
         get() = activeCrew?.ownerId == currentUserId
+
+    val crewNotes: List<CrewMessageEntity>
+        get() = chatMessages
+            .filter { it.refLabel.startsWith("NOTE:") }
+            .sortedByDescending { it.createdAtMs }
+
+    val visibleChatMessages: List<CrewMessageEntity>
+        get() = chatMessages.filterNot { it.refLabel.startsWith("STATUS:") }
+
+    val memberPresences: List<CrewMemberPresence>
+        get() {
+            val latestByMember = chatMessages
+                .filter { it.refLabel.startsWith("STATUS:") }
+                .groupBy { it.senderName }
+                .mapValues { (_, msgs) -> msgs.maxByOrNull { it.createdAtMs } }
+
+            return memberNames.map { name ->
+                val isMe = name == settings.myName
+                val latestStatusMsg = latestByMember[name]
+                val parsedFromMsg = latestStatusMsg?.refLabel
+                    ?.removePrefix("STATUS:")
+                    ?.let { key -> PresenceStatus.entries.firstOrNull { it.name == key } }
+                val friend = friends.firstOrNull { it.name == name }
+
+                if (isMe) {
+                    CrewMemberPresence(
+                        name = name,
+                        emoji = settings.myEmoji,
+                        photoUri = settings.profilePhotoUri.takeIf { it.isNotBlank() },
+                        status = settings.presenceStatus,
+                        thoughtBubble = settings.noteBubble.ifBlank {
+                            latestStatusMsg?.content ?: settings.presenceStatus.hint
+                        },
+                        updatedAtMs = latestStatusMsg?.createdAtMs ?: 0L
+                    )
+                } else {
+                    val resolvedStatus = parsedFromMsg ?: PresenceStatus.ONLINE
+                    CrewMemberPresence(
+                        name = name,
+                        emoji = friend?.emoji ?: latestStatusMsg?.senderEmoji ?: "😄",
+                        photoUri = null,
+                        status = resolvedStatus,
+                        thoughtBubble = latestStatusMsg?.content?.takeIf { it.isNotBlank() }
+                            ?: friend?.roleTag?.takeIf { it.isNotBlank() }
+                            ?: resolvedStatus.hint,
+                        updatedAtMs = latestStatusMsg?.createdAtMs ?: 0L
+                    )
+                }
+            }
+        }
 }
+
+data class CrewMemberPresence(
+    val name: String,
+    val emoji: String,
+    val photoUri: String?,
+    val status: PresenceStatus,
+    val thoughtBubble: String,
+    val updatedAtMs: Long
+)
 
 data class MusicSearchUiState(
     val query: String = "",
@@ -292,6 +352,8 @@ class CrewPinViewModel(
             profilePhotoUri = ax.profilePhotoUri,
             bio = ax.bio,
             statusLine = ax.statusLine,
+            presenceStatus = ax.presenceStatus,
+            noteBubble = ax.noteBubble,
             currencySymbol = crew?.currencySymbol ?: defaultCurrency,
             inviteCode = crew?.inviteCode ?: "",
             petKind = meta.petKind,
@@ -381,6 +443,8 @@ class CrewPinViewModel(
                         profilePhotoUri = prefs.profilePhotoUri,
                         bio = prefs.bio,
                         statusLine = prefs.statusLine,
+                        presenceStatus = prefs.presenceStatus,
+                        noteBubble = prefs.noteBubble,
                         themeMode = prefs.themeMode,
                         preferredHitsRegion = prefs.preferredHitsRegion,
                         compactCards = prefs.compactCards
@@ -497,6 +561,59 @@ class CrewPinViewModel(
                 statusLine = cleanStatus
             )
             snackbarFlow.value = "Account & profile updated"
+        }
+    }
+
+    fun updatePresenceStatus(status: PresenceStatus, thoughtBubble: String) {
+        val cleanThought = thoughtBubble.trim().take(120)
+        val broadcastText = cleanThought.ifBlank { status.hint }
+        val statusRef = "STATUS:${status.name}"
+        appSettingsFlow.update {
+            it.copy(
+                presenceStatus = status,
+                noteBubble = cleanThought
+            )
+        }
+        prefsRepo?.let { repo ->
+            viewModelScope.launch {
+                repo.setPresenceStatus(status, cleanThought)
+            }
+        }
+        val s = uiState.value.settings
+        guestStore?.let { store ->
+            store.postChat(s.myName, s.myEmoji, broadcastText, ChatKind.TEXT, statusRef)
+            snackbarFlow.value = "Status updated to ${status.emoji} ${status.label}"
+            return
+        }
+        val crewId = uiState.value.activeCrew?.id
+        val repo = repository
+        if (crewId != null && repo != null) {
+            viewModelScope.launch {
+                repo.postChatMessage(crewId, s.myName, s.myEmoji, broadcastText, ChatKind.TEXT, statusRef)
+            }
+        }
+        snackbarFlow.value = "Status updated to ${status.emoji} ${status.label}"
+    }
+
+    fun postCrewNote(category: String, content: String, authorName: String) {
+        if (content.isBlank()) return
+        val cleanCat = category.trim().ifBlank { "Life" }.take(24)
+        val refLabel = "NOTE:$cleanCat"
+        val cleanContent = content.trim().take(950)
+        val sender = authorName.ifBlank { uiState.value.settings.myName }
+        val emoji = emojiForMember(sender)
+        guestStore?.let {
+            it.postChat(sender, emoji, cleanContent, ChatKind.TEXT, refLabel)
+            snackbarFlow.value = "Posted note to crew!"
+            return
+        }
+        val crewId = activeCrewIdOrWarn() ?: return
+        val repo = repository ?: return
+        viewModelScope.launch {
+            reportResult(
+                repo.postChatMessage(crewId, sender, emoji, cleanContent, ChatKind.TEXT, refLabel),
+                "Posted note to crew!"
+            )
         }
     }
 
@@ -1452,6 +1569,8 @@ class CrewPinViewModel(
         val profilePhotoUri: String = "",
         val bio: String = "",
         val statusLine: String = "Down to hang!",
+        val presenceStatus: PresenceStatus = PresenceStatus.ONLINE,
+        val noteBubble: String = "",
         val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
         val preferredHitsRegion: String = "us",
         val compactCards: Boolean = false

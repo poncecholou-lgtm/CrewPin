@@ -191,7 +191,13 @@ class GuestCrewPinStore(defaultCurrency: String) {
             CrewMessageEntity("msg1", "f1", "Maya", "🎧", "Anyone free for iced coffee before 5?", ChatKind.TEXT.name, "", listOf("❤️"), ts(-35), ts(-35)),
             CrewMessageEntity("msg2", "f2", "Sam", "🍕", "On my way! Bringing extra napkins this time.", ChatKind.TEXT.name, "", listOf("😂"), ts(-24), ts(-24)),
             CrewMessageEntity("msg3", "f3", "Priya", "🧭", "Voted for Tacos + Rooftop in Hangout!", ChatKind.TEXT.name, "", listOf("🔥"), ts(-12), ts(-12)),
-            CrewMessageEntity("msg4", "f1", "Maya", "🎧", "Dropped a Come Through pin at Harbor Coffee", ChatKind.COME_THROUGH.name, "Harbor Coffee", emptyList(), ts(-8), ts(-8))
+            CrewMessageEntity("msg4", "f1", "Maya", "🎧", "Dropped a Come Through pin at Harbor Coffee", ChatKind.COME_THROUGH.name, "Harbor Coffee", emptyList(), ts(-8), ts(-8)),
+            CrewMessageEntity("st1", "f1", "Maya", "🎧", "Reviewing notes with lo-fi beats", ChatKind.TEXT.name, "STATUS:STUDYING", emptyList(), ts(-20), ts(-20)),
+            CrewMessageEntity("st2", "f2", "Sam", "🍕", "One more ranked game then sleep", ChatKind.TEXT.name, "STATUS:GAMING", emptyList(), ts(-15), ts(-15)),
+            CrewMessageEntity("st3", "f3", "Priya", "🧭", "Nap mode til dinner", ChatKind.TEXT.name, "STATUS:SLEEPING", emptyList(), ts(-10), ts(-10)),
+            CrewMessageEntity("nt1", "f1", "Maya", "🎧", "Why did my morning commute take 90 minutes today 😭 I just want iced matcha and peace.", ChatKind.TEXT.name, "NOTE:Rant", listOf("🫂", "😭"), ts(-18), ts(-18)),
+            CrewMessageEntity("nt2", "f2", "Sam", "🍕", "Finally finished my project presentation! Life feels 10x lighter tonight.", ChatKind.TEXT.name, "NOTE:Win", listOf("🔥", "❤️"), ts(-7), ts(-7)),
+            CrewMessageEntity("nt3", "f3", "Priya", "🧭", "Listening to the new Soundtrip playlist while reorganizing my room.", ChatKind.TEXT.name, "NOTE:Doing", listOf("❤️"), ts(-4), ts(-4))
         )
     )
     val messages: StateFlow<List<CrewMessageEntity>> = _messages.asStateFlow()

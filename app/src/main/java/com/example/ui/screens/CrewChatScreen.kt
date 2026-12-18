@@ -82,11 +82,14 @@ fun CrewChatScreen(
     val context = LocalContext.current
     var draft by rememberSaveable { mutableStateOf("") }
     var activeSender by remember(uiState.settings.myName) { mutableStateOf(uiState.settings.myName) }
+    var showStatusDialog by remember { mutableStateOf(false) }
+    var showNoteDialog by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val shownMessages = uiState.visibleChatMessages
 
-    LaunchedEffect(uiState.chatMessages.size) {
-        if (uiState.chatMessages.isNotEmpty()) {
-            listState.animateScrollToItem(uiState.chatMessages.lastIndex)
+    LaunchedEffect(shownMessages.size) {
+        if (shownMessages.isNotEmpty()) {
+            listState.animateScrollToItem(shownMessages.lastIndex)
         }
     }
 
@@ -134,7 +137,7 @@ fun CrewChatScreen(
                     }
                     IconButton(
                         onClick = {
-                            val recent = uiState.chatMessages.takeLast(10)
+                            val recent = shownMessages.takeLast(10)
                                 .joinToString("\n") { "${it.senderEmoji} ${it.senderName}: ${it.content}" }
                                 .ifBlank { "Join ${uiState.settings.crewName} on CrewPin!" }
                             CrewShareHelper.shareText(context, "${uiState.settings.crewName} Recap", recent)
@@ -147,7 +150,15 @@ fun CrewChatScreen(
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            if (uiState.chatMessages.isEmpty()) {
+            ActiveStatusRowBar(
+                presences = uiState.memberPresences,
+                myName = uiState.settings.myName,
+                onUpdateMyStatus = { showStatusDialog = true },
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+            if (shownMessages.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -174,11 +185,13 @@ fun CrewChatScreen(
             } else {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("chat_lazy_column"),
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(uiState.chatMessages, key = { it.id }) { msg ->
+                    items(shownMessages, key = { it.id }) { msg ->
                         CrewMessageBubble(
                             message = msg,
                             isMe = msg.senderName == uiState.settings.myName,
@@ -198,6 +211,12 @@ fun CrewChatScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { showNoteDialog = true },
+                            label = { Text("📝 Note / Rant", maxLines = 1) },
+                            modifier = Modifier.testTag("chat_post_note_chip")
+                        )
                         STARTER_CHIPS.forEach { starter ->
                             FilterChip(
                                 selected = false,
@@ -256,6 +275,30 @@ fun CrewChatScreen(
                 }
             }
         }
+    }
+
+    if (showStatusDialog) {
+        UpdateStatusDialog(
+            currentStatus = uiState.settings.presenceStatus,
+            currentThought = uiState.settings.noteBubble,
+            onDismiss = { showStatusDialog = false },
+            onSave = { status, thought ->
+                viewModel.updatePresenceStatus(status, thought)
+                showStatusDialog = false
+            }
+        )
+    }
+
+    if (showNoteDialog) {
+        PostNoteRantDialog(
+            members = uiState.memberNames,
+            defaultAuthor = activeSender,
+            onDismiss = { showNoteDialog = false },
+            onPost = { category, content, author ->
+                viewModel.postCrewNote(category, content, author)
+                showNoteDialog = false
+            }
+        )
     }
 }
 
@@ -330,6 +373,15 @@ private fun CrewMessageBubble(
                         fontWeight = FontWeight.Bold,
                         color = SunsetCoral
                     )
+                }
+                if (message.refLabel.startsWith("NOTE:")) {
+                    val cat = message.refLabel.removePrefix("NOTE:").ifBlank { "Life" }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    TagPill(
+                        text = noteCategoryDisplay(cat),
+                        accent = if (isMe) MaterialTheme.colorScheme.onPrimary else noteCategoryAccent(cat)
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
                 }
                 Text(
                     text = message.content,

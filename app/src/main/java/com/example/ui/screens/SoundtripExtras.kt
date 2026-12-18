@@ -845,6 +845,7 @@ fun ConnectMusicAccountsDialog(
     onDismiss: () -> Unit,
     onSave: (spotify: String, youtube: String, genres: String, artists: String, anthem: String) -> Unit
 ) {
+    val context = LocalContext.current
     var spotify by remember(currentSettings.spotifyAccount) { mutableStateOf(currentSettings.spotifyAccount) }
     var youtube by remember(currentSettings.youtubeAccount) { mutableStateOf(currentSettings.youtubeAccount) }
     var selectedGenres by remember(currentSettings.favoriteGenres) {
@@ -868,10 +869,44 @@ fun ConnectMusicAccountsDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Link your Spotify & YouTube profiles/playlists and customize your Music Taste card.",
+                    text = "Link your Spotify & YouTube profiles to stream real music and share your music taste with the crew.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val intent = android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse("https://accounts.spotify.com/en/login")
+                            )
+                            runCatching { context.startActivity(intent) }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("connect_spotify_web_button")
+                    ) {
+                        Text("Connect Spotify", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val intent = android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse("https://www.youtube.com")
+                            )
+                            runCatching { context.startActivity(intent) }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("connect_youtube_web_button")
+                    ) {
+                        Text("Connect YouTube", maxLines = 1)
+                    }
+                }
 
                 OutlinedTextField(
                     value = spotify,

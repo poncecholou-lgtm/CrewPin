@@ -97,9 +97,11 @@ fun AccountProfileCard(
     uiState: CrewPinUiState,
     onEditAccount: () -> Unit,
     onEditMusicProfile: () -> Unit,
+    onChangeStatus: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val s = uiState.settings
+    val statusAccent = statusAccentColor(s.presenceStatus)
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -150,7 +152,7 @@ fun AccountProfileCard(
                     }
                 }
 
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = s.myName,
@@ -160,11 +162,18 @@ fun AccountProfileCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        TagPill(s.statusLine, MintPulse)
+                        TagPill("${s.presenceStatus.emoji} ${s.presenceStatus.label}", statusAccent)
                     }
                     Text(
-                        text = uiState.currentUserEmail ?: if (uiState.isGuestMode) "Guest Preview Account" else "Signed in with Google",
+                        text = s.noteBubble.ifBlank { s.statusLine },
                         style = MaterialTheme.typography.bodySmall,
+                        color = statusAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = uiState.currentUserEmail ?: if (uiState.isGuestMode) "Guest Preview Account" else "Signed in with Google",
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -191,6 +200,14 @@ fun AccountProfileCard(
                     Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Edit Account & Photo")
+                }
+
+                OutlinedButton(
+                    onClick = onChangeStatus,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier.testTag("crew_change_status_button")
+                ) {
+                    Text("${s.presenceStatus.emoji} Set Active Status")
                 }
 
                 OutlinedButton(

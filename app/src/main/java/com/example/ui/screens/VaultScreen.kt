@@ -96,14 +96,17 @@ fun VaultScreen(
 ) {
     val context = LocalContext.current
     var tabIndex by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Memories", "Quotes", "Jokes", "Capsules")
+    val tabs = listOf("Notes", "Memories", "Quotes", "Jokes", "Capsules")
 
+    var showNoteDialog by remember { mutableStateOf(false) }
+    var showStatusDialog by remember { mutableStateOf(false) }
     var showMemoryDialog by remember { mutableStateOf(false) }
     var showQuoteDialog by remember { mutableStateOf(false) }
     var showJokeDialog by remember { mutableStateOf(false) }
     var showCapsuleDialog by remember { mutableStateOf(false) }
     var showQuizDialog by remember { mutableStateOf(false) }
     var revealCapsule by remember { mutableStateOf<TimeCapsuleEntity?>(null) }
+    var selectedNoteCategory by remember { mutableStateOf<String?>(null) }
     var selectedMemoryTag by remember { mutableStateOf<String?>(null) }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -132,9 +135,9 @@ fun VaultScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Memories & Vault", style = MaterialTheme.typography.headlineMedium)
+                        Text("Crew Vault & Notes", style = MaterialTheme.typography.headlineMedium)
                         Text(
-                            text = "Inside jokes, quotes, photos, and locked time capsules",
+                            text = "Notes, rants, active statuses, memories, quotes & capsules",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -157,9 +160,10 @@ fun VaultScreen(
             ) {
                 tabs.forEachIndexed { idx, title ->
                     val count = when (idx) {
-                        0 -> uiState.memories.size
-                        1 -> uiState.quotes.size
-                        2 -> uiState.jokes.size
+                        0 -> uiState.crewNotes.size
+                        1 -> uiState.memories.size
+                        2 -> uiState.quotes.size
+                        3 -> uiState.jokes.size
                         else -> uiState.capsules.size
                     }
                     Tab(
@@ -172,12 +176,107 @@ fun VaultScreen(
             }
 
             LazyColumn(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("vault_lazy_column"),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (tabIndex) {
                     0 -> {
+                        item {
+                            ActiveStatusRowBar(
+                                presences = uiState.memberPresences,
+                                myName = uiState.settings.myName,
+                                onUpdateMyStatus = { showStatusDialog = true }
+                            )
+                        }
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Button(
+                                    onClick = { showNoteDialog = true },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("post_note_button")
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Post Note / Rant")
+                                }
+                                OutlinedButton(
+                                    onClick = { showStatusDialog = true },
+                                    modifier = Modifier.testTag("update_status_button")
+                                ) {
+                                    Text("${uiState.settings.presenceStatus.emoji} ${uiState.settings.presenceStatus.label}")
+                                }
+                            }
+                        }
+                        item {
+                            androidx.compose.foundation.layout.FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                FilterChip(
+                                    selected = selectedNoteCategory == null,
+                                    onClick = { selectedNoteCategory = null },
+                                    label = { Text("All (${uiState.crewNotes.size})") }
+                                )
+                                NOTE_CATEGORIES.forEach { cat ->
+                                    FilterChip(
+                                        selected = selectedNoteCategory == cat,
+                                        onClick = {
+                                            selectedNoteCategory = if (selectedNoteCategory == cat) null else cat
+                                        },
+                                        label = { Text(noteCategoryDisplay(cat)) }
+                                    )
+                                }
+                            }
+                        }
+                        val shownNotes = if (selectedNoteCategory == null) {
+                            uiState.crewNotes
+                        } else {
+                            uiState.crewNotes.filter {
+                                it.refLabel.removePrefix("NOTE:").equals(selectedNoteCategory, ignoreCase = true)
+                            }
+                        }
+                        if (shownNotes.isEmpty()) {
+                            item {
+                                CrewEmptyCard(
+                                    icon = Icons.Default.AutoAwesome,
+                                    title = "Share What's Going On",
+                                    subtitle = "Post a quick life update, what you're doing right now, or a safe space rant for your crew.",
+                                    ctaLabel = "Post Note / Rant",
+                                    pet = uiState.settings.petKind,
+                                    onCta = { showNoteDialog = true }
+                                )
+                            }
+                        } else {
+                            val presenceByName = uiState.memberPresences.associateBy { it.name }
+                            items(shownNotes, key = { it.id }) { note ->
+                                val cat = note.refLabel.removePrefix("NOTE:").ifBlank { "Life" }
+                                NoteRantCard(
+                                    note = note,
+                                    authorPresence = presenceByName[note.senderName],
+                                    isMe = note.senderName == uiState.settings.myName,
+                                    onReact = { emoji -> viewModel.toggleReaction(note, emoji) },
+                                    onShare = {
+                                        CrewShareHelper.shareText(
+                                            context,
+                                            "${note.senderName}'s $cat Note",
+                                            "${note.senderEmoji} ${note.senderName} (${noteCategoryDisplay(cat)}):\n${note.content}"
+                                        )
+                                    },
+                                    onDelete = { viewModel.deleteChatMessage(note.id) }
+                                )
+                            }
+                        }
+                    }
+
+                    1 -> {
                         if (uiState.memories.isEmpty()) {
                             item {
                                 CrewEmptyCard(
@@ -261,7 +360,7 @@ fun VaultScreen(
                         }
                     }
 
-                    1 -> {
+                    2 -> {
                         if (uiState.quotes.size >= 2) {
                             item {
                                 FilledTonalButton(
@@ -304,7 +403,7 @@ fun VaultScreen(
                         }
                     }
 
-                    2 -> {
+                    3 -> {
                         if (uiState.jokes.isEmpty()) {
                             item {
                                 CrewEmptyCard(
@@ -333,7 +432,7 @@ fun VaultScreen(
                         }
                     }
 
-                    3 -> {
+                    4 -> {
                         if (uiState.capsules.isEmpty()) {
                             item {
                                 CrewEmptyCard(
@@ -364,9 +463,10 @@ fun VaultScreen(
         FloatingActionButton(
             onClick = {
                 when (tabIndex) {
-                    0 -> showMemoryDialog = true
-                    1 -> showQuoteDialog = true
-                    2 -> showJokeDialog = true
+                    0 -> showNoteDialog = true
+                    1 -> showMemoryDialog = true
+                    2 -> showQuoteDialog = true
+                    3 -> showJokeDialog = true
                     else -> showCapsuleDialog = true
                 }
             },
@@ -379,6 +479,30 @@ fun VaultScreen(
         ) {
             Icon(Icons.Default.Add, contentDescription = "Add to Vault")
         }
+    }
+
+    if (showNoteDialog) {
+        PostNoteRantDialog(
+            members = uiState.memberNames,
+            defaultAuthor = uiState.settings.myName,
+            onDismiss = { showNoteDialog = false },
+            onPost = { category, content, author ->
+                viewModel.postCrewNote(category, content, author)
+                showNoteDialog = false
+            }
+        )
+    }
+
+    if (showStatusDialog) {
+        UpdateStatusDialog(
+            currentStatus = uiState.settings.presenceStatus,
+            currentThought = uiState.settings.noteBubble,
+            onDismiss = { showStatusDialog = false },
+            onSave = { status, thought ->
+                viewModel.updatePresenceStatus(status, thought)
+                showStatusDialog = false
+            }
+        )
     }
 
     if (showMemoryDialog) {

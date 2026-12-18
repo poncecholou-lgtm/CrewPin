@@ -36,6 +36,22 @@ enum class AppThemeMode(val label: String) {
     LIGHT("Light")
 }
 
+enum class PresenceStatus(
+    val label: String,
+    val emoji: String,
+    val hint: String
+) {
+    ONLINE("Online", "🟢", "Active & down to chat"),
+    STUDYING("Studying", "📚", "Heads down studying"),
+    BUSY("Busy", "⛔", "Occupied / DND"),
+    SLEEPING("Sleeping", "😴", "Zzz… catch me later"),
+    CHILLING("Chilling", "🛋️", "Relaxing & vibing"),
+    WORKING("Working", "💻", "In work mode"),
+    GAMING("Gaming", "🎮", "In a game"),
+    EATING("Eating", "🍜", "Grabbing food"),
+    OFFLINE("Offline", "⚫", "Away / Offline")
+}
+
 data class CrewSettings(
     val crewName: String = "My Crew",
     val myName: String = "You",
@@ -43,6 +59,8 @@ data class CrewSettings(
     val profilePhotoUri: String = "",
     val bio: String = "",
     val statusLine: String = "Down to hang!",
+    val presenceStatus: PresenceStatus = PresenceStatus.ONLINE,
+    val noteBubble: String = "",
     val currencySymbol: String = defaultCurrencySymbol(),
     val inviteCode: String = "CREW-101",
     val petKind: CrewPetKind = CrewPetKind.CAT,
@@ -71,6 +89,8 @@ class CrewPreferencesRepository(private val context: Context) {
         val PROFILE_PHOTO_URI = stringPreferencesKey("profile_photo_uri")
         val BIO = stringPreferencesKey("account_bio")
         val STATUS_LINE = stringPreferencesKey("account_status_line")
+        val PRESENCE_STATUS = stringPreferencesKey("presence_status")
+        val NOTE_BUBBLE = stringPreferencesKey("presence_note_bubble")
         val CURRENCY = stringPreferencesKey("currency_symbol")
         val INVITE_CODE = stringPreferencesKey("invite_code")
         val PET_KIND = stringPreferencesKey("pet_kind")
@@ -90,6 +110,8 @@ class CrewPreferencesRepository(private val context: Context) {
         val pet = CrewPetKind.entries.firstOrNull { it.name == petName } ?: CrewPetKind.CAT
         val themeName = prefs[Keys.THEME_MODE]
         val theme = AppThemeMode.entries.firstOrNull { it.name == themeName } ?: AppThemeMode.SYSTEM
+        val presenceName = prefs[Keys.PRESENCE_STATUS]
+        val presence = PresenceStatus.entries.firstOrNull { it.name == presenceName } ?: PresenceStatus.ONLINE
         CrewSettings(
             crewName = prefs[Keys.CREW_NAME] ?: "My Crew",
             myName = prefs[Keys.MY_NAME] ?: "You",
@@ -97,6 +119,8 @@ class CrewPreferencesRepository(private val context: Context) {
             profilePhotoUri = prefs[Keys.PROFILE_PHOTO_URI] ?: "",
             bio = prefs[Keys.BIO] ?: "",
             statusLine = prefs[Keys.STATUS_LINE] ?: "Down to hang!",
+            presenceStatus = presence,
+            noteBubble = prefs[Keys.NOTE_BUBBLE] ?: "",
             currencySymbol = prefs[Keys.CURRENCY] ?: defaultCurrencySymbol(),
             inviteCode = prefs[Keys.INVITE_CODE] ?: "CREW-101",
             petKind = pet,
@@ -154,6 +178,13 @@ class CrewPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun setPresenceStatus(status: PresenceStatus, noteBubble: String) {
+        context.crewDataStore.edit { prefs ->
+            prefs[Keys.PRESENCE_STATUS] = status.name
+            prefs[Keys.NOTE_BUBBLE] = noteBubble.trim().take(120)
+        }
+    }
+
     suspend fun persistProfileAvatarFromPicker(sourceUriString: String): String = withContext(Dispatchers.IO) {
         val trimmed = sourceUriString.trim()
         if (trimmed.isBlank()) return@withContext ""
@@ -204,6 +235,8 @@ class CrewPreferencesRepository(private val context: Context) {
             val pet = CrewPetKind.entries.firstOrNull { it.name == petName } ?: CrewPetKind.CAT
             val themeName = prefs[Keys.THEME_MODE]
             val theme = AppThemeMode.entries.firstOrNull { it.name == themeName } ?: AppThemeMode.SYSTEM
+            val presenceName = prefs[Keys.PRESENCE_STATUS]
+            val presence = PresenceStatus.entries.firstOrNull { it.name == presenceName } ?: PresenceStatus.ONLINE
             val current = CrewSettings(
                 crewName = prefs[Keys.CREW_NAME] ?: "My Crew",
                 myName = prefs[Keys.MY_NAME] ?: "You",
@@ -211,6 +244,8 @@ class CrewPreferencesRepository(private val context: Context) {
                 profilePhotoUri = prefs[Keys.PROFILE_PHOTO_URI] ?: "",
                 bio = prefs[Keys.BIO] ?: "",
                 statusLine = prefs[Keys.STATUS_LINE] ?: "Down to hang!",
+                presenceStatus = presence,
+                noteBubble = prefs[Keys.NOTE_BUBBLE] ?: "",
                 currencySymbol = prefs[Keys.CURRENCY] ?: defaultCurrencySymbol(),
                 inviteCode = prefs[Keys.INVITE_CODE] ?: "CREW-101",
                 petKind = pet,
@@ -231,6 +266,8 @@ class CrewPreferencesRepository(private val context: Context) {
             prefs[Keys.PROFILE_PHOTO_URI] = next.profilePhotoUri
             prefs[Keys.BIO] = next.bio
             prefs[Keys.STATUS_LINE] = next.statusLine
+            prefs[Keys.PRESENCE_STATUS] = next.presenceStatus.name
+            prefs[Keys.NOTE_BUBBLE] = next.noteBubble
             prefs[Keys.CURRENCY] = next.currencySymbol
             prefs[Keys.INVITE_CODE] = next.inviteCode
             prefs[Keys.PET_KIND] = next.petKind.name

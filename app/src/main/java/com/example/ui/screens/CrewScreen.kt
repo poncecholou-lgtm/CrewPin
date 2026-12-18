@@ -91,6 +91,7 @@ fun CrewScreen(
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     var showProfileDialog by remember { mutableStateOf(false) }
+    var showStatusDialog by remember { mutableStateOf(false) }
     var showMusicConnectDialog by remember { mutableStateOf(false) }
     var showAddFriendDialog by remember { mutableStateOf(false) }
     var showExpenseDialog by remember { mutableStateOf(false) }
@@ -272,7 +273,8 @@ fun CrewScreen(
                 AccountProfileCard(
                     uiState = uiState,
                     onEditAccount = { showProfileDialog = true },
-                    onEditMusicProfile = { showMusicConnectDialog = true }
+                    onEditMusicProfile = { showMusicConnectDialog = true },
+                    onChangeStatus = { showStatusDialog = true }
                 )
             }
 
@@ -567,6 +569,18 @@ fun CrewScreen(
             onSave = { title, payer, amount, split, place ->
                 viewModel.addExpense(title, payer, amount, split, place)
                 showExpenseDialog = false
+            }
+        )
+    }
+
+    if (showStatusDialog) {
+        UpdateStatusDialog(
+            currentStatus = uiState.settings.presenceStatus,
+            currentThought = uiState.settings.noteBubble,
+            onDismiss = { showStatusDialog = false },
+            onSave = { status, thought ->
+                viewModel.updatePresenceStatus(status, thought)
+                showStatusDialog = false
             }
         )
     }

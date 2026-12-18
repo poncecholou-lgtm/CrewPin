@@ -155,4 +155,40 @@ class CrewPinDomainTest {
         assertTrue(recap.contains("Night Owls — CrewPin Recap"))
         assertTrue(recap.contains("Wait for me!"))
     }
+
+    @Test
+    fun presenceAndNotes_filtersAndResolvesCrewStateCorrectly() {
+        val statuses = com.example.data.prefs.PresenceStatus.entries.map { it.name }.toSet()
+        assertTrue("ONLINE" in statuses)
+        assertTrue("OFFLINE" in statuses)
+        assertTrue("SLEEPING" in statuses)
+        assertTrue("BUSY" in statuses)
+        assertTrue("STUDYING" in statuses)
+
+        val msgs = listOf(
+            CrewMessageEntity(id = "c1", senderName = "Maya", content = "Hey!", kind = "TEXT", refLabel = ""),
+            CrewMessageEntity(id = "s1", senderName = "Maya", content = "Finals week", kind = "TEXT", refLabel = "STATUS:STUDYING", createdAt = com.google.firebase.Timestamp(100, 0)),
+            CrewMessageEntity(id = "n1", senderName = "Maya", content = "Traffic was wild today", kind = "TEXT", refLabel = "NOTE:Rant", createdAt = com.google.firebase.Timestamp(200, 0))
+        )
+        val uiState = com.example.ui.CrewPinUiState(
+            settings = com.example.data.prefs.CrewSettings(
+                myName = "Guest",
+                presenceStatus = com.example.data.prefs.PresenceStatus.SLEEPING,
+                noteBubble = "Nap time"
+            ),
+            friends = listOf(FriendEntity(id = "f1", name = "Maya", emoji = "🎧")),
+            chatMessages = msgs
+        )
+
+        assertEquals(1, uiState.crewNotes.size)
+        assertEquals("n1", uiState.crewNotes.first().id)
+        assertEquals(2, uiState.visibleChatMessages.size)
+        assertTrue(uiState.visibleChatMessages.none { it.refLabel.startsWith("STATUS:") })
+
+        val presences = uiState.memberPresences.associateBy { it.name }
+        assertEquals(com.example.data.prefs.PresenceStatus.SLEEPING, presences["Guest"]?.status)
+        assertEquals("Nap time", presences["Guest"]?.thoughtBubble)
+        assertEquals(com.example.data.prefs.PresenceStatus.STUDYING, presences["Maya"]?.status)
+        assertEquals("Finals week", presences["Maya"]?.thoughtBubble)
+    }
 }
