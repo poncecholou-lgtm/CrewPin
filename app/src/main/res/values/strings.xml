@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">RelayKey</string>
+    <string name="channel_dashboard_name">Quick Status Dashboard</string>
+    <string name="channel_dashboard_desc">Persistent live status of active Claude API key, quota, and backup pool</string>
+    <string name="channel_alert_silent_name">Key Rotation Alerts (Silent)</string>
+    <string name="channel_alert_urgent_name">Key Rotation Alerts (Urgent)</string>
+    <string name="channel_alert_standard_name">Key Rotation Alerts</string>
+    <string name="channel_alert_desc">Alerts when Claude runs out of tokens and switches to a backup key</string>
+    <string name="action_rotate_now">Next Key</string>
+    <string name="action_open_chat">Open Chat</string>
+    <string name="action_pause_monitor">Pause</string>
+</resources>
