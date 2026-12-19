@@ -145,16 +145,7 @@ fun LiveStreamRoomCard(
             .fillMaxWidth()
             .testTag("live_stream_room_card"),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(
-            1.5.dp,
-            Brush.horizontalGradient(
-                listOf(
-                    YouTubeRed.copy(alpha = 0.7f),
-                    SunsetCoral.copy(alpha = 0.7f),
-                    SpotifyGreen.copy(alpha = 0.7f)
-                )
-            )
-        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shape = MaterialTheme.shapes.large
     ) {
         Column(
@@ -878,33 +869,64 @@ fun ConnectMusicAccountsDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(
+                    Button(
                         onClick = {
-                            val intent = android.content.Intent(
-                                android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse("https://accounts.spotify.com/en/login")
-                            )
-                            runCatching { context.startActivity(intent) }
+                            val appIntent = context.packageManager.getLaunchIntentForPackage("com.spotify.music")
+                                ?: android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse("spotify://")
+                                )
+                            val openedApp = runCatching {
+                                context.startActivity(appIntent)
+                                true
+                            }.getOrDefault(false)
+                            if (!openedApp) {
+                                runCatching {
+                                    context.startActivity(
+                                        android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse("https://accounts.spotify.com/en/login?continue=https://open.spotify.com")
+                                        )
+                                    )
+                                }
+                            }
                         },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SpotifyGreen,
+                            contentColor = Color(0xFF00210E)
+                        ),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("connect_spotify_web_button")
                     ) {
-                        Text("Connect Spotify", maxLines = 1)
+                        Text("Connect Spotify", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
                         onClick = {
-                            val intent = android.content.Intent(
-                                android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse("https://www.youtube.com")
-                            )
-                            runCatching { context.startActivity(intent) }
+                            val appIntent = context.packageManager.getLaunchIntentForPackage("com.google.android.apps.youtube.music")
+                                ?: context.packageManager.getLaunchIntentForPackage("com.google.android.youtube")
+                            val openedApp = appIntent?.let {
+                                runCatching {
+                                    context.startActivity(it)
+                                    true
+                                }.getOrDefault(false)
+                            } ?: false
+                            if (!openedApp) {
+                                runCatching {
+                                    context.startActivity(
+                                        android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse("https://music.youtube.com")
+                                        )
+                                    )
+                                }
+                            }
                         },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("connect_youtube_web_button")
                     ) {
-                        Text("Connect YouTube", maxLines = 1)
+                        Text("Connect YouTube", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
 

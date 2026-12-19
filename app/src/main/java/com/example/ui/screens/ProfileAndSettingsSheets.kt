@@ -1,0 +1,1290 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Mood
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SettingsBrightness
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.TipsAndUpdates
+import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.credentials.CredentialManager
+import com.example.data.firebase.signOut
+import com.example.data.prefs.AppBackgroundStyle
+import com.example.data.prefs.AppThemeMode
+import com.example.data.prefs.CrewPetKind
+import com.example.data.prefs.PresenceStatus
+import com.example.ui.CrewPinUiState
+import com.example.ui.CrewPinViewModel
+import com.example.ui.CrewShareHelper
+import com.example.ui.theme.SpotifyGreen
+import com.example.ui.theme.YouTubeRed
+import kotlin.math.roundToInt
+
+private val REGION_LABELS = mapOf(
+    "us" to "US / Global",
+    "ph" to "Philippines",
+    "gb" to "UK",
+    "kr" to "Korea",
+    "jp" to "Japan"
+)
+
+private val CHAT_TINT_LABELS = listOf("Default", "Sage", "Slate", "Sand", "Clay", "Rose")
+private val CHAT_TINT_SWATCHES = listOf(
+    Color.Transparent,
+    Color(0xFF1F332B),
+    Color(0xFF1D2939),
+    Color(0xFF332D22),
+    Color(0xFF362421),
+    Color(0xFF35212B)
+)
+
+private fun presenceDotColor(status: PresenceStatus): Color = when (status) {
+    PresenceStatus.ONLINE -> Color(0xFF22C55E)
+    PresenceStatus.BUSY -> Color(0xFFEF4444)
+    PresenceStatus.OFFLINE -> Color(0xFF6B7280)
+    PresenceStatus.SLEEPING -> Color(0xFF818CF8)
+    else -> Color(0xFFF59E0B)
+}
+
+@Composable
+fun ProfileAvatarTrigger(
+    uiState: CrewPinUiState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .testTag("top_right_profile_button"),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(modifier = Modifier.size(36.dp)) {
+            EmojiAvatar(
+                emoji = uiState.settings.myEmoji,
+                colorIndex = 0,
+                size = 36.dp,
+                photoUri = uiState.settings.profilePhotoUri
+            )
+            Box(
+                modifier = Modifier
+                    .size(11.dp)
+                    .align(Alignment.BottomEnd)
+                    .clip(CircleShape)
+                    .background(presenceDotColor(uiState.settings.presenceStatus))
+                    .border(2.dp, MaterialTheme.colorScheme.background, CircleShape)
+            )
+        }
+    }
+}
+
+@Composable
+fun ProfileAndSettingsOverlay(
+    uiState: CrewPinUiState,
+    viewModel: CrewPinViewModel,
+    onExitGuestMode: () -> Unit,
+    onClose: () -> Unit
+) {
+    var showSettings by remember { mutableStateOf(false) }
+    var showEditProfile by remember { mutableStateOf(false) }
+    var showStatusDialog by remember { mutableStateOf(false) }
+    var showMusicDialog by remember { mutableStateOf(false) }
+
+    if (showSettings) {
+        OrganizedSettingsDialog(
+            uiState = uiState,
+            viewModel = viewModel,
+            onBack = { showSettings = false },
+            onCloseAll = onClose,
+            onOpenEditProfile = { showEditProfile = true },
+            onOpenStatus = { showStatusDialog = true },
+            onOpenMusicLinks = { showMusicDialog = true },
+            onExitGuestMode = onExitGuestMode
+        )
+    } else {
+        ProfileHubDialog(
+            uiState = uiState,
+            onClose = onClose,
+            onOpenSettings = { showSettings = true },
+            onOpenEditProfile = { showEditProfile = true },
+            onOpenStatus = { showStatusDialog = true },
+            onOpenMusicLinks = { showMusicDialog = true },
+            onSelectPet = { viewModel.setPetKind(it) },
+            onExitGuestMode = onExitGuestMode
+        )
+    }
+
+    if (showEditProfile) {
+        EditAccountAndProfileDialog(
+            settings = uiState.settings,
+            canEditCrew = uiState.activeCrew != null && !uiState.isGuestMode && uiState.isCrewOwner,
+            onDismiss = { showEditProfile = false },
+            onSave = { crewName, myName, myEmoji, cur, bio, statusLine, pickedPhotoUri, clearPhoto ->
+                viewModel.saveAccountProfile(crewName, myName, myEmoji, cur, bio, statusLine, pickedPhotoUri, clearPhoto)
+                showEditProfile = false
+            }
+        )
+    }
+
+    if (showStatusDialog) {
+        UpdateStatusDialog(
+            currentStatus = uiState.settings.presenceStatus,
+            currentThought = uiState.settings.noteBubble,
+            onDismiss = { showStatusDialog = false },
+            onSave = { status, thought ->
+                viewModel.updatePresenceStatus(status, thought)
+                showStatusDialog = false
+            }
+        )
+    }
+
+    if (showMusicDialog) {
+        ConnectMusicAccountsDialog(
+            currentSettings = uiState.settings,
+            currentUserEmail = uiState.currentUserEmail,
+            onDismiss = { showMusicDialog = false },
+            onSave = { spotify, youtube, genres, artists, anthem ->
+                viewModel.updateMusicConnections(spotify, youtube, genres, artists, anthem)
+                showMusicDialog = false
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProfileHubDialog(
+    uiState: CrewPinUiState,
+    onClose: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenEditProfile: () -> Unit,
+    onOpenStatus: () -> Unit,
+    onOpenMusicLinks: () -> Unit,
+    onSelectPet: (CrewPetKind) -> Unit,
+    onExitGuestMode: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    var tabIndex by remember { mutableIntStateOf(0) }
+    val settings = uiState.settings
+    val handleText = when {
+        !uiState.currentUserEmail.isNullOrBlank() -> "@" + uiState.currentUserEmail.substringBefore("@")
+        uiState.isGuestMode -> "@guest_preview"
+        else -> "@crewpin_member"
+    }
+
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .safeDrawingPadding(),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 600.dp)
+                        .testTag("profile_hub_sheet")
+                ) {
+                    // Header Banner (Discord-clean flat style)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(112.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = onClose,
+                                modifier = Modifier.testTag("profile_hub_close_button")
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Default.Close, contentDescription = "Close profile", modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                            IconButton(
+                                onClick = onOpenSettings,
+                                modifier = Modifier.testTag("profile_settings_gear_button")
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Outlined.Settings, contentDescription = "Open settings", modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Avatar + thought bubble row overlapping banner
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .offset(y = (-28).dp),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(modifier = Modifier.size(76.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(76.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.background)
+                                    .padding(4.dp)
+                                    .clickable { onOpenEditProfile() }
+                            ) {
+                                EmojiAvatar(
+                                    emoji = settings.myEmoji,
+                                    colorIndex = 0,
+                                    size = 68.dp,
+                                    photoUri = settings.profilePhotoUri
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .align(Alignment.BottomEnd)
+                                    .offset(x = (-2).dp, y = (-2).dp)
+                                    .clip(CircleShape)
+                                    .background(presenceDotColor(settings.presenceStatus))
+                                    .border(3.dp, MaterialTheme.colorScheme.background, CircleShape)
+                            )
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(50))
+                                .clickable { onOpenStatus() }
+                                .padding(bottom = 2.dp)
+                                .testTag("hub_status_bubble_button")
+                        ) {
+                            Text(
+                                text = settings.noteBubble.ifBlank { "${settings.presenceStatus.emoji} + Update status…" },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .offset(y = (-16).dp)
+                            .padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = settings.myName,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "$handleText • ${settings.presenceStatus.label}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (settings.bio.isNotBlank()) {
+                                Text(
+                                    text = settings.bio,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                        }
+
+                        Button(
+                            onClick = onOpenEditProfile,
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("hub_edit_profile_button")
+                        ) {
+                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Edit Profile", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    PrimaryTabRow(
+                        selectedTabIndex = tabIndex,
+                        containerColor = MaterialTheme.colorScheme.background,
+                        modifier = Modifier.offset(y = (-8).dp)
+                    ) {
+                        Tab(
+                            selected = tabIndex == 0,
+                            onClick = { tabIndex = 0 },
+                            text = { Text("Main", fontWeight = FontWeight.SemiBold) }
+                        )
+                        Tab(
+                            selected = tabIndex == 1,
+                            onClick = { tabIndex = 1 },
+                            text = { Text("Activity", fontWeight = FontWeight.SemiBold) }
+                        )
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (tabIndex == 0) {
+                            // Quick settings row (Spotify-style easy jump)
+                            item {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    Column {
+                                        SettingsNavRow(
+                                            icon = Icons.Outlined.Settings,
+                                            title = "Settings & Display",
+                                            subtitle = "${settings.backgroundStyle.label} • ${(settings.uiScale * 100).roundToInt()}% UI",
+                                            onClick = onOpenSettings,
+                                            testTag = "hub_open_settings_row"
+                                        )
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                                        SettingsNavRow(
+                                            icon = Icons.Default.Mood,
+                                            title = "Status & Mood",
+                                            subtitle = "${settings.presenceStatus.emoji} ${settings.presenceStatus.label}",
+                                            onClick = onOpenStatus
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Connections (Discord-style Spotify & YouTube rows)
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "Connections",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainer,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    ) {
+                                        Column {
+                                            ConnectionRow(
+                                                title = "Spotify",
+                                                value = settings.spotifyAccount.ifBlank { "Tap to connect" },
+                                                connected = settings.spotifyAccount.isNotBlank(),
+                                                accent = SpotifyGreen,
+                                                onClick = onOpenMusicLinks
+                                            )
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                                            ConnectionRow(
+                                                title = "YouTube",
+                                                value = settings.youtubeAccount.ifBlank { "Tap to connect" },
+                                                connected = settings.youtubeAccount.isNotBlank(),
+                                                accent = YouTubeRed,
+                                                onClick = onOpenMusicLinks
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Crew Snapshot + Pet
+                            item {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Text(
+                                            text = settings.crewName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text("${uiState.memories.size} Memories", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("•", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline)
+                                            Text("${uiState.jamTracks.size} Songs", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("•", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline)
+                                            Text("${uiState.quotes.size} Quotes", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("•", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline)
+                                            Text("${uiState.spots.size} Spots", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            CrewPetKind.entries.forEach { pet ->
+                                                FilterChip(
+                                                    selected = settings.petKind == pet,
+                                                    onClick = { onSelectPet(pet) },
+                                                    label = { Text("${pet.emoji} ${pet.displayName}", maxLines = 1) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            item {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    Column {
+                                        if (uiState.activeCrew != null && !uiState.isGuestMode) {
+                                            SettingsNavRow(
+                                                icon = Icons.Default.ContentCopy,
+                                                title = "Copy Crew Invite Code",
+                                                subtitle = uiState.activeCrew.inviteCode,
+                                                onClick = {
+                                                    clipboard.setText(AnnotatedString(uiState.activeCrew.inviteCode))
+                                                }
+                                            )
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                                        }
+                                        SettingsNavRow(
+                                            icon = Icons.Default.Share,
+                                            title = "Share Crew Recap",
+                                            subtitle = "Send your crew summary anywhere",
+                                            onClick = {
+                                                CrewShareHelper.shareText(
+                                                    context,
+                                                    "${settings.crewName} Recap",
+                                                    CrewShareHelper.formatFullCrewRecap(uiState)
+                                                )
+                                            }
+                                        )
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                                        SettingsNavRow(
+                                            icon = Icons.AutoMirrored.Filled.Logout,
+                                            title = if (uiState.isGuestMode) "Exit Guest Mode" else "Sign Out",
+                                            subtitle = if (uiState.isGuestMode) "Return to sign-in screen" else (uiState.currentUserEmail ?: ""),
+                                            tint = MaterialTheme.colorScheme.error,
+                                            onClick = {
+                                                onClose()
+                                                if (uiState.isGuestMode) onExitGuestMode()
+                                                else signOut(credentialManager, scope)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (uiState.crewNotes.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        text = "Recent Notes",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                items(uiState.crewNotes.take(4).size) { idx ->
+                                    val note = uiState.crewNotes[idx]
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.padding(12.dp)) {
+                                            Text(
+                                                text = "${note.senderEmoji} ${note.senderName}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = note.content,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OrganizedSettingsDialog(
+    uiState: CrewPinUiState,
+    viewModel: CrewPinViewModel,
+    onBack: () -> Unit,
+    onCloseAll: () -> Unit,
+    onOpenEditProfile: () -> Unit,
+    onOpenStatus: () -> Unit,
+    onOpenMusicLinks: () -> Unit,
+    onExitGuestMode: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val settings = uiState.settings
+
+    var query by remember { mutableStateOf("") }
+    var showThemePicker by remember { mutableStateOf(false) }
+    var showBgPicker by remember { mutableStateOf(false) }
+    var showScalePicker by remember { mutableStateOf(false) }
+    var showChatTintPicker by remember { mutableStateOf(false) }
+    var showRegionPicker by remember { mutableStateOf(false) }
+
+    val matches: (String) -> Boolean = { label ->
+        query.isBlank() || label.contains(query.trim(), ignoreCase = true)
+    }
+
+    Dialog(
+        onDismissRequest = onCloseAll,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .safeDrawingPadding(),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 600.dp)
+                        .testTag("organized_settings_screen")
+                ) {
+                    // Header
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.testTag("settings_back_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to profile")
+                        }
+                        Text(
+                            text = "Settings",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = onCloseAll) {
+                            Icon(Icons.Default.Close, contentDescription = "Close settings")
+                        }
+                    }
+
+                    // Search Bar (Discord style)
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text("Search settings") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .testTag("settings_search_input")
+                    )
+
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        // Account Settings
+                        val showAccount = matches("account profile photo bio")
+                        val showStatus = matches("status mood presence online")
+                        val showApps = matches("connected apps spotify youtube music")
+                        val showCrew = matches("crew invite code share")
+                        if (showAccount || showStatus || showApps || showCrew) {
+                            item {
+                                SettingsSection(title = "Account Settings") {
+                                    if (showAccount) {
+                                        SettingsNavRow(
+                                            icon = Icons.Default.AccountCircle,
+                                            title = "Account & Profile",
+                                            subtitle = "${settings.myName} • Photo, bio & emoji",
+                                            onClick = onOpenEditProfile
+                                        )
+                                    }
+                                    if (showStatus) {
+                                        SettingsNavRow(
+                                            icon = Icons.Default.Mood,
+                                            title = "Status & Mood",
+                                            subtitle = "${settings.presenceStatus.emoji} ${settings.presenceStatus.label}",
+                                            onClick = onOpenStatus
+                                        )
+                                    }
+                                    if (showApps) {
+                                        SettingsNavRow(
+                                            icon = Icons.Default.Link,
+                                            title = "Connected Apps",
+                                            subtitle = buildString {
+                                                val parts = mutableListOf<String>()
+                                                if (settings.spotifyAccount.isNotBlank()) parts += "Spotify"
+                                                if (settings.youtubeAccount.isNotBlank()) parts += "YouTube"
+                                                append(if (parts.isEmpty()) "Link Spotify & YouTube" else parts.joinToString(" • "))
+                                            },
+                                            onClick = onOpenMusicLinks
+                                        )
+                                    }
+                                    if (showCrew) {
+                                        SettingsNavRow(
+                                            icon = Icons.Default.Groups,
+                                            title = "Crew & Invite Code",
+                                            subtitle = uiState.activeCrew?.inviteCode ?: settings.crewName,
+                                            onClick = {
+                                                uiState.activeCrew?.inviteCode?.let {
+                                                    clipboard.setText(AnnotatedString(it))
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Appearance & Display
+                        val showTheme = matches("theme mode dark light system")
+                        val showBg = matches("background color theme palette")
+                        val showSize = matches("ui size text size font smaller bigger scale")
+                        val showChatBg = matches("chat background tint wallpaper")
+                        val showCompact = matches("compact layout spacing")
+                        val showTips = matches("beginner quick tips guide")
+                        if (showTheme || showBg || showSize || showChatBg || showCompact || showTips) {
+                            item {
+                                SettingsSection(title = "Appearance & Display") {
+                                    if (showTheme) {
+                                        SettingsNavRow(
+                                            icon = when (settings.themeMode) {
+                                                AppThemeMode.DARK -> Icons.Default.DarkMode
+                                                AppThemeMode.LIGHT -> Icons.Default.LightMode
+                                                AppThemeMode.SYSTEM -> Icons.Default.SettingsBrightness
+                                            },
+                                            title = "Theme Mode",
+                                            subtitle = settings.themeMode.label,
+                                            onClick = { showThemePicker = true }
+                                        )
+                                    }
+                                    if (showBg) {
+                                        SettingsNavRow(
+                                            icon = Icons.Default.Palette,
+                                            title = "Background Color",
+                                            subtitle = settings.backgroundStyle.label,
+                                            trailingSwatch = Color(settings.backgroundStyle.swatchHex),
+                                            onClick = { showBgPicker = true },
+                                            testTag = "settings_bg_color_row"
+                                        )
+                                    }
+                                    if (showSize) {
+                                        SettingsNavRow(
+                                            icon = Icons.Default.FormatSize,
+                                            title = "UI & Text Size",
+                                            subtitle = "UI ${(settings.uiScale * 100).roundToInt()}% • Text ${(settings.fontScale * 100).roundToInt()}%",
+                                            onClick = { showScalePicker = true },
+                                            testTag = "settings_ui_size_row"
+                                        )
+                                    }
+                                    if (showChatBg) {
+                                        SettingsNavRow(
+                                            icon = Icons.Default.Wallpaper,
+                                            title = "Chat Background Tint",
+                                            subtitle = CHAT_TINT_LABELS.getOrElse(settings.chatBgPreset) { "Default" },
+                                            onClick = { showChatTintPicker = true }
+                                        )
+                                    }
+                                    if (showCompact) {
+                                        SettingsSwitchRow(
+                                            icon = Icons.Default.ViewAgenda,
+                                            title = "Compact Layout",
+                                            checked = settings.compactCards,
+                                            onCheckedChange = { viewModel.setCompactCards(it) }
+                                        )
+                                    }
+                                    if (showTips) {
+                                        SettingsSwitchRow(
+                                            icon = Icons.Default.TipsAndUpdates,
+                                            title = "Quick Tips",
+                                            checked = settings.showBeginnerGuide,
+                                            onCheckedChange = { show ->
+                                                if (show) viewModel.restoreBeginnerGuide() else viewModel.dismissBeginnerGuide()
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Music & Data
+                        val showRegion = matches("region hits chart music country")
+                        val showCache = matches("cache artwork refresh music")
+                        val showRecap = matches("share recap export")
+                        val showLogout = matches("sign out logout exit guest account")
+                        if (showRegion || showCache || showRecap || showLogout) {
+                            item {
+                                SettingsSection(title = "Music & Data") {
+                                    if (showRegion) {
+                                        SettingsNavRow(
+                                            icon = Icons.Default.Public,
+                                            title = "Top Hits Region",
+                                            subtitle = REGION_LABELS[settings.preferredHitsRegion] ?: settings.preferredHitsRegion.uppercase(),
+                                            onClick = { showRegionPicker = true }
+                                        )
+                                    }
+                                    if (showCache) {
+                                        SettingsNavRow(
+                                            icon = Icons.Default.CleaningServices,
+                                            title = "Refresh Music Cache",
+                                            subtitle = "Clear cached song artwork & previews",
+                                            onClick = { viewModel.clearMusicArtworkCache() }
+                                        )
+                                    }
+                                    if (showRecap) {
+                                        SettingsNavRow(
+                                            icon = Icons.Default.Share,
+                                            title = "Share Crew Recap",
+                                            onClick = {
+                                                CrewShareHelper.shareText(
+                                                    context,
+                                                    "${settings.crewName} Recap",
+                                                    CrewShareHelper.formatFullCrewRecap(uiState)
+                                                )
+                                            }
+                                        )
+                                    }
+                                    if (showLogout) {
+                                        SettingsNavRow(
+                                            icon = Icons.AutoMirrored.Filled.Logout,
+                                            title = if (uiState.isGuestMode) "Exit Guest Mode" else "Sign Out",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            onClick = {
+                                                onCloseAll()
+                                                if (uiState.isGuestMode) onExitGuestMode()
+                                                else signOut(credentialManager, scope)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showThemePicker) {
+        AlertDialog(
+            onDismissRequest = { showThemePicker = false },
+            title = { Text("Theme Mode") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppThemeMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = settings.themeMode == mode,
+                            onClick = {
+                                viewModel.setThemeMode(mode)
+                                showThemePicker = false
+                            },
+                            label = { Text(mode.label) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showThemePicker = false }) { Text("Done") }
+            }
+        )
+    }
+
+    if (showBgPicker) {
+        AlertDialog(
+            onDismissRequest = { showBgPicker = false },
+            title = { Text("Background Color") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AppBackgroundStyle.entries.forEach { style ->
+                        val active = settings.backgroundStyle == style
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                            else MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    viewModel.setBackgroundStyle(style)
+                                    showBgPicker = false
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(style.swatchHex),
+                                    border = BorderStroke(1.5.dp, Color(style.accentHex)),
+                                    modifier = Modifier.size(28.dp)
+                                ) {}
+                                Text(
+                                    text = style.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (active) {
+                                    Icon(Icons.Default.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBgPicker = false }) { Text("Done") }
+            }
+        )
+    }
+
+    if (showScalePicker) {
+        AlertDialog(
+            onDismissRequest = { showScalePicker = false },
+            title = { Text("UI & Text Size") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("UI Size", style = MaterialTheme.typography.labelLarge)
+                            Text("${(settings.uiScale * 100).roundToInt()}%", color = MaterialTheme.colorScheme.primary)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(0.88f to "Small", 1.0f to "Normal", 1.10f to "Big", 1.20f to "XL").forEach { (preset, label) ->
+                                FilterChip(
+                                    selected = kotlin.math.abs(settings.uiScale - preset) < 0.03f,
+                                    onClick = { viewModel.setUiScale(preset) },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                        Slider(
+                            value = settings.uiScale.coerceIn(0.85f, 1.25f),
+                            onValueChange = { viewModel.setUiScale(it) },
+                            valueRange = 0.85f..1.25f
+                        )
+                    }
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Text Size", style = MaterialTheme.typography.labelLarge)
+                            Text("${(settings.fontScale * 100).roundToInt()}%", color = MaterialTheme.colorScheme.primary)
+                        }
+                        Slider(
+                            value = settings.fontScale.coerceIn(0.85f, 1.30f),
+                            onValueChange = { viewModel.setFontScale(it) },
+                            valueRange = 0.85f..1.30f
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showScalePicker = false }) { Text("Done") }
+            }
+        )
+    }
+
+    if (showChatTintPicker) {
+        AlertDialog(
+            onDismissRequest = { showChatTintPicker = false },
+            title = { Text("Chat Background Tint") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CHAT_TINT_LABELS.forEachIndexed { idx, label ->
+                        val active = settings.chatBgPreset == idx
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                            else MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    viewModel.setChatBgPreset(idx)
+                                    showChatTintPicker = false
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                val swatch = CHAT_TINT_SWATCHES.getOrElse(idx) { Color.Transparent }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (swatch == Color.Transparent) MaterialTheme.colorScheme.surfaceContainerHigh else swatch,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                    modifier = Modifier.size(22.dp)
+                                ) {}
+                                Text(label, modifier = Modifier.weight(1f))
+                                if (active) {
+                                    Icon(Icons.Default.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showChatTintPicker = false }) { Text("Done") }
+            }
+        )
+    }
+
+    if (showRegionPicker) {
+        AlertDialog(
+            onDismissRequest = { showRegionPicker = false },
+            title = { Text("Top Hits Region") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    REGION_LABELS.forEach { (code, label) ->
+                        FilterChip(
+                            selected = settings.preferredHitsRegion == code,
+                            onClick = {
+                                viewModel.setPreferredHitsRegion(code)
+                                showRegionPicker = false
+                            },
+                            label = { Text(label) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showRegionPicker = false }) { Text("Done") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SettingsSection(
+    title: String,
+    content: @Composable () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Column {
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsNavRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    trailingSwatch: Color? = null,
+    testTag: String? = null,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (tint == MaterialTheme.colorScheme.error) tint else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = tint,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (trailingSwatch != null) {
+            Surface(
+                shape = CircleShape,
+                color = trailingSwatch,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.size(18.dp)
+            ) {}
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    icon: ImageVector,
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp)
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun ConnectionRow(
+    title: String,
+    value: String,
+    connected: Boolean,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = accent.copy(alpha = 0.16f),
+            modifier = Modifier.size(34.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.MusicNote, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(text = title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                if (connected) {
+                    Icon(Icons.Default.CheckCircle, contentDescription = "Connected", tint = accent, modifier = Modifier.size(15.dp))
+                }
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}

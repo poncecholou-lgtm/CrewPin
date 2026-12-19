@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -12,6 +13,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -40,6 +43,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        runCatching {
+            if (FirebaseApp.getApps(this).isEmpty()) {
+                FirebaseApp.initializeApp(this)
+            }
+        }
         setContent {
             val appPrefsRepo = remember(this) { CrewPreferencesRepository(applicationContext) }
             val appSettings by appPrefsRepo.settings.collectAsStateWithLifecycle(initialValue = CrewSettings())
@@ -48,7 +56,18 @@ class MainActivity : ComponentActivity() {
                 AppThemeMode.DARK -> true
                 AppThemeMode.LIGHT -> false
             }
-            CrewPinTheme(darkTheme = useDarkTheme) {
+            val baseDensity = LocalDensity.current
+            val scaledDensity = remember(baseDensity, appSettings.uiScale, appSettings.fontScale) {
+                Density(
+                    density = (baseDensity.density * appSettings.uiScale.coerceIn(0.85f, 1.25f)),
+                    fontScale = (baseDensity.fontScale * appSettings.fontScale.coerceIn(0.85f, 1.30f))
+                )
+            }
+            CompositionLocalProvider(LocalDensity provides scaledDensity) {
+            CrewPinTheme(
+                darkTheme = useDarkTheme,
+                backgroundStyle = appSettings.backgroundStyle
+            ) {
                 val firebaseAuth = remember(this) {
                     if (FirebaseApp.getApps(this).isNotEmpty()) {
                         runCatching { Firebase.auth }.getOrNull()
@@ -125,6 +144,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
+            }
             }
         }
     }

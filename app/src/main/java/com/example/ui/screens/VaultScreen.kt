@@ -115,44 +115,6 @@ fun VaultScreen(
                 .fillMaxSize()
                 .widthIn(max = 700.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                GoldenAmber.copy(alpha = 0.14f),
-                                SunsetCoral.copy(alpha = 0.14f),
-                                LavenderPop.copy(alpha = 0.14f)
-                            )
-                        )
-                    )
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Crew Vault & Notes", style = MaterialTheme.typography.headlineMedium)
-                        Text(
-                            text = "Notes, rants, active statuses, memories, quotes & capsules",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    AnimatedCrewPet(
-                        pet = uiState.settings.petKind,
-                        size = 52.dp,
-                        onPetTapped = {
-                            val next = CrewPetKind.entries[(uiState.settings.petKind.ordinal + 1) % CrewPetKind.entries.size]
-                            viewModel.setPetKind(next)
-                        }
-                    )
-                }
-            }
-
             ScrollableTabRow(
                 selectedTabIndex = tabIndex,
                 edgePadding = 16.dp,

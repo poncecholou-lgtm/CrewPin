@@ -131,6 +131,7 @@ fun HangoutScreen(
     val liveStreamState by viewModel.liveStreamState.collectAsStateWithLifecycle()
     val audioState by viewModel.audioPlayerState.collectAsStateWithLifecycle()
     val trackMediaCache by viewModel.trackMediaCache.collectAsStateWithLifecycle()
+    val chillMusicState by viewModel.chillMusicState.collectAsStateWithLifecycle()
 
     var tabIndex by remember { mutableIntStateOf(0) }
     val tabs = listOf("Soundtrip", "Movies", "Polls")
@@ -145,10 +146,6 @@ fun HangoutScreen(
     var spunMovie by remember { mutableStateOf<MovieNightEntity?>(null) }
     var reviewMovie by remember { mutableStateOf<MovieNightEntity?>(null) }
 
-    DisposableEffect(Unit) {
-        onDispose { viewModel.stopAudioPreview() }
-    }
-
     LaunchedEffect(uiState.nowPlaying?.id, liveStreamState.tunedInLive) {
         uiState.nowPlaying?.let { viewModel.resolveArtworkIfNeeded(it) }
         viewModel.onNowPlayingChangedRemotely(uiState.nowPlaying, context)
@@ -157,6 +154,8 @@ fun HangoutScreen(
     LaunchedEffect(tabIndex) {
         if (tabIndex == 0) {
             viewModel.loadTopHits()
+            val defaultStation = CHILL_STATIONS.first()
+            viewModel.loadChillStation(defaultStation.id, defaultStation.query)
         }
     }
 
@@ -166,46 +165,6 @@ fun HangoutScreen(
                 .fillMaxSize()
                 .widthIn(max = 700.dp)
         ) {
-            // Vibrant Hangout Header with Pet DJ
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                SunsetCoral.copy(alpha = 0.14f),
-                                LavenderPop.copy(alpha = 0.16f),
-                                ElectricSky.copy(alpha = 0.12f)
-                            )
-                        )
-                    )
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Hangout & Soundtrip", style = MaterialTheme.typography.headlineMedium)
-                        Text(
-                            text = "Real music search, Spotify & YouTube sync, movies & polls",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    AnimatedCrewPet(
-                        pet = uiState.settings.petKind,
-                        isVibing = uiState.nowPlaying != null || audioState.isPlaying,
-                        size = 54.dp,
-                        onPetTapped = {
-                            val next = CrewPetKind.entries[(uiState.settings.petKind.ordinal + 1) % CrewPetKind.entries.size]
-                            viewModel.setPetKind(next)
-                        }
-                    )
-                }
-            }
-
             PrimaryTabRow(
                 selectedTabIndex = tabIndex,
                 containerColor = MaterialTheme.colorScheme.background
@@ -297,6 +256,30 @@ fun HangoutScreen(
                                     }
                                 }
                             }
+                        }
+
+                        // Curated Chill Music (real playable previews)
+                        item {
+                            ChillMusicSection(
+                                chillState = chillMusicState,
+                                audioState = audioState,
+                                onSelectStation = { station ->
+                                    viewModel.loadChillStation(station.id, station.query, force = true)
+                                },
+                                onPlayTrack = { track ->
+                                    viewModel.toggleChillTrackPreview(track)
+                                },
+                                onAddTrackToQueue = { track ->
+                                    viewModel.cacheTrackMetadata(track.title, track.artist, track)
+                                    viewModel.addJamTrack(
+                                        title = track.title,
+                                        artist = track.artist,
+                                        mood = "Chill",
+                                        linkUrl = track.spotifySearchUrl,
+                                        addedBy = uiState.settings.myName
+                                    )
+                                }
+                            )
                         }
 
                         // Real-Time Live Listening Room (Sync & stream what your crew is playing)

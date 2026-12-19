@@ -251,11 +251,11 @@ fun MapScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(148.dp)
+                        .height(116.dp)
                         .clip(MaterialTheme.shapes.large)
                         .border(
                             1.dp,
-                            Brush.horizontalGradient(listOf(SunsetCoral.copy(alpha = 0.55f), LavenderPop.copy(alpha = 0.55f))),
+                            MaterialTheme.colorScheme.outlineVariant,
                             MaterialTheme.shapes.large
                         )
                 ) {

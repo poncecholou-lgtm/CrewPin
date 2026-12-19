@@ -6,6 +6,8 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +38,23 @@ enum class AppThemeMode(val label: String) {
     LIGHT("Light")
 }
 
+enum class AppBackgroundStyle(
+    val label: String,
+    val swatchHex: Long,
+    val accentHex: Long,
+    val isDark: Boolean
+) {
+    AUTO("Auto", 0xFF282828, 0xFF1DB954, true),
+    SPOTIFY_DARK("Charcoal", 0xFF121212, 0xFF1DB954, true),
+    PURE_BLACK("AMOLED", 0xFF000000, 0xFFFF6B4A, true),
+    OCEAN_SLATE("Ocean", 0xFF0C1520, 0xFF38BDF8, true),
+    COZY_DUSK("Warm Dark", 0xFF18151C, 0xFFEC7A5C, true),
+    WARM_PAPER("Paper", 0xFFF7F4EE, 0xFFC94A2F, false),
+    CLEAN_WHITE("White", 0xFFFFFFFF, 0xFF16A34A, false),
+    MATCHA_LIGHT("Matcha", 0xFFF1F5EF, 0xFF2F6F4E, false),
+    SOFT_ROSE("Blush", 0xFFFBF3F5, 0xFFC8436A, false)
+}
+
 enum class PresenceStatus(
     val label: String,
     val emoji: String,
@@ -64,8 +83,12 @@ data class CrewSettings(
     val currencySymbol: String = defaultCurrencySymbol(),
     val inviteCode: String = "CREW-101",
     val petKind: CrewPetKind = CrewPetKind.CAT,
-    val showBeginnerGuide: Boolean = true,
-    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val showBeginnerGuide: Boolean = false,
+    val themeMode: AppThemeMode = AppThemeMode.DARK,
+    val backgroundStyle: AppBackgroundStyle = AppBackgroundStyle.SPOTIFY_DARK,
+    val uiScale: Float = 1.0f,
+    val fontScale: Float = 1.0f,
+    val chatBgPreset: Int = 0,
     val preferredHitsRegion: String = "us",
     val compactCards: Boolean = false,
     val spotifyAccount: String = "",
@@ -96,6 +119,10 @@ class CrewPreferencesRepository(private val context: Context) {
         val PET_KIND = stringPreferencesKey("pet_kind")
         val SHOW_BEGINNER_GUIDE = booleanPreferencesKey("show_beginner_guide")
         val THEME_MODE = stringPreferencesKey("app_theme_mode")
+        val BACKGROUND_STYLE = stringPreferencesKey("app_background_style")
+        val UI_SCALE = floatPreferencesKey("app_ui_scale")
+        val FONT_SCALE = floatPreferencesKey("app_font_scale")
+        val CHAT_BG_PRESET = intPreferencesKey("chat_bg_preset")
         val PREFERRED_HITS_REGION = stringPreferencesKey("preferred_hits_region")
         val COMPACT_CARDS = booleanPreferencesKey("compact_cards")
         val SPOTIFY_ACCOUNT = stringPreferencesKey("spotify_account")
@@ -106,12 +133,12 @@ class CrewPreferencesRepository(private val context: Context) {
     }
 
     val settings: Flow<CrewSettings> = context.crewDataStore.data.map { prefs ->
-        val petName = prefs[Keys.PET_KIND]
-        val pet = CrewPetKind.entries.firstOrNull { it.name == petName } ?: CrewPetKind.CAT
-        val themeName = prefs[Keys.THEME_MODE]
-        val theme = AppThemeMode.entries.firstOrNull { it.name == themeName } ?: AppThemeMode.SYSTEM
-        val presenceName = prefs[Keys.PRESENCE_STATUS]
-        val presence = PresenceStatus.entries.firstOrNull { it.name == presenceName } ?: PresenceStatus.ONLINE
+        val pet = CrewPetKind.entries.firstOrNull { it.name == prefs[Keys.PET_KIND] } ?: CrewPetKind.CAT
+        val theme = AppThemeMode.entries.firstOrNull { it.name == prefs[Keys.THEME_MODE] } ?: AppThemeMode.DARK
+        val bgStyle = AppBackgroundStyle.entries.firstOrNull { it.name == prefs[Keys.BACKGROUND_STYLE] }
+            ?: AppBackgroundStyle.SPOTIFY_DARK
+        val presence = PresenceStatus.entries.firstOrNull { it.name == prefs[Keys.PRESENCE_STATUS] }
+            ?: PresenceStatus.ONLINE
         CrewSettings(
             crewName = prefs[Keys.CREW_NAME] ?: "My Crew",
             myName = prefs[Keys.MY_NAME] ?: "You",
@@ -124,8 +151,12 @@ class CrewPreferencesRepository(private val context: Context) {
             currencySymbol = prefs[Keys.CURRENCY] ?: defaultCurrencySymbol(),
             inviteCode = prefs[Keys.INVITE_CODE] ?: "CREW-101",
             petKind = pet,
-            showBeginnerGuide = prefs[Keys.SHOW_BEGINNER_GUIDE] ?: true,
+            showBeginnerGuide = prefs[Keys.SHOW_BEGINNER_GUIDE] ?: false,
             themeMode = theme,
+            backgroundStyle = bgStyle,
+            uiScale = (prefs[Keys.UI_SCALE] ?: 1.0f).coerceIn(0.84f, 1.20f),
+            fontScale = (prefs[Keys.FONT_SCALE] ?: 1.0f).coerceIn(0.86f, 1.22f),
+            chatBgPreset = (prefs[Keys.CHAT_BG_PRESET] ?: 0).coerceIn(0, 5),
             preferredHitsRegion = prefs[Keys.PREFERRED_HITS_REGION] ?: "us",
             compactCards = prefs[Keys.COMPACT_CARDS] ?: false,
             spotifyAccount = prefs[Keys.SPOTIFY_ACCOUNT] ?: "",
@@ -137,21 +168,36 @@ class CrewPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setPetKind(petKind: CrewPetKind) {
-        context.crewDataStore.edit { prefs ->
-            prefs[Keys.PET_KIND] = petKind.name
-        }
+        context.crewDataStore.edit { it[Keys.PET_KIND] = petKind.name }
     }
 
     suspend fun setShowBeginnerGuide(show: Boolean) {
-        context.crewDataStore.edit { prefs ->
-            prefs[Keys.SHOW_BEGINNER_GUIDE] = show
-        }
+        context.crewDataStore.edit { it[Keys.SHOW_BEGINNER_GUIDE] = show }
     }
 
     suspend fun setThemeMode(mode: AppThemeMode) {
+        context.crewDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setBackgroundStyle(style: AppBackgroundStyle) {
         context.crewDataStore.edit { prefs ->
-            prefs[Keys.THEME_MODE] = mode.name
+            prefs[Keys.BACKGROUND_STYLE] = style.name
+            if (style != AppBackgroundStyle.AUTO) {
+                prefs[Keys.THEME_MODE] = if (style.isDark) AppThemeMode.DARK.name else AppThemeMode.LIGHT.name
+            }
         }
+    }
+
+    suspend fun setUiScale(scale: Float) {
+        context.crewDataStore.edit { it[Keys.UI_SCALE] = scale.coerceIn(0.84f, 1.20f) }
+    }
+
+    suspend fun setFontScale(scale: Float) {
+        context.crewDataStore.edit { it[Keys.FONT_SCALE] = scale.coerceIn(0.86f, 1.22f) }
+    }
+
+    suspend fun setChatBgPreset(preset: Int) {
+        context.crewDataStore.edit { it[Keys.CHAT_BG_PRESET] = preset.coerceIn(0, 5) }
     }
 
     suspend fun setPreferredHitsRegion(regionCode: String) {
@@ -161,16 +207,10 @@ class CrewPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setCompactCards(compact: Boolean) {
-        context.crewDataStore.edit { prefs ->
-            prefs[Keys.COMPACT_CARDS] = compact
-        }
+        context.crewDataStore.edit { it[Keys.COMPACT_CARDS] = compact }
     }
 
-    suspend fun updateAccountExtras(
-        profilePhotoUri: String,
-        bio: String,
-        statusLine: String
-    ) {
+    suspend fun updateAccountExtras(profilePhotoUri: String, bio: String, statusLine: String) {
         context.crewDataStore.edit { prefs ->
             prefs[Keys.PROFILE_PHOTO_URI] = profilePhotoUri.trim()
             prefs[Keys.BIO] = bio.trim().take(160)
@@ -193,13 +233,10 @@ class CrewPreferencesRepository(private val context: Context) {
         val destFile = File(context.filesDir, "crewpin_profile_avatar.jpg")
         val copied = runCatching {
             context.contentResolver.openInputStream(uri)?.use { input ->
-                destFile.outputStream().use { output ->
-                    input.copyTo(output)
-                }
+                destFile.outputStream().use { output -> input.copyTo(output) }
             } != null
         }.getOrDefault(false)
         if (copied && destFile.exists() && destFile.length() > 0L) {
-            // Append timestamp query so Coil refreshes the updated file cleanly
             "${Uri.fromFile(destFile)}?v=${System.currentTimeMillis()}"
         } else {
             trimmed
@@ -208,9 +245,7 @@ class CrewPreferencesRepository(private val context: Context) {
 
     suspend fun clearProfileAvatar() = withContext(Dispatchers.IO) {
         runCatching { File(context.filesDir, "crewpin_profile_avatar.jpg").delete() }
-        context.crewDataStore.edit { prefs ->
-            prefs[Keys.PROFILE_PHOTO_URI] = ""
-        }
+        context.crewDataStore.edit { it[Keys.PROFILE_PHOTO_URI] = "" }
     }
 
     suspend fun updateMusicProfile(
@@ -231,12 +266,12 @@ class CrewPreferencesRepository(private val context: Context) {
 
     suspend fun update(transform: (CrewSettings) -> CrewSettings) {
         context.crewDataStore.edit { prefs ->
-            val petName = prefs[Keys.PET_KIND]
-            val pet = CrewPetKind.entries.firstOrNull { it.name == petName } ?: CrewPetKind.CAT
-            val themeName = prefs[Keys.THEME_MODE]
-            val theme = AppThemeMode.entries.firstOrNull { it.name == themeName } ?: AppThemeMode.SYSTEM
-            val presenceName = prefs[Keys.PRESENCE_STATUS]
-            val presence = PresenceStatus.entries.firstOrNull { it.name == presenceName } ?: PresenceStatus.ONLINE
+            val pet = CrewPetKind.entries.firstOrNull { it.name == prefs[Keys.PET_KIND] } ?: CrewPetKind.CAT
+            val theme = AppThemeMode.entries.firstOrNull { it.name == prefs[Keys.THEME_MODE] } ?: AppThemeMode.DARK
+            val bgStyle = AppBackgroundStyle.entries.firstOrNull { it.name == prefs[Keys.BACKGROUND_STYLE] }
+                ?: AppBackgroundStyle.SPOTIFY_DARK
+            val presence = PresenceStatus.entries.firstOrNull { it.name == prefs[Keys.PRESENCE_STATUS] }
+                ?: PresenceStatus.ONLINE
             val current = CrewSettings(
                 crewName = prefs[Keys.CREW_NAME] ?: "My Crew",
                 myName = prefs[Keys.MY_NAME] ?: "You",
@@ -249,8 +284,12 @@ class CrewPreferencesRepository(private val context: Context) {
                 currencySymbol = prefs[Keys.CURRENCY] ?: defaultCurrencySymbol(),
                 inviteCode = prefs[Keys.INVITE_CODE] ?: "CREW-101",
                 petKind = pet,
-                showBeginnerGuide = prefs[Keys.SHOW_BEGINNER_GUIDE] ?: true,
+                showBeginnerGuide = prefs[Keys.SHOW_BEGINNER_GUIDE] ?: false,
                 themeMode = theme,
+                backgroundStyle = bgStyle,
+                uiScale = (prefs[Keys.UI_SCALE] ?: 1.0f).coerceIn(0.84f, 1.20f),
+                fontScale = (prefs[Keys.FONT_SCALE] ?: 1.0f).coerceIn(0.86f, 1.22f),
+                chatBgPreset = (prefs[Keys.CHAT_BG_PRESET] ?: 0).coerceIn(0, 5),
                 preferredHitsRegion = prefs[Keys.PREFERRED_HITS_REGION] ?: "us",
                 compactCards = prefs[Keys.COMPACT_CARDS] ?: false,
                 spotifyAccount = prefs[Keys.SPOTIFY_ACCOUNT] ?: "",
@@ -273,6 +312,10 @@ class CrewPreferencesRepository(private val context: Context) {
             prefs[Keys.PET_KIND] = next.petKind.name
             prefs[Keys.SHOW_BEGINNER_GUIDE] = next.showBeginnerGuide
             prefs[Keys.THEME_MODE] = next.themeMode.name
+            prefs[Keys.BACKGROUND_STYLE] = next.backgroundStyle.name
+            prefs[Keys.UI_SCALE] = next.uiScale.coerceIn(0.84f, 1.20f)
+            prefs[Keys.FONT_SCALE] = next.fontScale.coerceIn(0.86f, 1.22f)
+            prefs[Keys.CHAT_BG_PRESET] = next.chatBgPreset.coerceIn(0, 5)
             prefs[Keys.PREFERRED_HITS_REGION] = next.preferredHitsRegion
             prefs[Keys.COMPACT_CARDS] = next.compactCards
             prefs[Keys.SPOTIFY_ACCOUNT] = next.spotifyAccount

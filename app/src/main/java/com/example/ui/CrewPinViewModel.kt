@@ -5,12 +5,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.firebase.unwrapFirestoreError
 import com.example.data.local.*
+import com.example.data.media.ChatMediaType
+import com.example.data.media.encodeChatMedia
 import com.example.data.music.ChartHitTrack
 import com.example.data.music.MusicLinkMetadata
 import com.example.data.music.MusicSearchRepository
 import com.example.data.music.MusicSearchResult
 import com.example.data.music.PreviewPlayerState
 import com.example.data.music.SoundtripAudioPlayer
+import com.example.data.prefs.AppBackgroundStyle
 import com.example.data.prefs.AppThemeMode
 import com.example.data.prefs.CrewPetKind
 import com.example.data.prefs.CrewPreferencesRepository
@@ -185,6 +188,19 @@ data class LiveStreamUiState(
     val currentStreamerName: String? = null
 )
 
+data class ChillMusicUiState(
+    val selectedStationId: String = "lofi",
+    val isLoading: Boolean = false,
+    val tracks: List<MusicSearchResult> = emptyList(),
+    val errorMessage: String? = null
+)
+
+data class ActiveAudioMeta(
+    val title: String = "",
+    val artist: String = "",
+    val artworkUrl: String? = null
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class CrewPinViewModel(
     private val repository: CrewPinRepository?,
@@ -218,6 +234,12 @@ class CrewPinViewModel(
 
     private val _liveStreamState = MutableStateFlow(LiveStreamUiState())
     val liveStreamState: StateFlow<LiveStreamUiState> = _liveStreamState.asStateFlow()
+
+    private val _chillMusicState = MutableStateFlow(ChillMusicUiState())
+    val chillMusicState: StateFlow<ChillMusicUiState> = _chillMusicState.asStateFlow()
+
+    private val _activeAudioMeta = MutableStateFlow<ActiveAudioMeta?>(null)
+    val activeAudioMeta: StateFlow<ActiveAudioMeta?> = _activeAudioMeta.asStateFlow()
 
     private var appContext: Context? = null
 
@@ -359,6 +381,10 @@ class CrewPinViewModel(
             petKind = meta.petKind,
             showBeginnerGuide = meta.showGuide,
             themeMode = ax.themeMode,
+            backgroundStyle = ax.backgroundStyle,
+            uiScale = ax.uiScale,
+            fontScale = ax.fontScale,
+            chatBgPreset = ax.chatBgPreset,
             preferredHitsRegion = ax.preferredHitsRegion,
             compactCards = ax.compactCards,
             spotifyAccount = mp.spotifyAccount,
@@ -446,6 +472,10 @@ class CrewPinViewModel(
                         presenceStatus = prefs.presenceStatus,
                         noteBubble = prefs.noteBubble,
                         themeMode = prefs.themeMode,
+                        backgroundStyle = prefs.backgroundStyle,
+                        uiScale = prefs.uiScale,
+                        fontScale = prefs.fontScale,
+                        chatBgPreset = prefs.chatBgPreset,
                         preferredHitsRegion = prefs.preferredHitsRegion,
                         compactCards = prefs.compactCards
                     )
@@ -500,6 +530,37 @@ class CrewPinViewModel(
             viewModelScope.launch { repo.setThemeMode(mode) }
         }
         snackbarFlow.value = "Theme set to ${mode.label}"
+    }
+
+    fun setBackgroundStyle(style: AppBackgroundStyle) {
+        appSettingsFlow.update { it.copy(backgroundStyle = style) }
+        prefsRepo?.let { repo ->
+            viewModelScope.launch { repo.setBackgroundStyle(style) }
+        }
+    }
+
+    fun setUiScale(scale: Float) {
+        val clamped = scale.coerceIn(0.85f, 1.25f)
+        appSettingsFlow.update { it.copy(uiScale = clamped) }
+        prefsRepo?.let { repo ->
+            viewModelScope.launch { repo.setUiScale(clamped) }
+        }
+    }
+
+    fun setFontScale(scale: Float) {
+        val clamped = scale.coerceIn(0.85f, 1.30f)
+        appSettingsFlow.update { it.copy(fontScale = clamped) }
+        prefsRepo?.let { repo ->
+            viewModelScope.launch { repo.setFontScale(clamped) }
+        }
+    }
+
+    fun setChatBgPreset(preset: Int) {
+        val clamped = preset.coerceIn(0, 5)
+        appSettingsFlow.update { it.copy(chatBgPreset = clamped) }
+        prefsRepo?.let { repo ->
+            viewModelScope.launch { repo.setChatBgPreset(clamped) }
+        }
     }
 
     fun setPreferredHitsRegion(regionCode: String) {
@@ -674,11 +735,13 @@ class CrewPinViewModel(
         val key = trackCacheKey(track.title, track.artist)
         val localUri = _localAudioUriCache.value[key]
         if (!localUri.isNullOrBlank()) {
+            _activeAudioMeta.value = ActiveAudioMeta(track.title, track.artist, _trackMediaCache.value[key]?.artworkUrl)
             audioPlayer.playPreview(track.id, localUri, ctx, toggleIfSame = false)
             return
         }
         val cached = _trackMediaCache.value[key]
         if (cached?.previewUrl != null) {
+            _activeAudioMeta.value = ActiveAudioMeta(track.title, track.artist, cached.artworkUrl)
             audioPlayer.playPreview(track.id, cached.previewUrl, ctx, toggleIfSame = false)
             return
         }
@@ -689,6 +752,7 @@ class CrewPinViewModel(
             }
             val url = resolved?.previewUrl
             if (url != null) {
+                _activeAudioMeta.value = ActiveAudioMeta(track.title, track.artist, resolved.artworkUrl)
                 audioPlayer.playPreview(track.id, url, ctx, toggleIfSame = false)
             } else {
                 snackbarFlow.value = "No 30s audio preview found for \"${track.title}\" — tap Spotify or YouTube!"
@@ -829,6 +893,7 @@ class CrewPinViewModel(
             snackbarFlow.value = "No 30s audio preview for this song — tap Spotify or YouTube!"
             return
         }
+        _activeAudioMeta.value = ActiveAudioMeta(result.title, result.artist, result.artworkUrl)
         audioPlayer.playPreview("search_${result.id}", url)
     }
 
@@ -838,7 +903,52 @@ class CrewPinViewModel(
             snackbarFlow.value = "No 30s audio preview for this hit — tap Spotify or YouTube!"
             return
         }
+        _activeAudioMeta.value = ActiveAudioMeta(hit.track.title, hit.track.artist, hit.track.artworkUrl)
         audioPlayer.playPreview("hit_${hit.track.id}", url)
+    }
+
+    fun loadChillStation(stationId: String, query: String, force: Boolean = false) {
+        val current = _chillMusicState.value
+        if (!force && current.selectedStationId == stationId && current.tracks.isNotEmpty()) return
+        _chillMusicState.update {
+            it.copy(selectedStationId = stationId, isLoading = true, errorMessage = null)
+        }
+        viewModelScope.launch {
+            musicRepository.searchSongs(query, limit = 10)
+                .onSuccess { list ->
+                    val playable = list.filter { !it.previewUrl.isNullOrBlank() }.ifEmpty { list }
+                    _chillMusicState.update { state ->
+                        if (state.selectedStationId == stationId) {
+                            state.copy(isLoading = false, tracks = playable, errorMessage = null)
+                        } else state
+                    }
+                }
+                .onFailure {
+                    _chillMusicState.update { state ->
+                        if (state.selectedStationId == stationId) {
+                            state.copy(
+                                isLoading = false,
+                                errorMessage = "Connect to the internet to stream chill music."
+                            )
+                        } else state
+                    }
+                }
+        }
+    }
+
+    fun toggleChillTrackPreview(track: MusicSearchResult) {
+        val url = track.previewUrl
+        if (url.isNullOrBlank()) {
+            snackbarFlow.value = "No 30s preview available for \"${track.title}\""
+            return
+        }
+        val trackId = "chill_${track.id}"
+        if (audioPlayerState.value.activeTrackId == trackId && (audioPlayerState.value.isPlaying || audioPlayerState.value.isBuffering)) {
+            stopAudioPreview()
+            return
+        }
+        _activeAudioMeta.value = ActiveAudioMeta(track.title, track.artist, track.artworkUrl)
+        audioPlayer.playPreview(trackId, url, toggleIfSame = false)
     }
 
     fun loadTopHits(regionCode: String = _chartHitsState.value.regionCode, force: Boolean = false) {
@@ -981,6 +1091,7 @@ class CrewPinViewModel(
 
     fun stopAudioPreview() {
         audioPlayer.stop()
+        _activeAudioMeta.value = null
     }
 
     fun consumeSnackbar() {
@@ -1492,6 +1603,28 @@ class CrewPinViewModel(
         }
     }
 
+    fun sendChatMedia(
+        type: ChatMediaType,
+        label: String,
+        uriString: String,
+        senderName: String,
+        sizeBytes: Long = 0L,
+        durationSec: Int = 0
+    ) {
+        if (uriString.isBlank()) return
+        val sender = senderName.ifBlank { uiState.value.settings.myName }
+        val (refLabel, content) = encodeChatMedia(type, label, uriString, sizeBytes, durationSec)
+        guestStore?.let {
+            it.postChat(sender, emojiForMember(sender), content, ChatKind.TEXT, refLabel)
+            return
+        }
+        val crewId = activeCrewIdOrWarn() ?: return
+        val repo = repository ?: return
+        viewModelScope.launch {
+            reportResult(repo.postChatMessage(crewId, sender, emojiForMember(sender), content, ChatKind.TEXT, refLabel))
+        }
+    }
+
     fun toggleReaction(message: CrewMessageEntity, emoji: String) {
         guestStore?.let { it.toggleReaction(message.id, emoji); return }
         val crewId = activeCrewIdOrWarn() ?: return
@@ -1571,7 +1704,11 @@ class CrewPinViewModel(
         val statusLine: String = "Down to hang!",
         val presenceStatus: PresenceStatus = PresenceStatus.ONLINE,
         val noteBubble: String = "",
-        val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+        val themeMode: AppThemeMode = AppThemeMode.DARK,
+        val backgroundStyle: AppBackgroundStyle = AppBackgroundStyle.SPOTIFY_DARK,
+        val uiScale: Float = 1.0f,
+        val fontScale: Float = 1.0f,
+        val chatBgPreset: Int = 0,
         val preferredHitsRegion: String = "us",
         val compactCards: Boolean = false
     )

@@ -16,7 +16,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], qualifiers = "w412dp-h915dp-xhdpi")
 class CrewPinLaunchRobolectricTest {
 
     @get:Rule
@@ -48,6 +48,7 @@ class CrewPinLaunchRobolectricTest {
         composeRule.onNodeWithTag("upload_song_button").assertIsDisplayed()
         composeRule.onNodeWithTag("share_playlist_chat_button").assertIsDisplayed()
         composeRule.onNodeWithTag("share_soundtrip_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("chill_music_section").assertIsDisplayed()
         composeRule.onNodeWithTag("hangout_lazy_column").performScrollToNode(hasTestTag("live_stream_room_card"))
         composeRule.onNodeWithTag("live_stream_room_card").assertIsDisplayed()
         composeRule.onNodeWithTag("live_stream_toggle_button").assertIsDisplayed()
@@ -56,6 +57,8 @@ class CrewPinLaunchRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("my_active_status_chip").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_post_note_chip").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_attach_toggle").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_quick_camera").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_crew").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("guest_sign_in_button").assertIsDisplayed()
@@ -65,5 +68,18 @@ class CrewPinLaunchRobolectricTest {
         composeRule.onNodeWithTag("crew_change_status_button").assertIsDisplayed()
         composeRule.onNodeWithTag("crew_lazy_column").performScrollToNode(hasTestTag("app_settings_card"))
         composeRule.onNodeWithTag("app_settings_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("ui_scale_slider").assertIsDisplayed()
+
+        // Test global top-right profile trigger -> Profile Hub -> Organized Settings
+        composeRule.onNodeWithTag("top_right_profile_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("profile_hub_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("hub_edit_profile_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_settings_gear_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("organized_settings_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_search_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_bg_color_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_ui_size_row").assertIsDisplayed()
     }
 }

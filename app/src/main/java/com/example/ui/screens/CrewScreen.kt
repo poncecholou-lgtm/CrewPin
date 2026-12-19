@@ -482,6 +482,10 @@ fun CrewScreen(
                 AppSettingsCard(
                     settings = uiState.settings,
                     onSelectThemeMode = { mode -> viewModel.setThemeMode(mode) },
+                    onSelectBackgroundStyle = { style -> viewModel.setBackgroundStyle(style) },
+                    onChangeUiScale = { scale -> viewModel.setUiScale(scale) },
+                    onChangeFontScale = { scale -> viewModel.setFontScale(scale) },
+                    onSelectChatBgPreset = { preset -> viewModel.setChatBgPreset(preset) },
                     onSelectHitsRegion = { region -> viewModel.setPreferredHitsRegion(region) },
                     onToggleBeginnerGuide = { show ->
                         if (show) viewModel.restoreBeginnerGuide() else viewModel.dismissBeginnerGuide()

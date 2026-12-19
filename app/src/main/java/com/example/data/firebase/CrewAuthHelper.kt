@@ -43,15 +43,22 @@ fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     awaitClose { removeAuthStateListener(listener) }
 }
 
-fun isFirebaseConfigured(context: Context): Boolean =
-    FirebaseApp.getApps(context).isNotEmpty()
+fun isFirebaseConfigured(context: Context): Boolean {
+    return try {
+        if (FirebaseApp.getApps(context).isEmpty()) {
+            FirebaseApp.initializeApp(context)
+        }
+        FirebaseApp.getApps(context).isNotEmpty()
+    } catch (_: Exception) {
+        false
+    }
+}
 
 private fun resolveWebClientId(context: Context): String? {
     val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
-    val fromRes = if (resId != 0) {
+    return if (resId != 0) {
         runCatching { context.getString(resId) }.getOrNull()?.takeIf { it.isNotBlank() }
     } else null
-    return fromRes ?: "227953655586-tm2mll1cb6cg18sjrsb3qi8repn7ktus.apps.googleusercontent.com"
 }
 
 fun attemptAutoSignIn(
@@ -61,7 +68,7 @@ fun attemptAutoSignIn(
     onAuthSuccess: () -> Unit,
     onUnauthenticated: () -> Unit
 ) {
-    if (FirebaseApp.getApps(context).isEmpty()) {
+    if (!isFirebaseConfigured(context)) {
         onUnauthenticated()
         return
     }
@@ -115,12 +122,12 @@ fun onGoogleSignInClicked(
         onAuthError("Unable to launch Google Sign-In without an Activity context")
         return
     }
-    if (FirebaseApp.getApps(context).isEmpty()) {
-        onAuthError("Cloud Sign-In isn't turned on in this APK yet. Tap Explore as Guest to use CrewPin right away!")
+    if (!isFirebaseConfigured(context)) {
+        onAuthError("Firebase isn't initialized in this build yet. Try Explore as Guest for now.")
         return
     }
     val clientId = resolveWebClientId(context) ?: run {
-        onAuthError("Google Sign-In isn't turned on in this APK yet. Tap Explore as Guest to use CrewPin right away!")
+        onAuthError("Missing Google OAuth client ID in this build. Try Explore as Guest for now.")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -144,7 +151,8 @@ fun onGoogleSignInClicked(
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in failed. Please try again.")
+            val detail = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e::class.java.simpleName
+            onAuthError("Google Sign-In failed: $detail")
         }
     }
 }

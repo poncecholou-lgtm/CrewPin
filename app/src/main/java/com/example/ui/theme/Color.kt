@@ -2,47 +2,47 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// CrewPin Vibrant Cozy Dusk Palette
-val SunsetCoral = Color(0xFFFF6D4D)
-val SunsetCoralDeep = Color(0xFFD64526)
-val SunsetCoralContainer = Color(0xFF4F2218)
-val OnSunsetCoral = Color(0xFF1E0803)
+// Primary brand & functional accents (clean, crisp, human-crafted)
+val SunsetCoral = Color(0xFFE85D3F)
+val SunsetCoralDeep = Color(0xFFC9462B)
+val SunsetCoralContainer = Color(0xFF3E1F19)
+val OnSunsetCoral = Color(0xFFFFFFFF)
 
-val GoldenAmber = Color(0xFFFFC145)
-val GoldenAmberContainer = Color(0xFF4A330F)
-val MintPulse = Color(0xFF2EE6A8)
-val ElectricSky = Color(0xFF4EB8FF)
-val SoftRose = Color(0xFFFF5E99)
-val LavenderPop = Color(0xFFA97BFF)
-val SpotifyGreen = Color(0xFF1ED760)
-val YouTubeRed = Color(0xFFFF4B55)
-
-// Twilight Indigo-Dusk Dark Surfaces
-val DuskBackground = Color(0xFF100E19)
-val DuskSurface = Color(0xFF151221)
-val DuskSurfaceContainerLow = Color(0xFF1B172A)
-val DuskSurfaceContainer = Color(0xFF221D34)
-val DuskSurfaceContainerHigh = Color(0xFF2C2642)
-val DuskOnSurface = Color(0xFFF7F4FC)
-val DuskOnSurfaceMuted = Color(0xFFC2B9D6)
-val DuskOutline = Color(0xFF4A4063)
-val DuskOutlineVariant = Color(0xFF332B47)
-
-// Warm Cream Light Surfaces
-val CreamBackground = Color(0xFFFFF8F5)
-val CreamSurfaceContainerLow = Color(0xFFFFEFE8)
-val CreamSurfaceContainer = Color(0xFFFCE4D9)
-val CreamSurfaceContainerHigh = Color(0xFFF6D6C9)
-val CreamOnSurface = Color(0xFF21161B)
-val CreamOnSurfaceMuted = Color(0xFF665560)
-val CreamOutline = Color(0xFFD9C0BA)
+val GoldenAmber = Color(0xFFE5A93B)
+val GoldenAmberContainer = Color(0xFF3A2C12)
+val MintPulse = Color(0xFF1DB954)      // Spotify-clean emerald green
+val ElectricSky = Color(0xFF3B82F6)    // Crisp cobalt/sky blue
+val SoftRose = Color(0xFFE0527B)
+val LavenderPop = Color(0xFF8B72E8)
+val SpotifyGreen = Color(0xFF1DB954)
+val YouTubeRed = Color(0xFFFF3B30)
 
 // Avatar ring colors for friends
 val CrewPalette = listOf(
-    SunsetCoral,
-    MintPulse,
-    GoldenAmber,
-    ElectricSky,
-    SoftRose,
-    LavenderPop
+    Color(0xFF1DB954),
+    Color(0xFF3B82F6),
+    Color(0xFFE85D3F),
+    Color(0xFFE5A93B),
+    Color(0xFFE0527B),
+    Color(0xFF8B72E8)
 )
+
+// Backwards-compatible neutral dark aliases
+val DuskBackground = Color(0xFF121212)
+val DuskSurface = Color(0xFF161616)
+val DuskSurfaceContainerLow = Color(0xFF1A1A1A)
+val DuskSurfaceContainer = Color(0xFF212121)
+val DuskSurfaceContainerHigh = Color(0xFF2A2A2A)
+val DuskOnSurface = Color(0xFFF5F5F5)
+val DuskOnSurfaceMuted = Color(0xFFA7A7A7)
+val DuskOutline = Color(0xFF3E3E3E)
+val DuskOutlineVariant = Color(0xFF2A2A2A)
+
+// Warm paper light aliases
+val CreamBackground = Color(0xFFF8F6F2)
+val CreamSurfaceContainerLow = Color(0xFFFFFFFF)
+val CreamSurfaceContainer = Color(0xFFF1EDE6)
+val CreamSurfaceContainerHigh = Color(0xFFE8E2D8)
+val CreamOnSurface = Color(0xFF1A1816)
+val CreamOnSurfaceMuted = Color(0xFF6B655D)
+val CreamOutline = Color(0xFFD5CFC4)

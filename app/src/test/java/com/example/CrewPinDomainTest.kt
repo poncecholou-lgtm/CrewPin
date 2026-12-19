@@ -191,4 +191,64 @@ class CrewPinDomainTest {
         assertEquals(com.example.data.prefs.PresenceStatus.STUDYING, presences["Maya"]?.status)
         assertEquals("Finals week", presences["Maya"]?.thoughtBubble)
     }
+
+    @Test
+    fun uiSettingsAndBackgroundStyles_haveCleanDefaults() {
+        val defaults = com.example.data.prefs.CrewSettings()
+        assertEquals(1.0f, defaults.uiScale, 0.001f)
+        assertEquals(1.0f, defaults.fontScale, 0.001f)
+        assertEquals(0, defaults.chatBgPreset)
+        assertTrue(com.example.data.prefs.AppBackgroundStyle.entries.size >= 8)
+        assertTrue(com.example.ui.screens.CHILL_STATIONS.size >= 5)
+    }
+
+    @Test
+    fun chatMediaEncoding_roundTripsAllAttachmentTypes() {
+        val (imgRef, imgContent) = com.example.data.media.encodeChatMedia(
+            type = com.example.data.media.ChatMediaType.IMAGE,
+            label = "sunset|beach.jpg",
+            uriString = "file:///data/user/0/crew_media/img_1.jpg"
+        )
+        val parsedImg = com.example.data.media.parseChatAttachment(
+            CrewMessageEntity(id = "m1", refLabel = imgRef, content = imgContent)
+        )
+        assertEquals(com.example.data.media.ChatMediaType.IMAGE, parsedImg?.type)
+        assertEquals("sunset beach.jpg", parsedImg?.label)
+        assertEquals("file:///data/user/0/crew_media/img_1.jpg", parsedImg?.uriString)
+
+        val (camRef, camContent) = com.example.data.media.encodeChatMedia(
+            type = com.example.data.media.ChatMediaType.CAMERA,
+            label = "Camera Photo",
+            uriString = "file:///data/user/0/crew_media/cam_1.jpg"
+        )
+        val parsedCam = com.example.data.media.parseChatAttachment(
+            CrewMessageEntity(id = "m2", refLabel = camRef, content = camContent)
+        )
+        assertEquals(com.example.data.media.ChatMediaType.CAMERA, parsedCam?.type)
+
+        val (fileRef, fileContent) = com.example.data.media.encodeChatMedia(
+            type = com.example.data.media.ChatMediaType.FILE,
+            label = "itinerary.pdf",
+            uriString = "file:///data/user/0/crew_media/file_1.pdf",
+            sizeBytes = 2048L
+        )
+        val parsedFile = com.example.data.media.parseChatAttachment(
+            CrewMessageEntity(id = "m3", refLabel = fileRef, content = fileContent)
+        )
+        assertEquals(com.example.data.media.ChatMediaType.FILE, parsedFile?.type)
+        assertEquals("itinerary.pdf", parsedFile?.label)
+        assertEquals(2048L, parsedFile?.sizeBytes)
+
+        val (voiceRef, voiceContent) = com.example.data.media.encodeChatMedia(
+            type = com.example.data.media.ChatMediaType.VOICE,
+            label = "Voice Message",
+            uriString = "file:///data/user/0/crew_media/voice_1.m4a",
+            durationSec = 17
+        )
+        val parsedVoice = com.example.data.media.parseChatAttachment(
+            CrewMessageEntity(id = "m4", refLabel = voiceRef, content = voiceContent)
+        )
+        assertEquals(com.example.data.media.ChatMediaType.VOICE, parsedVoice?.type)
+        assertEquals(17, parsedVoice?.durationSec)
+    }
 }
