@@ -39,9 +39,13 @@ class CrewPinLaunchRobolectricTest {
         composeRule.onNodeWithTag("guest_mode_button").performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
-        // Launch opens directly to Chat with Discord-style server rail and Quick Jump search
-        composeRule.onNodeWithTag("discord_server_rail").assertIsDisplayed()
-        composeRule.onNodeWithTag("server_rail_add_button").assertIsDisplayed()
+        // Launch opens directly to full-width Chat with compact crew switcher chip and Quick Jump search
+        composeRule.onNodeWithTag("crew_switcher_chip").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("crew_switcher_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("crew_switcher_add_button").assertIsDisplayed()
+        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("quick_jump_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("quick_jump_dialog").assertIsDisplayed()

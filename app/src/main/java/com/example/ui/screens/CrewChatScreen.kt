@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -39,7 +40,9 @@ import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddReaction
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Image
@@ -50,6 +53,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -57,12 +61,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -142,6 +148,7 @@ fun CrewChatScreen(
     var showStatusDialog by remember { mutableStateOf(false) }
     var showNoteDialog by remember { mutableStateOf(false) }
     var showCrewQuickDialog by remember { mutableStateOf(false) }
+    var showCrewSwitcherSheet by remember { mutableStateOf(false) }
     var lightboxImageUri by remember { mutableStateOf<String?>(null) }
     var showAttachStrip by remember { mutableStateOf(false) }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
@@ -278,44 +285,86 @@ fun CrewChatScreen(
 
     val bgTint = chatBackgroundTint(uiState.settings.chatBgPreset)
 
-    Row(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Discord-style vertical Crew server switcher rail
-        CrewServerRail(
-            crews = uiState.crews,
-            activeCrewId = uiState.activeCrew?.id,
-            fallbackCrewName = uiState.settings.crewName,
-            onSelectCrew = { crewId -> viewModel.selectCrew(crewId) },
-            onAddCrewClick = { showCrewQuickDialog = true }
-        )
+        val showSideRail = maxWidth >= 600.dp
 
-        // Main Chat Pane
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .background(bgTint)
-        ) {
-            // Compact sub-bar (no duplicate title)
-            Surface(color = MaterialTheme.colorScheme.background) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "# general • ${uiState.memberNames.size} online",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+        Row(modifier = Modifier.fillMaxSize()) {
+            // Side server rail only on wide screens / tablets so phones get full-width chat
+            if (showSideRail) {
+                CrewServerRail(
+                    crews = uiState.crews,
+                    activeCrewId = uiState.activeCrew?.id,
+                    fallbackCrewName = uiState.settings.crewName,
+                    onSelectCrew = { crewId -> viewModel.selectCrew(crewId) },
+                    onAddCrewClick = { showCrewQuickDialog = true }
+                )
+            }
+
+            // Main Chat Pane
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(bgTint)
+            ) {
+                // Compact sub-bar with crew switcher chip on phones (no left rail crowding chat)
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (!showSideRail) {
+                            val activeName = uiState.activeCrew?.name ?: uiState.settings.crewName
+                            val crewInitials = remember(activeName) {
+                                activeName.trim().split(" ")
+                                    .filter { it.isNotBlank() }
+                                    .take(2)
+                                    .joinToString("") { it.first().uppercase() }
+                                    .ifBlank { "C" }
+                            }
+                            Surface(
+                                onClick = { showCrewSwitcherSheet = true },
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("crew_switcher_chip")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = crewInitials,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowDropDown,
+                                        contentDescription = "Switch crew",
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = "# general • ${uiState.memberNames.size} online",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     Surface(
                         shape = RoundedCornerShape(50),
                         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -694,6 +743,24 @@ fun CrewChatScreen(
         )
     }
 
+    if (showCrewSwitcherSheet) {
+        CrewSwitcherBottomSheet(
+            crews = uiState.crews,
+            activeCrewId = uiState.activeCrew?.id,
+            fallbackCrewName = uiState.settings.crewName,
+            memberCount = uiState.memberNames.size,
+            onSelectCrew = { crewId ->
+                viewModel.selectCrew(crewId)
+                showCrewSwitcherSheet = false
+            },
+            onAddCrewClick = {
+                showCrewSwitcherSheet = false
+                showCrewQuickDialog = true
+            },
+            onDismiss = { showCrewSwitcherSheet = false }
+        )
+    }
+
     if (showCrewQuickDialog) {
         QuickCrewSwitchDialog(
             defaultCurrency = uiState.settings.currencySymbol,
@@ -707,6 +774,123 @@ fun CrewChatScreen(
             },
             onDismiss = { showCrewQuickDialog = false }
         )
+    }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CrewSwitcherBottomSheet(
+    crews: List<CrewDoc>,
+    activeCrewId: String?,
+    fallbackCrewName: String,
+    memberCount: Int,
+    onSelectCrew: (String) -> Unit,
+    onAddCrewClick: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        modifier = Modifier.testTag("crew_switcher_sheet")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Your Crews",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+
+            val entries = if (crews.isNotEmpty()) {
+                crews.map { Triple(it.id, it.name, "${it.memberUids.size} members") }
+            } else {
+                listOf(Triple("local", fallbackCrewName, "$memberCount in crew"))
+            }
+
+            entries.forEach { (id, name, subtitle) ->
+                val active = (crews.isEmpty() && id == "local") || id == activeCrewId
+                val initials = name.trim().split(" ")
+                    .filter { it.isNotBlank() }
+                    .take(2)
+                    .joinToString("") { it.first().uppercase() }
+                    .ifBlank { "C" }
+                Surface(
+                    onClick = { if (crews.isNotEmpty()) onSelectCrew(id) else onDismiss() },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                    border = if (active) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)) else null,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = initials,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (active) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                        if (active) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Active crew",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            OutlinedButton(
+                onClick = onAddCrewClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("crew_switcher_add_button")
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Create or Join Crew")
+            }
+        }
     }
 }
 

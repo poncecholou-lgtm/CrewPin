@@ -224,16 +224,54 @@ fun ActiveStatusRowBar(
                         }
                     }
             ) {
-                // Compact floating rounded thought bubble stacked over avatar
-                Box(
-                    contentAlignment = Alignment.BottomCenter,
-                    modifier = Modifier.height(78.dp)
+                // Compact floating rounded thought bubble stacked smoothly over avatar
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Bottom,
+                    modifier = Modifier.padding(top = 2.dp)
                 ) {
-                    // Circular avatar anchored at bottom
-                    Box(
-                        contentAlignment = Alignment.BottomEnd,
-                        modifier = Modifier.padding(bottom = 1.dp)
+                    Surface(
+                        shape = RoundedCornerShape(11.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(
+                            width = if (isMe && !isPlaceholder) 1.dp else 0.75.dp,
+                            color = if (isMe && !isPlaceholder) accent.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .padding(horizontal = 1.dp)
+                            .width(68.dp)
                     ) {
+                        Text(
+                            text = bubbleText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.5.sp,
+                                lineHeight = 11.sp
+                            ),
+                            color = if (isPlaceholder) {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            fontWeight = if (isPlaceholder) FontWeight.Normal else FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp)
+                        )
+                    }
+
+                    // Small thought-bubble connector dot bridging bubble to avatar
+                    Box(
+                        modifier = Modifier
+                            .padding(end = 16.dp)
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    )
+
+                    // Circular avatar anchored right beneath connector dot
+                    Box(contentAlignment = Alignment.BottomEnd) {
                         EmojiAvatar(
                             emoji = presence.emoji,
                             colorIndex = idx % 6,
@@ -258,48 +296,6 @@ fun ActiveStatusRowBar(
                                 )
                             }
                         }
-                    }
-
-                    // Thought-bubble tail dot
-                    Box(
-                        modifier = Modifier
-                            .padding(bottom = 41.dp, end = 16.dp)
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                    )
-
-                    // Rounded thought bubble overlapping top of avatar
-                    Surface(
-                        shape = RoundedCornerShape(11.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(
-                            width = if (isMe && !isPlaceholder) 1.dp else 0.75.dp,
-                            color = if (isMe && !isPlaceholder) accent.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant
-                        ),
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(horizontal = 1.dp)
-                            .width(66.dp)
-                    ) {
-                        Text(
-                            text = bubbleText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.5.sp,
-                                lineHeight = 11.sp
-                            ),
-                            color = if (isPlaceholder) {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                            fontWeight = if (isPlaceholder) FontWeight.Normal else FontWeight.Medium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp)
-                        )
                     }
                 }
 
