@@ -9,13 +9,19 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
+import androidx.credentials.exceptions.NoCredentialException
+import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
@@ -28,6 +34,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -55,10 +62,34 @@ fun isFirebaseConfigured(context: Context): Boolean {
 }
 
 private fun resolveWebClientId(context: Context): String? {
-    val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
-    return if (resId != 0) {
-        runCatching { context.getString(resId) }.getOrNull()?.takeIf { it.isNotBlank() }
-    } else null
+    return try {
+        context.getString(R.string.default_web_client_id).takeIf { it.isNotBlank() }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun formatAuthError(e: Exception): String {
+    val raw = e.localizedMessage.orEmpty()
+    return when {
+        e is NoCredentialException ->
+            "No Google account found on this device. Add a Google account in device Settings and try again."
+        e is GetCredentialUnsupportedException || e is GetCredentialProviderConfigurationException ->
+            "Google Sign-In isn't available on this device. Make sure Google Play Services is enabled and updated."
+        e is FirebaseNetworkException || raw.contains("network", ignoreCase = true) ->
+            "Network error while signing in. Check your internet connection and try again."
+        raw.contains("28444") ||
+            raw.contains("DEVELOPER_ERROR", ignoreCase = true) ||
+            raw.contains("Developer console is not set up", ignoreCase = true) ||
+            raw.contains(": 10", ignoreCase = true) ->
+            "Google Sign-In key mismatch (SHA-1). Install the CrewPin-debug.apk build matching Firebase, or add this build's SHA-1 in Firebase Console."
+        e is FirebaseAuthException ->
+            "Firebase sign-in error (${e.errorCode}): ${raw.ifBlank { "Please try again." }}"
+        raw.isNotBlank() ->
+            "Google Sign-In failed: $raw"
+        else ->
+            "Google Sign-In failed (${e::class.java.simpleName})."
+    }
 }
 
 fun attemptAutoSignIn(
@@ -94,7 +125,14 @@ fun attemptAutoSignIn(
         .build()
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(activity, request).credential
+            val response = withTimeoutOrNull(4_000L) {
+                credentialManager.getCredential(activity, request)
+            }
+            if (response == null) {
+                onUnauthenticated()
+                return@launch
+            }
+            val cred = response.credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
@@ -127,7 +165,7 @@ fun onGoogleSignInClicked(
         return
     }
     val clientId = resolveWebClientId(context) ?: run {
-        onAuthError("Missing Google OAuth client ID in this build. Try Explore as Guest for now.")
+        onAuthError("Missing Google OAuth client ID (default_web_client_id). Try Explore as Guest for now.")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -142,7 +180,7 @@ fun onGoogleSignInClicked(
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
             } else {
-                onAuthError("Unexpected credential type")
+                onAuthError("Unexpected credential type returned by Google Sign-In.")
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
@@ -151,8 +189,7 @@ fun onGoogleSignInClicked(
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            val detail = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e::class.java.simpleName
-            onAuthError("Google Sign-In failed: $detail")
+            onAuthError(formatAuthError(e))
         }
     }
 }

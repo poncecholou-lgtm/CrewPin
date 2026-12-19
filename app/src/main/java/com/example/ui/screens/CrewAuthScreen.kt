@@ -59,7 +59,6 @@ fun CrewAuthScreen(
     val hasFirebase = remember(context) { isFirebaseConfigured(context) }
 
     var isLoading by remember { mutableStateOf(false) }
-    var isCheckingSession by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
@@ -68,12 +67,9 @@ fun CrewAuthScreen(
             credentialManager = credentialManager,
             scope = scope,
             onAuthSuccess = {
-                isCheckingSession = false
                 onAuthSuccess()
             },
-            onUnauthenticated = {
-                isCheckingSession = false
-            }
+            onUnauthenticated = { }
         )
     }
 
@@ -184,7 +180,7 @@ fun CrewAuthScreen(
             ) {
                 Button(
                     onClick = startGoogleSignIn,
-                    enabled = !isLoading && !isCheckingSession,
+                    enabled = !isLoading,
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
@@ -195,7 +191,7 @@ fun CrewAuthScreen(
                         .height(52.dp)
                         .testTag("google_sign_in_button")
                 ) {
-                    if (isLoading || isCheckingSession) {
+                    if (isLoading) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(20.dp),
                             color = MaterialTheme.colorScheme.onPrimary,
