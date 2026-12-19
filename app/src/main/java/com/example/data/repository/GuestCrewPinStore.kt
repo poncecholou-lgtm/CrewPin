@@ -59,6 +59,8 @@ class GuestCrewPinStore(defaultCurrency: String) {
                 inviteCode = "DEMO-ONLY",
                 currencySymbol = defaultCurrency,
                 memberUids = listOf(GUEST_USER_ID),
+                adminUids = listOf(GUEST_USER_ID),
+                bannedUids = emptyList(),
                 createdAt = ts(-600),
                 updatedAt = ts(-5)
             )
@@ -237,6 +239,8 @@ class GuestCrewPinStore(defaultCurrency: String) {
             inviteCode = "DEMO-ONLY",
             currencySymbol = currencySymbol,
             memberUids = listOf(GUEST_USER_ID),
+            adminUids = listOf(GUEST_USER_ID),
+            bannedUids = emptyList(),
             createdAt = ts(0),
             updatedAt = ts(0)
         )
@@ -247,6 +251,94 @@ class GuestCrewPinStore(defaultCurrency: String) {
 
     fun selectCrew(crewId: String) {
         _profile.update { it.copy(activeCrewId = crewId) }
+    }
+
+    fun deleteCrew(crewId: String) {
+        val remaining = _crews.value.filterNot { it.id == crewId }
+        _crews.value = remaining
+        _profile.update { it.copy(activeCrewId = remaining.firstOrNull()?.id ?: "") }
+    }
+
+    fun regenerateInviteCode(crewId: String): String {
+        val suffix = UUID.randomUUID().toString().replace("-", "").take(6).uppercase()
+        val nextCode = "DEMO-$suffix"
+        _crews.update { list ->
+            list.map {
+                if (it.id == crewId) it.copy(inviteCode = nextCode, updatedAt = ts(0)) else it
+            }
+        }
+        return nextCode
+    }
+
+    fun kickMemberOrFriend(crewId: String, targetId: String, isFriendRoster: Boolean) {
+        if (isFriendRoster) {
+            _friends.update { list -> list.filterNot { it.id == targetId } }
+        }
+        val adminKey = if (isFriendRoster) "LOCAL_ADMIN:$targetId" else targetId
+        _crews.update { list ->
+            list.map { crew ->
+                if (crew.id == crewId) {
+                    crew.copy(
+                        memberUids = if (isFriendRoster) crew.memberUids else crew.memberUids.filterNot { it == targetId },
+                        adminUids = crew.adminUids.filterNot { it == adminKey },
+                        updatedAt = ts(0)
+                    )
+                } else crew
+            }
+        }
+    }
+
+    fun banMemberOrFriend(crewId: String, targetId: String, displayName: String, isFriendRoster: Boolean) {
+        if (isFriendRoster) {
+            _friends.update { list -> list.filterNot { it.id == targetId } }
+        }
+        val adminKey = if (isFriendRoster) "LOCAL_ADMIN:$targetId" else targetId
+        val banEntry = if (isFriendRoster) "LOCAL_BAN:${displayName.trim().ifBlank { targetId }}" else targetId
+        _crews.update { list ->
+            list.map { crew ->
+                if (crew.id == crewId) {
+                    crew.copy(
+                        memberUids = if (isFriendRoster) crew.memberUids else crew.memberUids.filterNot { it == targetId },
+                        adminUids = crew.adminUids.filterNot { it == adminKey },
+                        bannedUids = (crew.bannedUids + banEntry).distinct(),
+                        updatedAt = ts(0)
+                    )
+                } else crew
+            }
+        }
+    }
+
+    fun unbanMemberOrFriend(crewId: String, bannedEntry: String) {
+        _crews.update { list ->
+            list.map { crew ->
+                if (crew.id == crewId) {
+                    crew.copy(
+                        bannedUids = crew.bannedUids.filterNot { it == bannedEntry },
+                        updatedAt = ts(0)
+                    )
+                } else crew
+            }
+        }
+    }
+
+    fun toggleMemberAdmin(crewId: String, targetId: String, isFriendRoster: Boolean, makeAdmin: Boolean) {
+        val adminKey = if (isFriendRoster) "LOCAL_ADMIN:$targetId" else targetId
+        _crews.update { list ->
+            list.map { crew ->
+                if (crew.id == crewId) {
+                    val nextAdmins = if (makeAdmin) {
+                        (crew.adminUids + adminKey).distinct()
+                    } else {
+                        crew.adminUids.filterNot { it == adminKey }
+                    }
+                    crew.copy(adminUids = nextAdmins, updatedAt = ts(0))
+                } else crew
+            }
+        }
+    }
+
+    fun clearCrewChatMessages() {
+        _messages.value = emptyList()
     }
 
     fun addFriend(name: String, nickname: String, emoji: String, roleTag: String, colorIndex: Int) {

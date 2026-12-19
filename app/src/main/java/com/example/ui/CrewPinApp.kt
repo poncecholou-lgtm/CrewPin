@@ -1,6 +1,15 @@
 package com.example.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -273,13 +282,22 @@ fun CrewPinApp(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = topBarTitle,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        AnimatedContent(
+                            targetState = topBarTitle,
+                            transitionSpec = {
+                                (fadeIn(tween(200)) + slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 10 })
+                                    .togetherWith(fadeOut(tween(150)))
+                            },
+                            label = "top_bar_title"
+                        ) { title ->
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
@@ -323,10 +341,55 @@ fun CrewPinApp(
                         }
                     }
 
+                    val tabOrderMap = remember(activeTabs) {
+                        activeTabs.mapIndexed { idx, tab -> tab.route to idx }.toMap()
+                    }
                     NavHost(
                         navController = navController,
                         startDestination = resolvedStartRoute,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        enterTransition = {
+                            val fromIdx = tabOrderMap[initialState.destination.route] ?: 0
+                            val toIdx = tabOrderMap[targetState.destination.route] ?: 0
+                            val dir = if (toIdx >= fromIdx) 1 else -1
+                            slideInHorizontally(
+                                animationSpec = tween(260, easing = FastOutSlowInEasing),
+                                initialOffsetX = { fullWidth -> (fullWidth * 0.16f).toInt() * dir }
+                            ) + fadeIn(tween(220)) + scaleIn(
+                                initialScale = 0.985f,
+                                animationSpec = tween(260, easing = FastOutSlowInEasing)
+                            )
+                        },
+                        exitTransition = {
+                            val fromIdx = tabOrderMap[initialState.destination.route] ?: 0
+                            val toIdx = tabOrderMap[targetState.destination.route] ?: 0
+                            val dir = if (toIdx >= fromIdx) 1 else -1
+                            slideOutHorizontally(
+                                animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                targetOffsetX = { fullWidth -> -(fullWidth * 0.12f).toInt() * dir }
+                            ) + fadeOut(tween(180))
+                        },
+                        popEnterTransition = {
+                            val fromIdx = tabOrderMap[initialState.destination.route] ?: 0
+                            val toIdx = tabOrderMap[targetState.destination.route] ?: 0
+                            val dir = if (toIdx >= fromIdx) 1 else -1
+                            slideInHorizontally(
+                                animationSpec = tween(260, easing = FastOutSlowInEasing),
+                                initialOffsetX = { fullWidth -> (fullWidth * 0.16f).toInt() * dir }
+                            ) + fadeIn(tween(220)) + scaleIn(
+                                initialScale = 0.985f,
+                                animationSpec = tween(260, easing = FastOutSlowInEasing)
+                            )
+                        },
+                        popExitTransition = {
+                            val fromIdx = tabOrderMap[initialState.destination.route] ?: 0
+                            val toIdx = tabOrderMap[targetState.destination.route] ?: 0
+                            val dir = if (toIdx >= fromIdx) 1 else -1
+                            slideOutHorizontally(
+                                animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                targetOffsetX = { fullWidth -> -(fullWidth * 0.12f).toInt() * dir }
+                            ) + fadeOut(tween(180))
+                        }
                     ) {
                         composable(ROUTE_MAP) {
                             MapScreen(

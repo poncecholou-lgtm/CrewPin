@@ -50,11 +50,24 @@ import java.util.concurrent.TimeUnit
 fun formatDateShort(ms: Long): String =
     SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(ms))
 
+fun formatDateFull(ms: Long): String =
+    SimpleDateFormat("MMMM d, yyyy", Locale.getDefault()).format(Date(ms))
+
 fun formatDateTimeShort(ms: Long): String =
     SimpleDateFormat("MMM d • h:mm a", Locale.getDefault()).format(Date(ms))
 
+fun formatDateTimeCompact(ms: Long): String =
+    SimpleDateFormat("MM/dd/yyyy h:mm a", Locale.getDefault()).format(Date(ms))
+
 fun formatTimeOnly(ms: Long): String =
     SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(ms))
+
+fun isSameCalendarDay(ms1: Long, ms2: Long): Boolean {
+    val c1 = java.util.Calendar.getInstance().apply { timeInMillis = ms1 }
+    val c2 = java.util.Calendar.getInstance().apply { timeInMillis = ms2 }
+    return c1.get(java.util.Calendar.YEAR) == c2.get(java.util.Calendar.YEAR) &&
+        c1.get(java.util.Calendar.DAY_OF_YEAR) == c2.get(java.util.Calendar.DAY_OF_YEAR)
+}
 
 fun formatRemaining(targetMs: Long): String {
     val diff = targetMs - System.currentTimeMillis()
@@ -132,7 +145,6 @@ fun CrewEmptyCard(
     subtitle: String,
     ctaLabel: String,
     onCta: () -> Unit,
-    pet: com.example.data.prefs.CrewPetKind? = null,
     modifier: Modifier = Modifier
 ) {
     Card(

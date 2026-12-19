@@ -76,7 +76,6 @@ import com.example.data.local.InsideJokeEntity
 import com.example.data.local.MemoryEntity
 import com.example.data.local.QuoteEntity
 import com.example.data.local.TimeCapsuleEntity
-import com.example.data.prefs.CrewPetKind
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
@@ -168,15 +167,13 @@ fun VaultScreen(
                                         .weight(1f)
                                         .testTag("post_note_button")
                                 ) {
-                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text("Post Note / Rant")
                                 }
                                 OutlinedButton(
                                     onClick = { showStatusDialog = true },
                                     modifier = Modifier.testTag("update_status_button")
                                 ) {
-                                    Text("${uiState.settings.presenceStatus.emoji} ${uiState.settings.presenceStatus.label}")
+                                    Text(uiState.settings.presenceStatus.label)
                                 }
                             }
                         }
@@ -215,7 +212,6 @@ fun VaultScreen(
                                     title = "Share What's Going On",
                                     subtitle = "Post a quick life update, what you're doing right now, or a safe space rant for your crew.",
                                     ctaLabel = "Post Note / Rant",
-                                    pet = uiState.settings.petKind,
                                     onCta = { showNoteDialog = true }
                                 )
                             }
@@ -249,7 +245,6 @@ fun VaultScreen(
                                     title = "Start Your Memory Vault",
                                     subtitle = "Pin a favorite photo, story, and location tag. Every memory also shows up on your Hangout Map!",
                                     ctaLabel = "Pin Memory",
-                                    pet = uiState.settings.petKind,
                                     onCta = { showMemoryDialog = true }
                                 )
                             }

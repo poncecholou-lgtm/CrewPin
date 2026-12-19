@@ -321,7 +321,7 @@ fun MapScreen(
                         steps = listOf(
                             "📍" to "Tap \"I'm Out\" or \"Drop Come Through\" to share where you're hanging out.",
                             "⭐" to "Tap any colored circle on the map below to open Directions or Share.",
-                            "🐾" to "Tap ${uiState.settings.petKind.displayName} anytime to pet or switch between Cat, Dog, Bunny & Bear!"
+                            "🗺️" to "Tap Our Spots or Pin a Memory in Vault to light up the Hangout Map."
                         ),
                         onDismiss = { viewModel.dismissBeginnerGuide() }
                     )
@@ -593,9 +593,7 @@ fun MapScreen(
                         onClick = { openWithLocation("spot") { showSpotDialog = true } },
                         modifier = Modifier.testTag("add_spot_button")
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Add")
+                        Text("Add Spot")
                     }
                 }
             }

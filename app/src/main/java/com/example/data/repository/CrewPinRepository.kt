@@ -226,6 +226,8 @@ class CrewPinRepository(
                     "inviteCode" to inviteCode,
                     "currencySymbol" to cleanCurrency,
                     "memberUids" to listOf(uid),
+                    "adminUids" to listOf(uid),
+                    "bannedUids" to emptyList<String>(),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -249,7 +251,8 @@ class CrewPinRepository(
                     name = cleanName,
                     inviteCode = inviteCode,
                     currencySymbol = cleanCurrency,
-                    memberUids = listOf(uid)
+                    memberUids = listOf(uid),
+                    adminUids = listOf(uid)
                 )
             )
         } catch (e: CancellationException) {
@@ -334,6 +337,7 @@ class CrewPinRepository(
             db.collection("crews").document(crewId).update(
                 mapOf(
                     "memberUids" to FieldValue.arrayRemove(uid),
+                    "adminUids" to FieldValue.arrayRemove(uid),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -342,6 +346,178 @@ class CrewPinRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCrew(crewId: String, inviteCode: String): Result<Unit> {
+        val docPath = "crews/$crewId"
+        return try {
+            requireUserId()
+            if (inviteCode.isNotBlank()) {
+                runCatching {
+                    db.collection("crewInvites").document(inviteCode).delete().await()
+                }
+            }
+            db.collection("crews").document(crewId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun regenerateInviteCode(
+        crewId: String,
+        oldInviteCode: String,
+        crewName: String,
+        ownerId: String
+    ): Result<String> {
+        val docPath = "crews/$crewId"
+        return try {
+            requireUserId()
+            val newCode = generateInviteCode()
+            val crewRef = db.collection("crews").document(crewId)
+            val batch = db.batch()
+            if (oldInviteCode.isNotBlank() && oldInviteCode != newCode) {
+                batch.delete(db.collection("crewInvites").document(oldInviteCode))
+            }
+            batch.set(
+                db.collection("crewInvites").document(newCode),
+                mapOf(
+                    "crewId" to crewId,
+                    "crewName" to crewName.trim().ifBlank { "My Crew" }.take(60),
+                    "ownerId" to ownerId,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.update(
+                crewRef,
+                mapOf(
+                    "inviteCode" to newCode,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.commit().await()
+            Result.success(newCode)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun kickMember(
+        crewId: String,
+        targetUid: String,
+        removeFromAdmins: Boolean
+    ): Result<Unit> {
+        val docPath = "crews/$crewId"
+        return try {
+            requireUserId()
+            val updates = mutableMapOf<String, Any>(
+                "memberUids" to FieldValue.arrayRemove(targetUid),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (removeFromAdmins) {
+                updates["adminUids"] = FieldValue.arrayRemove(targetUid)
+            }
+            db.collection("crews").document(crewId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun banMember(
+        crewId: String,
+        targetUid: String,
+        removeFromAdmins: Boolean
+    ): Result<Unit> {
+        val docPath = "crews/$crewId"
+        return try {
+            requireUserId()
+            val updates = mutableMapOf<String, Any>(
+                "memberUids" to FieldValue.arrayRemove(targetUid),
+                "bannedUids" to FieldValue.arrayUnion(targetUid),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (removeFromAdmins) {
+                updates["adminUids"] = FieldValue.arrayRemove(targetUid)
+            }
+            db.collection("crews").document(crewId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun unbanMember(crewId: String, targetUid: String): Result<Unit> {
+        val docPath = "crews/$crewId"
+        return try {
+            requireUserId()
+            db.collection("crews").document(crewId).update(
+                mapOf(
+                    "bannedUids" to FieldValue.arrayRemove(targetUid),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setMemberAdmin(crewId: String, targetUid: String, makeAdmin: Boolean): Result<Unit> {
+        val docPath = "crews/$crewId"
+        return try {
+            requireUserId()
+            db.collection("crews").document(crewId).update(
+                mapOf(
+                    "adminUids" to if (makeAdmin) FieldValue.arrayUnion(targetUid) else FieldValue.arrayRemove(targetUid),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun clearCrewChatMessages(crewId: String): Result<Unit> {
+        val docPath = "crews/$crewId/messages"
+        return try {
+            requireUserId()
+            val snap = crewCol(crewId, "messages").get().await()
+            if (!snap.isEmpty) {
+                for (chunk in snap.documents.chunked(400)) {
+                    val batch = db.batch()
+                    for (doc in chunk) {
+                        batch.delete(doc.reference)
+                    }
+                    batch.commit().await()
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
         }
     }

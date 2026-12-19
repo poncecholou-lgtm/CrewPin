@@ -25,6 +25,8 @@
         "inviteCode": { "type": "string", "description": "Uppercase join code for friends." },
         "currencySymbol": { "type": "string", "description": "Currency symbol for bill splitting." },
         "memberUids": { "type": "array", "description": "Bounded list (max 50) of member Auth UIDs." },
+        "adminUids": { "type": "array", "description": "Optional list of crew admin Auth UIDs." },
+        "bannedUids": { "type": "array", "description": "Optional list of banned Auth UIDs blocked from rejoining." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
       },

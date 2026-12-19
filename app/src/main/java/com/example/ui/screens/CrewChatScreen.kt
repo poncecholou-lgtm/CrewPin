@@ -29,7 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -375,7 +375,7 @@ fun CrewChatScreen(
                             .testTag("chat_post_note_chip")
                     ) {
                         Text(
-                            text = "+ Note",
+                            text = "New Note",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -438,34 +438,48 @@ fun CrewChatScreen(
                     contentPadding = PaddingValues(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    items(shownMessages, key = { it.id }) { msg ->
+                    itemsIndexed(shownMessages, key = { _, msg -> msg.id }) { index, msg ->
+                        val showDateDivider = index == 0 ||
+                            !isSameCalendarDay(shownMessages[index - 1].createdAtMs, msg.createdAtMs)
                         val attachment = remember(msg.refLabel, msg.content) { parseChatAttachment(msg) }
                         val isMe = msg.senderName == uiState.settings.myName
-                        DiscordMessageRow(
-                            message = msg,
-                            attachment = attachment,
-                            avatarPhotoUri = if (isMe) uiState.settings.profilePhotoUri else null,
-                            showReactionPicker = expandedReactionMsgId == msg.id,
-                            onToggleReactionPicker = {
-                                expandedReactionMsgId = if (expandedReactionMsgId == msg.id) null else msg.id
-                            },
-                            isVoiceActive = attachment != null && playingVoiceUri == attachment.uriString && isVoicePlaying,
-                            voiceProgress = if (attachment != null && playingVoiceUri == attachment.uriString) voiceProgress else 0f,
-                            voicePositionSec = if (attachment != null && playingVoiceUri == attachment.uriString) voicePositionSec else 0,
-                            onReact = { emoji ->
-                                viewModel.toggleReaction(msg, emoji)
-                                expandedReactionMsgId = null
-                            },
-                            onImageClick = { uri -> lightboxImageUri = uri },
-                            onFileClick = { fileAtt ->
-                                if (!ChatMediaHelper.openFile(context, fileAtt.uriString, fileAtt.label)) {
-                                    Toast.makeText(context, "No app found to open this file", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            onVoiceToggle = { voiceAtt ->
-                                voicePlayer.toggle(context, voiceAtt.uriString, scope)
+                        val isAdminSender = msg.userId == uiState.activeCrew?.ownerId ||
+                            uiState.activeCrew?.adminUids?.contains(msg.userId) == true ||
+                            uiState.friends.any {
+                                it.name == msg.senderName &&
+                                    uiState.activeCrew?.adminUids?.contains("LOCAL_ADMIN:${it.id}") == true
                             }
-                        )
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            if (showDateDivider) {
+                                ChatDateDivider(dateLabel = formatDateFull(msg.createdAtMs))
+                            }
+                            DiscordMessageRow(
+                                message = msg,
+                                attachment = attachment,
+                                avatarPhotoUri = if (isMe) uiState.settings.profilePhotoUri else null,
+                                isAdminSender = isAdminSender,
+                                showReactionPicker = expandedReactionMsgId == msg.id,
+                                onToggleReactionPicker = {
+                                    expandedReactionMsgId = if (expandedReactionMsgId == msg.id) null else msg.id
+                                },
+                                isVoiceActive = attachment != null && playingVoiceUri == attachment.uriString && isVoicePlaying,
+                                voiceProgress = if (attachment != null && playingVoiceUri == attachment.uriString) voiceProgress else 0f,
+                                voicePositionSec = if (attachment != null && playingVoiceUri == attachment.uriString) voicePositionSec else 0,
+                                onReact = { emoji ->
+                                    viewModel.toggleReaction(msg, emoji)
+                                    expandedReactionMsgId = null
+                                },
+                                onImageClick = { uri -> lightboxImageUri = uri },
+                                onFileClick = { fileAtt ->
+                                    if (!ChatMediaHelper.openFile(context, fileAtt.uriString, fileAtt.label)) {
+                                        Toast.makeText(context, "No app found to open this file", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                onVoiceToggle = { voiceAtt ->
+                                    voicePlayer.toggle(context, voiceAtt.uriString, scope)
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -886,8 +900,6 @@ private fun CrewSwitcherBottomSheet(
                     .fillMaxWidth()
                     .testTag("crew_switcher_add_button")
             ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
                 Text("Create or Join Crew")
             }
         }
@@ -1078,10 +1090,38 @@ private fun AttachOptionChip(
 }
 
 @Composable
+private fun ChatDateDivider(dateLabel: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+        )
+        Text(
+            text = dateLabel,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("chat_date_divider")
+        )
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+        )
+    }
+}
+
+@Composable
 private fun DiscordMessageRow(
     message: CrewMessageEntity,
     attachment: ChatAttachment?,
     avatarPhotoUri: String?,
+    isAdminSender: Boolean,
     showReactionPicker: Boolean,
     onToggleReactionPicker: () -> Unit,
     isVoiceActive: Boolean,
@@ -1164,8 +1204,22 @@ private fun DiscordMessageRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (isAdminSender) {
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = GoldenAmber.copy(alpha = 0.22f)
+                    ) {
+                        Text(
+                            text = "ADMIN",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = GoldenAmber,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
                 Text(
-                    text = formatTimeOnly(message.createdAtMs),
+                    text = formatDateTimeCompact(message.createdAtMs),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

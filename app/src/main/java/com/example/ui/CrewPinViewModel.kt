@@ -102,6 +102,9 @@ data class CrewPinUiState(
     val isCrewOwner: Boolean
         get() = activeCrew?.ownerId == currentUserId
 
+    val isCrewAdmin: Boolean
+        get() = isCrewOwner || (activeCrew?.adminUids?.contains(currentUserId) == true)
+
     val crewNotes: List<CrewMessageEntity>
         get() = chatMessages
             .filter { it.refLabel.startsWith("NOTE:") }
@@ -1282,11 +1285,172 @@ class CrewPinViewModel(
         viewModelScope.launch {
             reportResult(repo.updateUserProfile(myName, myEmoji), null)
             val crewId = uiState.value.activeCrew?.id
-            if (crewId != null && uiState.value.isCrewOwner) {
+            if (crewId != null && uiState.value.isCrewAdmin) {
                 reportResult(repo.updateCrewSettings(crewId, crewName, currency), "Crew profile saved")
             } else {
                 snackbarFlow.value = "Profile saved"
             }
+        }
+    }
+
+    fun saveCrewServerConfig(crewName: String, currency: String) {
+        val crew = uiState.value.activeCrew ?: return
+        if (!uiState.value.isCrewAdmin) {
+            snackbarFlow.value = "Only crew admins can edit server settings"
+            return
+        }
+        guestStore?.let { store ->
+            store.updateCrewSettings(crew.id, crewName, currency)
+            snackbarFlow.value = "Server settings saved"
+            return
+        }
+        val repo = repository ?: return
+        viewModelScope.launch {
+            reportResult(repo.updateCrewSettings(crew.id, crewName, currency), "Server settings saved")
+        }
+    }
+
+    fun regenerateInviteCode() {
+        val crew = uiState.value.activeCrew ?: return
+        if (!uiState.value.isCrewAdmin) {
+            snackbarFlow.value = "Only crew admins can rotate invite codes"
+            return
+        }
+        guestStore?.let { store ->
+            val newCode = store.regenerateInviteCode(crew.id)
+            snackbarFlow.value = "New invite code: $newCode"
+            return
+        }
+        val repo = repository ?: return
+        viewModelScope.launch {
+            repo.regenerateInviteCode(crew.id, crew.inviteCode, crew.name, crew.ownerId)
+                .onSuccess { newCode -> snackbarFlow.value = "New invite code: $newCode" }
+                .onFailure { err -> errorFlow.value = err.localizedMessage ?: "Couldn't rotate invite code" }
+        }
+    }
+
+    fun deleteActiveCrew() {
+        val crew = uiState.value.activeCrew ?: return
+        if (!uiState.value.isCrewOwner) {
+            snackbarFlow.value = "Only the crew creator can delete this server"
+            return
+        }
+        guestStore?.let { store ->
+            store.deleteCrew(crew.id)
+            selectedCrewIdFlow.value = null
+            snackbarFlow.value = "Deleted \"${crew.name}\""
+            return
+        }
+        val repo = repository ?: return
+        viewModelScope.launch {
+            reportResult(repo.deleteCrew(crew.id, crew.inviteCode), "Deleted \"${crew.name}\"")
+            selectedCrewIdFlow.value = null
+        }
+    }
+
+    fun kickMember(targetId: String, displayName: String, isFriendRoster: Boolean) {
+        val crew = uiState.value.activeCrew ?: return
+        if (!uiState.value.isCrewAdmin) return
+        if (!isFriendRoster && targetId == crew.ownerId) {
+            snackbarFlow.value = "Crew creator cannot be kicked"
+            return
+        }
+        guestStore?.let { store ->
+            store.kickMemberOrFriend(crew.id, targetId, isFriendRoster)
+            snackbarFlow.value = "Removed $displayName from ${crew.name}"
+            return
+        }
+        val repo = repository ?: return
+        viewModelScope.launch {
+            if (isFriendRoster) {
+                reportResult(repo.deleteFriend(crew.id, targetId), "Removed $displayName from roster")
+            } else {
+                reportResult(
+                    repo.kickMember(crew.id, targetId, removeFromAdmins = uiState.value.isCrewOwner),
+                    "Kicked $displayName from ${crew.name}"
+                )
+            }
+        }
+    }
+
+    fun banMember(targetId: String, displayName: String, isFriendRoster: Boolean) {
+        val crew = uiState.value.activeCrew ?: return
+        if (!uiState.value.isCrewAdmin) return
+        if (!isFriendRoster && targetId == crew.ownerId) {
+            snackbarFlow.value = "Crew creator cannot be banned"
+            return
+        }
+        guestStore?.let { store ->
+            store.banMemberOrFriend(crew.id, targetId, displayName, isFriendRoster)
+            snackbarFlow.value = "Banned $displayName from ${crew.name}"
+            return
+        }
+        val repo = repository ?: return
+        viewModelScope.launch {
+            if (isFriendRoster) {
+                reportResult(repo.deleteFriend(crew.id, targetId), "Removed $displayName from roster")
+            } else {
+                reportResult(
+                    repo.banMember(crew.id, targetId, removeFromAdmins = uiState.value.isCrewOwner),
+                    "Banned $displayName from ${crew.name}"
+                )
+            }
+        }
+    }
+
+    fun unbanMember(bannedEntry: String) {
+        val crew = uiState.value.activeCrew ?: return
+        if (!uiState.value.isCrewAdmin) return
+        guestStore?.let { store ->
+            store.unbanMemberOrFriend(crew.id, bannedEntry)
+            snackbarFlow.value = "Unbanned ${bannedEntry.removePrefix("LOCAL_BAN:")}"
+            return
+        }
+        val repo = repository ?: return
+        viewModelScope.launch {
+            reportResult(repo.unbanMember(crew.id, bannedEntry), "Unbanned user")
+        }
+    }
+
+    fun toggleAdminRole(targetId: String, displayName: String, isFriendRoster: Boolean, makeAdmin: Boolean) {
+        val crew = uiState.value.activeCrew ?: return
+        if (!uiState.value.isCrewOwner) {
+            snackbarFlow.value = "Only the crew creator can manage admin roles"
+            return
+        }
+        if (!isFriendRoster && targetId == crew.ownerId) return
+        guestStore?.let { store ->
+            store.toggleMemberAdmin(crew.id, targetId, isFriendRoster, makeAdmin)
+            snackbarFlow.value = if (makeAdmin) "$displayName is now a crew admin" else "Removed admin from $displayName"
+            return
+        }
+        val repo = repository ?: return
+        if (isFriendRoster) {
+            snackbarFlow.value = "Roster-only entries can't hold Firestore roles"
+            return
+        }
+        viewModelScope.launch {
+            reportResult(
+                repo.setMemberAdmin(crew.id, targetId, makeAdmin),
+                if (makeAdmin) "$displayName promoted to admin" else "$displayName demoted"
+            )
+        }
+    }
+
+    fun clearActiveCrewChat() {
+        val crew = uiState.value.activeCrew ?: return
+        if (!uiState.value.isCrewAdmin) {
+            snackbarFlow.value = "Only crew admins can clear chat"
+            return
+        }
+        guestStore?.let { store ->
+            store.clearCrewChatMessages()
+            snackbarFlow.value = "Cleared crew chat messages"
+            return
+        }
+        val repo = repository ?: return
+        viewModelScope.launch {
+            reportResult(repo.clearCrewChatMessages(crew.id), "Cleared crew chat messages")
         }
     }
 

@@ -1,5 +1,13 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -99,7 +107,6 @@ import androidx.credentials.CredentialManager
 import com.example.data.firebase.signOut
 import com.example.data.prefs.AppBackgroundStyle
 import com.example.data.prefs.AppThemeMode
-import com.example.data.prefs.CrewPetKind
 import com.example.data.prefs.PresenceStatus
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
@@ -181,34 +188,47 @@ fun ProfileAndSettingsOverlay(
     var showStatusDialog by remember { mutableStateOf(false) }
     var showMusicDialog by remember { mutableStateOf(false) }
 
-    if (showSettings) {
-        OrganizedSettingsDialog(
-            uiState = uiState,
-            viewModel = viewModel,
-            onBack = { showSettings = false },
-            onCloseAll = onClose,
-            onOpenEditProfile = { showEditProfile = true },
-            onOpenStatus = { showStatusDialog = true },
-            onOpenMusicLinks = { showMusicDialog = true },
-            onExitGuestMode = onExitGuestMode
-        )
-    } else {
-        ProfileHubDialog(
-            uiState = uiState,
-            onClose = onClose,
-            onOpenSettings = { showSettings = true },
-            onOpenEditProfile = { showEditProfile = true },
-            onOpenStatus = { showStatusDialog = true },
-            onOpenMusicLinks = { showMusicDialog = true },
-            onSelectPet = { viewModel.setPetKind(it) },
-            onExitGuestMode = onExitGuestMode
-        )
+    AnimatedContent(
+        targetState = showSettings,
+        transitionSpec = {
+            if (targetState) {
+                (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 4 } + fadeIn(tween(220)))
+                    .togetherWith(slideOutHorizontally(tween(200)) { -it / 6 } + fadeOut(tween(180)))
+            } else {
+                (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 4 } + fadeIn(tween(220)))
+                    .togetherWith(slideOutHorizontally(tween(200)) { it / 6 } + fadeOut(tween(180)))
+            }
+        },
+        label = "profile_settings_overlay"
+    ) { isSettings ->
+        if (isSettings) {
+            OrganizedSettingsDialog(
+                uiState = uiState,
+                viewModel = viewModel,
+                onBack = { showSettings = false },
+                onCloseAll = onClose,
+                onOpenEditProfile = { showEditProfile = true },
+                onOpenStatus = { showStatusDialog = true },
+                onOpenMusicLinks = { showMusicDialog = true },
+                onExitGuestMode = onExitGuestMode
+            )
+        } else {
+            ProfileHubDialog(
+                uiState = uiState,
+                onClose = onClose,
+                onOpenSettings = { showSettings = true },
+                onOpenEditProfile = { showEditProfile = true },
+                onOpenStatus = { showStatusDialog = true },
+                onOpenMusicLinks = { showMusicDialog = true },
+                onExitGuestMode = onExitGuestMode
+            )
+        }
     }
 
     if (showEditProfile) {
         EditAccountAndProfileDialog(
             settings = uiState.settings,
-            canEditCrew = uiState.activeCrew != null && !uiState.isGuestMode && uiState.isCrewOwner,
+            canEditCrew = uiState.activeCrew != null && uiState.isCrewAdmin,
             onDismiss = { showEditProfile = false },
             onSave = { crewName, myName, myEmoji, cur, bio, statusLine, pickedPhotoUri, clearPhoto ->
                 viewModel.saveAccountProfile(crewName, myName, myEmoji, cur, bio, statusLine, pickedPhotoUri, clearPhoto)
@@ -251,7 +271,6 @@ private fun ProfileHubDialog(
     onOpenEditProfile: () -> Unit,
     onOpenStatus: () -> Unit,
     onOpenMusicLinks: () -> Unit,
-    onSelectPet: (CrewPetKind) -> Unit,
     onExitGuestMode: () -> Unit
 ) {
     val context = LocalContext.current
@@ -379,7 +398,7 @@ private fun ProfileHubDialog(
                                 .testTag("hub_status_bubble_button")
                         ) {
                             Text(
-                                text = settings.noteBubble.ifBlank { "${settings.presenceStatus.emoji} + Update status…" },
+                                text = settings.noteBubble.ifBlank { "Update status…" },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -518,7 +537,7 @@ private fun ProfileHubDialog(
                                 }
                             }
 
-                            // Crew Snapshot + Pet
+                            // Crew Snapshot
                             item {
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
@@ -527,31 +546,13 @@ private fun ProfileHubDialog(
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = settings.crewName,
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                                Text(
-                                                    text = "${settings.petKind.displayName} • ${settings.petKind.speciesLabel}",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                            AnimatedCrewPet(
-                                                pet = settings.petKind,
-                                                isVibing = uiState.nowPlaying != null || uiState.activeLiveOut != null,
-                                                size = 44.dp
-                                            )
-                                        }
+                                        Text(
+                                            text = settings.crewName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
                                         FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -563,20 +564,6 @@ private fun ProfileHubDialog(
                                             Text("${uiState.quotes.size} Quotes", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             Text("•", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline)
                                             Text("${uiState.spots.size} Spots", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            CrewPetKind.entries.forEach { pet ->
-                                                FilterChip(
-                                                    selected = settings.petKind == pet,
-                                                    onClick = { onSelectPet(pet) },
-                                                    label = { Text("${pet.emoji} ${pet.displayName}", maxLines = 1) }
-                                                )
-                                            }
                                         }
                                     }
                                 }

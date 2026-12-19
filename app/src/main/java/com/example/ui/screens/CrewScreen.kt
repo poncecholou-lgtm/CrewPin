@@ -23,7 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -97,6 +97,7 @@ fun CrewScreen(
     var showExpenseDialog by remember { mutableStateOf(false) }
     var showCreateCrewDialog by remember { mutableStateOf(false) }
     var showJoinCrewDialog by remember { mutableStateOf(false) }
+    var showAdminDialog by remember { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -133,10 +134,22 @@ fun CrewScreen(
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = activeCrew?.name ?: "No Crew Selected",
-                                    style = MaterialTheme.typography.headlineSmall
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = activeCrew?.name ?: "No Crew Selected",
+                                        style = MaterialTheme.typography.headlineSmall
+                                    )
+                                    if (activeCrew != null) {
+                                        if (uiState.isCrewOwner) {
+                                            TagPill("Creator", GoldenAmber)
+                                        } else if (uiState.isCrewAdmin) {
+                                            TagPill("Admin", ElectricSky)
+                                        }
+                                    }
+                                }
                                 Text(
                                     text = if (uiState.isGuestMode) {
                                         "Guest Preview • Local only"
@@ -225,8 +238,6 @@ fun CrewScreen(
                                     .weight(1f)
                                     .testTag("create_crew_button")
                             ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
                                 Text("New Crew", maxLines = 1)
                             }
                             OutlinedButton(
@@ -238,6 +249,19 @@ fun CrewScreen(
                                 Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Join Code", maxLines = 1)
+                            }
+                        }
+
+                        if (activeCrew != null && uiState.isCrewAdmin) {
+                            FilledTonalButton(
+                                onClick = { showAdminDialog = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("admin_controls_button")
+                            ) {
+                                Icon(Icons.Default.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Admin Controls", maxLines = 1)
                             }
                         }
 
@@ -307,8 +331,6 @@ fun CrewScreen(
                         onClick = { showAddFriendDialog = true },
                         modifier = Modifier.testTag("add_friend_button")
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
                         Text("Add Friend")
                     }
                 }
@@ -326,7 +348,12 @@ fun CrewScreen(
                 }
             } else {
                 items(uiState.friends, key = { it.id }) { friend ->
-                    FriendCard(friend = friend, onDelete = { viewModel.deleteFriend(friend.id) })
+                    val isFriendAdmin = uiState.activeCrew?.adminUids?.contains("LOCAL_ADMIN:${friend.id}") == true
+                    FriendCard(
+                        friend = friend,
+                        isAdmin = isFriendAdmin,
+                        onDelete = { viewModel.deleteFriend(friend.id) }
+                    )
                 }
             }
 
@@ -520,7 +547,7 @@ fun CrewScreen(
     if (showProfileDialog) {
         EditAccountAndProfileDialog(
             settings = uiState.settings,
-            canEditCrew = uiState.isCrewOwner,
+            canEditCrew = uiState.isCrewAdmin,
             onDismiss = { showProfileDialog = false },
             onSave = { cName, mName, mEmoji, cur, bio, statusLine, pickedPhotoUri, clearPhoto ->
                 viewModel.saveAccountProfile(
@@ -582,6 +609,29 @@ fun CrewScreen(
                 viewModel.updatePresenceStatus(status, thought)
                 showStatusDialog = false
             }
+        )
+    }
+
+    val activeCrewForAdmin = uiState.activeCrew
+    if (showAdminDialog && activeCrewForAdmin != null && uiState.isCrewAdmin) {
+        CrewAdminDialog(
+            crew = activeCrewForAdmin,
+            uiState = uiState,
+            onDismiss = { showAdminDialog = false },
+            onSaveServerConfig = { name, cur -> viewModel.saveCrewServerConfig(name, cur) },
+            onRotateInviteCode = { viewModel.regenerateInviteCode() },
+            onToggleAdminRole = { targetId, displayName, isFriend, makeAdmin ->
+                viewModel.toggleAdminRole(targetId, displayName, isFriend, makeAdmin)
+            },
+            onKickMember = { targetId, displayName, isFriend ->
+                viewModel.kickMember(targetId, displayName, isFriend)
+            },
+            onBanMember = { targetId, displayName, isFriend ->
+                viewModel.banMember(targetId, displayName, isFriend)
+            },
+            onUnbanMember = { entry -> viewModel.unbanMember(entry) },
+            onClearChat = { viewModel.clearActiveCrewChat() },
+            onDeleteServer = { viewModel.deleteActiveCrew() }
         )
     }
 }
@@ -657,7 +707,7 @@ private fun JoinCrewDialog(
 }
 
 @Composable
-private fun FriendCard(friend: FriendEntity, onDelete: () -> Unit) {
+private fun FriendCard(friend: FriendEntity, isAdmin: Boolean = false, onDelete: () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -676,7 +726,12 @@ private fun FriendCard(friend: FriendEntity, onDelete: () -> Unit) {
                     text = if (friend.nickname.isNotBlank()) "${friend.name} (${friend.nickname})" else friend.name,
                     style = MaterialTheme.typography.titleMedium
                 )
-                TagPill(friend.roleTag, SunsetCoral)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TagPill(friend.roleTag, SunsetCoral)
+                    if (isAdmin) {
+                        TagPill("Admin", ElectricSky)
+                    }
+                }
             }
             IconButton(onClick = onDelete) {
                 Icon(Icons.Default.DeleteOutline, contentDescription = "Remove friend", modifier = Modifier.size(20.dp))

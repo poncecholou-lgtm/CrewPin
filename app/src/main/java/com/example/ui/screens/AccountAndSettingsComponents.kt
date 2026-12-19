@@ -216,7 +216,7 @@ fun AccountProfileCard(
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     modifier = Modifier.testTag("crew_change_status_button")
                 ) {
-                    Text("${s.presenceStatus.emoji} Set Active Status")
+                    Text("Set Active Status")
                 }
 
                 OutlinedButton(

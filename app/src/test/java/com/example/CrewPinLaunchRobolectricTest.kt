@@ -5,6 +5,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -65,6 +66,8 @@ class CrewPinLaunchRobolectricTest {
 
         composeRule.onNodeWithTag("chat_attach_toggle").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_quick_camera").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_lazy_column").performScrollToNode(hasTestTag("chat_date_divider"))
+        composeRule.onAllNodesWithTag("chat_date_divider").onFirst().assertIsDisplayed()
 
         composeRule.onNodeWithTag("nav_map").performClick()
         composeRule.waitForIdle()
@@ -107,6 +110,12 @@ class CrewPinLaunchRobolectricTest {
         composeRule.onNodeWithTag("nav_crew").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("guest_sign_in_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("admin_controls_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("crew_admin_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("admin_save_server_button").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Close admin controls").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("crew_lazy_column").performScrollToNode(hasTestTag("crew_rituals_card"))
         composeRule.onNodeWithTag("crew_rituals_card").assertIsDisplayed()
         composeRule.onNodeWithTag("streak_check_in_button").assertIsDisplayed()
@@ -124,6 +133,7 @@ class CrewPinLaunchRobolectricTest {
         composeRule.onNodeWithTag("top_right_profile_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("profile_hub_sheet").assertIsDisplayed()
+        composeRule.onNodeWithText("Update status…").assertIsDisplayed()
         composeRule.onNodeWithTag("hub_edit_profile_button").assertIsDisplayed()
         composeRule.onNodeWithTag("profile_settings_gear_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()

@@ -366,3 +366,114 @@ test("Invite owner check prevents hijacking another user's crew with a new invit
     })
   );
 });
+
+test("Crew creator and co-admins can moderate members, rotate invites, and only creator can manage admins or delete crew", async () => {
+  await seedCrewWithAlice();
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const eve = testEnv.authenticatedContext(EVE_UID).firestore();
+
+  // Bob and Eve join Alice's crew
+  for (const [uid, ctx, currentMembers] of [
+    [BOB_UID, bob, [ALICE_UID, BOB_UID]],
+    [EVE_UID, eve, [ALICE_UID, BOB_UID, EVE_UID]],
+  ]) {
+    const joinBatch = ctx.batch();
+    joinBatch.set(ctx.collection("crews").doc(CREW_ID).collection("joinClaims").doc(uid), {
+      userId: uid,
+      code: INVITE_CODE,
+      createdAt: pastDate(2000),
+    });
+    joinBatch.update(ctx.collection("crews").doc(CREW_ID), {
+      memberUids: currentMembers,
+      updatedAt: pastDate(2000),
+    });
+    await assertSucceeds(joinBatch.commit());
+  }
+
+  // Non-admin Bob cannot promote himself, kick Eve, or delete crew
+  await assertFails(
+    bob.collection("crews").doc(CREW_ID).update({
+      adminUids: [ALICE_UID, BOB_UID],
+      updatedAt: pastDate(1000),
+    })
+  );
+  await assertFails(
+    bob.collection("crews").doc(CREW_ID).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      updatedAt: pastDate(1000),
+    })
+  );
+  await assertFails(bob.collection("crews").doc(CREW_ID).delete());
+
+  // Creator Alice promotes Bob to co-admin
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).update({
+      adminUids: [ALICE_UID, BOB_UID],
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Co-admin Bob cannot modify adminUids, ban Alice, or delete the crew
+  await assertFails(
+    bob.collection("crews").doc(CREW_ID).update({
+      adminUids: [BOB_UID],
+      updatedAt: pastDate(900),
+    })
+  );
+  await assertFails(
+    bob.collection("crews").doc(CREW_ID).update({
+      bannedUids: [ALICE_UID],
+      updatedAt: pastDate(900),
+    })
+  );
+  await assertFails(bob.collection("crews").doc(CREW_ID).delete());
+
+  // Co-admin Bob can ban Eve (removes from memberUids, adds to bannedUids)
+  await assertSucceeds(
+    bob.collection("crews").doc(CREW_ID).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      bannedUids: [EVE_UID],
+      updatedAt: pastDate(800),
+    })
+  );
+
+  // Banned Eve cannot rejoin with the invite code
+  const bannedRejoin = eve.batch();
+  bannedRejoin.set(eve.collection("crews").doc(CREW_ID).collection("joinClaims").doc(EVE_UID), {
+    userId: EVE_UID,
+    code: INVITE_CODE,
+    createdAt: pastDate(700),
+  });
+  bannedRejoin.update(eve.collection("crews").doc(CREW_ID), {
+    memberUids: [ALICE_UID, BOB_UID, EVE_UID],
+    updatedAt: pastDate(700),
+  });
+  await assertFails(bannedRejoin.commit());
+
+  // Co-admin Bob rotates invite code in a batch
+  const NEW_CODE = "CREW-99ZZ11";
+  const rotateBatch = bob.batch();
+  rotateBatch.delete(bob.collection("crewInvites").doc(INVITE_CODE));
+  rotateBatch.set(bob.collection("crewInvites").doc(NEW_CODE), {
+    crewId: CREW_ID,
+    crewName: "Weekend Crew",
+    ownerId: ALICE_UID,
+    createdAt: pastDate(600),
+  });
+  rotateBatch.update(bob.collection("crews").doc(CREW_ID), {
+    inviteCode: NEW_CODE,
+    updatedAt: pastDate(600),
+  });
+  await assertSucceeds(rotateBatch.commit());
+
+  // Creator Alice unbans Eve and deletes the server
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).update({
+      bannedUids: [],
+      updatedAt: pastDate(500),
+    })
+  );
+  await assertSucceeds(alice.collection("crews").doc(CREW_ID).delete());
+});
+

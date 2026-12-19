@@ -52,6 +52,8 @@ data class CrewDoc(
     val inviteCode: String = "",
     val currencySymbol: String = "$",
     val memberUids: List<String> = emptyList(),
+    val adminUids: List<String> = emptyList(),
+    val bannedUids: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

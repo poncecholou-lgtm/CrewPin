@@ -44,6 +44,15 @@ service cloud.firestore {
         get(/databases/$(database)/documents/crews/$(crewId)).data.ownerId == request.auth.uid;
     }
 
+    function isCrewAdmin(crewId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/crews/$(crewId)) && (
+          get(/databases/$(database)/documents/crews/$(crewId)).data.ownerId == request.auth.uid ||
+          ('adminUids' in get(/databases/$(database)/documents/crews/$(crewId)).data &&
+           request.auth.uid in get(/databases/$(database)/documents/crews/$(crewId)).data.adminUids)
+        );
+    }
+
     // ---- Validation Blueprints ----
     function isValidUserProfile(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
@@ -62,6 +71,10 @@ service cloud.firestore {
         data.currencySymbol is string && data.currencySymbol.size() >= 1 && data.currencySymbol.size() <= 4 &&
         data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 50 &&
         data.memberUids[0] is string &&
+        data.ownerId in data.memberUids &&
+        (!('adminUids' in data) || (data.adminUids is list && data.adminUids.size() <= 50 && (data.adminUids.size() == 0 || data.adminUids[0] is string))) &&
+        (!('bannedUids' in data) || (data.bannedUids is list && data.bannedUids.size() <= 100 && (data.bannedUids.size() == 0 || data.bannedUids[0] is string))) &&
+        (!('bannedUids' in data) || !(data.ownerId in data.bannedUids)) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
@@ -277,13 +290,19 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
         isValidInviteCode(inviteCode) &&
         isValidCrewInvite(incoming()) &&
-        incoming().ownerId == request.auth.uid &&
         incoming().keys().hasAll(['crewId', 'crewName', 'ownerId', 'createdAt']) &&
         incoming().keys().hasOnly(['crewId', 'crewName', 'ownerId', 'createdAt']) &&
-        getAfter(/databases/$(database)/documents/crews/$(incoming().crewId)).data.ownerId == request.auth.uid;
+        incoming().ownerId == getAfter(/databases/$(database)/documents/crews/$(incoming().crewId)).data.ownerId && (
+          getAfter(/databases/$(database)/documents/crews/$(incoming().crewId)).data.ownerId == request.auth.uid ||
+          ('adminUids' in getAfter(/databases/$(database)/documents/crews/$(incoming().crewId)).data &&
+           request.auth.uid in getAfter(/databases/$(database)/documents/crews/$(incoming().crewId)).data.adminUids)
+        );
 
       allow update: if false;
-      allow delete: if isSignedIn() && isValidInviteCode(inviteCode) && existing().ownerId == request.auth.uid;
+      allow delete: if isSignedIn() && isValidInviteCode(inviteCode) && (
+        existing().ownerId == request.auth.uid ||
+        isCrewAdmin(existing().crewId)
+      );
     }
 
     // ---- /crews/{crewId} ----
@@ -297,19 +316,26 @@ service cloud.firestore {
         incoming().ownerId == request.auth.uid &&
         incoming().memberUids.size() == 1 &&
         request.auth.uid in incoming().memberUids &&
+        (!('adminUids' in incoming()) || (incoming().adminUids.size() <= 1 && (incoming().adminUids.size() == 0 || request.auth.uid in incoming().adminUids))) &&
+        (!('bannedUids' in incoming()) || incoming().bannedUids.size() == 0) &&
         incoming().keys().hasAll(['ownerId', 'name', 'inviteCode', 'currencySymbol', 'memberUids', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['ownerId', 'name', 'inviteCode', 'currencySymbol', 'memberUids', 'createdAt', 'updatedAt']);
+        incoming().keys().hasOnly(['ownerId', 'name', 'inviteCode', 'currencySymbol', 'memberUids', 'adminUids', 'bannedUids', 'createdAt', 'updatedAt']);
 
       allow update: if isSignedIn() &&
         isValidId(crewId) &&
         isValidCrew(incoming()) &&
         incoming().ownerId == existing().ownerId &&
         incoming().createdAt == existing().createdAt && (
-          // Action 1: Owner updates crew settings or roster
+          // Action 1: Creator updates crew settings, invite code, members, admins, or bans
           (existing().ownerId == request.auth.uid &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'currencySymbol', 'inviteCode', 'memberUids', 'updatedAt'])) ||
-          // Action 2: Friend joins using verified invite claim written in same batch
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'currencySymbol', 'inviteCode', 'memberUids', 'adminUids', 'bannedUids', 'updatedAt'])) ||
+          // Action 1b: Co-admin updates crew settings, invite code, kicks, or bans (cannot touch adminUids or kick/ban owner)
+          ('adminUids' in existing() &&
+            request.auth.uid in existing().adminUids &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'currencySymbol', 'inviteCode', 'memberUids', 'bannedUids', 'updatedAt'])) ||
+          // Action 2: Non-banned friend joins using verified invite claim written in same batch
           (!(request.auth.uid in existing().memberUids) &&
+            (!('bannedUids' in existing()) || !(request.auth.uid in existing().bannedUids)) &&
             request.auth.uid in incoming().memberUids &&
             existing().memberUids.size() < 50 &&
             incoming().memberUids.size() == existing().memberUids.size() + 1 &&
@@ -320,9 +346,10 @@ service cloud.firestore {
           (request.auth.uid in existing().memberUids &&
             request.auth.uid != existing().ownerId &&
             !(request.auth.uid in incoming().memberUids) &&
+            (!('adminUids' in incoming()) || !(request.auth.uid in incoming().adminUids)) &&
             incoming().memberUids.size() == existing().memberUids.size() - 1 &&
             existing().memberUids.hasAll(incoming().memberUids) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'adminUids', 'updatedAt']))
         );
 
       allow delete: if isSignedIn() && isValidId(crewId) && existing().ownerId == request.auth.uid;
@@ -340,10 +367,12 @@ service cloud.firestore {
           incoming().keys().hasAll(['userId', 'code', 'createdAt']) &&
           incoming().keys().hasOnly(['userId', 'code', 'createdAt']) &&
           exists(/databases/$(database)/documents/crews/$(crewId)) &&
+          (!('bannedUids' in get(/databases/$(database)/documents/crews/$(crewId)).data) ||
+           !(request.auth.uid in get(/databases/$(database)/documents/crews/$(crewId)).data.bannedUids)) &&
           incoming().code == get(/databases/$(database)/documents/crews/$(crewId)).data.inviteCode;
 
         allow update: if false;
-        allow delete: if isSignedIn() && isValidId(claimUid) && (request.auth.uid == claimUid || isCrewOwner(crewId));
+        allow delete: if isSignedIn() && isValidId(claimUid) && (request.auth.uid == claimUid || isCrewAdmin(crewId));
       }
 
       // ---- Friends roster ----
@@ -359,10 +388,10 @@ service cloud.firestore {
           incoming().userId == existing().userId &&
           incoming().createdAt == existing().createdAt &&
           isCrewMember(crewId) &&
-          (existing().userId == request.auth.uid || isCrewOwner(crewId)) &&
+          (existing().userId == request.auth.uid || isCrewAdmin(crewId)) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nickname', 'emoji', 'roleTag', 'colorIndex', 'selfFlag', 'updatedAt']);
         allow delete: if isValidId(friendId) && isCrewMember(crewId) &&
-          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+          (existing().userId == request.auth.uid || isCrewAdmin(crewId));
       }
 
       // ---- Location Pings ----
@@ -378,10 +407,10 @@ service cloud.firestore {
           incoming().userId == existing().userId &&
           incoming().createdAt == existing().createdAt &&
           isCrewMember(crewId) &&
-          (existing().userId == request.auth.uid || isCrewOwner(crewId)) &&
+          (existing().userId == request.auth.uid || isCrewAdmin(crewId)) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['statusText', 'active', 'latitude', 'longitude', 'mapX', 'mapY', 'expiresAtMs', 'updatedAt']);
         allow delete: if isValidId(pingId) && isCrewMember(crewId) &&
-          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+          (existing().userId == request.auth.uid || isCrewAdmin(crewId));
       }
 
       // ---- Saved Spots ----
@@ -399,7 +428,7 @@ service cloud.firestore {
           isCrewMember(crewId) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'note', 'rating', 'updatedAt']);
         allow delete: if isValidId(spotId) && isCrewMember(crewId) &&
-          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+          (existing().userId == request.auth.uid || isCrewAdmin(crewId));
       }
 
       // ---- Memories Vault ----
@@ -415,10 +444,10 @@ service cloud.firestore {
           incoming().userId == existing().userId &&
           incoming().createdAt == existing().createdAt &&
           isCrewMember(crewId) &&
-          (existing().userId == request.auth.uid || isCrewOwner(crewId)) &&
+          (existing().userId == request.auth.uid || isCrewAdmin(crewId)) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'story', 'locationLabel', 'tag', 'photoUri', 'updatedAt']);
         allow delete: if isValidId(memoryId) && isCrewMember(crewId) &&
-          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+          (existing().userId == request.auth.uid || isCrewAdmin(crewId));
       }
 
       // ---- Quote Board ----
@@ -434,10 +463,10 @@ service cloud.firestore {
           incoming().userId == existing().userId &&
           incoming().createdAt == existing().createdAt &&
           isCrewMember(crewId) &&
-          (existing().userId == request.auth.uid || isCrewOwner(crewId)) &&
+          (existing().userId == request.auth.uid || isCrewAdmin(crewId)) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['quoteText', 'speakerName', 'contextNote', 'locationLabel', 'updatedAt']);
         allow delete: if isValidId(quoteId) && isCrewMember(crewId) &&
-          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+          (existing().userId == request.auth.uid || isCrewAdmin(crewId));
       }
 
       // ---- Inside Jokes ----
@@ -455,7 +484,7 @@ service cloud.firestore {
           isCrewMember(crewId) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['useCount', 'updatedAt']);
         allow delete: if isValidId(jokeId) && isCrewMember(crewId) &&
-          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+          (existing().userId == request.auth.uid || isCrewAdmin(crewId));
       }
 
       // ---- Time Capsules ----
@@ -475,7 +504,7 @@ service cloud.firestore {
           isCrewMember(crewId) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['opened', 'updatedAt']);
         allow delete: if isValidId(capsuleId) && isCrewMember(crewId) &&
-          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+          (existing().userId == request.auth.uid || isCrewAdmin(crewId));
       }
 
       // ---- Music Jams ----
@@ -495,7 +524,7 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['playing', 'updatedAt'])
           );
         allow delete: if isValidId(trackId) && isCrewMember(crewId) &&
-          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+          (existing().userId == request.auth.uid || isCrewAdmin(crewId));
       }
 
       // ---- Movie Nights ----
@@ -515,7 +544,7 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['watched', 'rating', 'crewReview', 'updatedAt'])
           );
         allow delete: if isValidId(movieId) && isCrewMember(crewId) &&
-          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+          (existing().userId == request.auth.uid || isCrewAdmin(crewId));
       }
 
       // ---- Polls ----
@@ -533,7 +562,7 @@ service cloud.firestore {
           isCrewMember(crewId) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['voteCounts', 'updatedAt']);
         allow delete: if isValidId(pollId) && isCrewMember(crewId) &&
-          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+          (existing().userId == request.auth.uid || isCrewAdmin(crewId));
       }
 
       // ---- Countdowns ----
@@ -549,10 +578,10 @@ service cloud.firestore {
           incoming().userId == existing().userId &&
           incoming().createdAt == existing().createdAt &&
           isCrewMember(crewId) &&
-          (existing().userId == request.auth.uid || isCrewOwner(crewId)) &&
+          (existing().userId == request.auth.uid || isCrewAdmin(crewId)) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'emoji', 'targetAtMs', 'updatedAt']);
         allow delete: if isValidId(countdownId) && isCrewMember(crewId) &&
-          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+          (existing().userId == request.auth.uid || isCrewAdmin(crewId));
       }
 
       // ---- Chat Messages ----
@@ -570,7 +599,7 @@ service cloud.firestore {
           isCrewMember(crewId) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'updatedAt']);
         allow delete: if isValidId(messageId) && isCrewMember(crewId) &&
-          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+          (existing().userId == request.auth.uid || isCrewAdmin(crewId));
       }
 
       // ---- Shared Expenses ----
@@ -586,10 +615,10 @@ service cloud.firestore {
           incoming().userId == existing().userId &&
           incoming().createdAt == existing().createdAt &&
           isCrewMember(crewId) &&
-          (existing().userId == request.auth.uid || isCrewOwner(crewId)) &&
+          (existing().userId == request.auth.uid || isCrewAdmin(crewId)) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'paidBy', 'amount', 'splitAmong', 'linkedPlace', 'updatedAt']);
         allow delete: if isValidId(expenseId) && isCrewMember(crewId) &&
-          (existing().userId == request.auth.uid || isCrewOwner(crewId));
+          (existing().userId == request.auth.uid || isCrewAdmin(crewId));
       }
     }
   }

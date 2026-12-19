@@ -103,7 +103,6 @@ import com.example.data.local.MovieNightEntity
 import com.example.data.local.PollEntity
 import com.example.data.music.MusicSearchResult
 import com.example.data.music.PreviewPlayerState
-import com.example.data.prefs.CrewPetKind
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
@@ -348,7 +347,6 @@ fun HangoutScreen(
                                     track = np,
                                     artworkUrl = cached?.artworkUrl,
                                     audioState = audioState,
-                                    petKind = uiState.settings.petKind,
                                     onToggleAudio = { viewModel.toggleJamPreview(np, context) },
                                     onStop = {
                                         viewModel.stopAudioPreview()
@@ -760,7 +758,6 @@ private fun NowPlayingJamCard(
     track: JamTrackEntity,
     artworkUrl: String?,
     audioState: PreviewPlayerState,
-    petKind: CrewPetKind,
     onToggleAudio: () -> Unit,
     onStop: () -> Unit,
     onOpenSpotify: () -> Unit,
