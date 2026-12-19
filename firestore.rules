@@ -595,9 +595,16 @@ service cloud.firestore {
           isCrewMember(crewId);
         allow update: if isSignedIn() && isValidId(messageId) && isValidMessage(incoming()) &&
           incoming().userId == existing().userId &&
+          incoming().senderName == existing().senderName &&
+          incoming().senderEmoji == existing().senderEmoji &&
+          incoming().kind == existing().kind &&
+          incoming().refLabel == existing().refLabel &&
           incoming().createdAt == existing().createdAt &&
-          isCrewMember(crewId) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'updatedAt']);
+          isCrewMember(crewId) && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'updatedAt']) ||
+            (existing().userId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['content', 'updatedAt']))
+          );
         allow delete: if isValidId(messageId) && isCrewMember(crewId) &&
           (existing().userId == request.auth.uid || isCrewAdmin(crewId));
       }

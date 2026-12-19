@@ -3,6 +3,7 @@ package com.example
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -11,6 +12,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import com.google.firebase.FirebaseApp
 import org.junit.Before
 import org.junit.Rule
@@ -66,8 +70,55 @@ class CrewPinLaunchRobolectricTest {
 
         composeRule.onNodeWithTag("chat_attach_toggle").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_quick_camera").assertIsDisplayed()
-        composeRule.onNodeWithTag("chat_lazy_column").performScrollToNode(hasTestTag("chat_date_divider"))
-        composeRule.onAllNodesWithTag("chat_date_divider").onFirst().assertIsDisplayed()
+        // Recent messages (< 2 weeks old) do not display a date divider
+        composeRule.onNodeWithTag("chat_date_divider").assertDoesNotExist()
+
+        // Tapping a message bubble shows the quick reaction bar and allows reacting via quick emojis or full picker
+        composeRule.onNodeWithTag("chat_lazy_column").performScrollToNode(hasTestTag("chat_message_row_msg1"))
+        composeRule.onNodeWithTag("chat_message_row_msg1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_quick_reaction_bar_msg1").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_more_reactions_msg1").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_emoji_picker_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_picker_emoji_🎉").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_reaction_chip_msg1_🎉").assertIsDisplayed()
+
+        // Holding a member's message opens the action sheet with emoji reactions + admin moderation + delete
+        composeRule.onNodeWithTag("chat_message_row_msg1").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("message_action_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("message_action_more_reactions").assertIsDisplayed()
+        composeRule.onNodeWithTag("message_action_delete").assertIsDisplayed()
+        composeRule.onNodeWithTag("message_action_kick").assertIsDisplayed()
+        composeRule.onNodeWithTag("message_action_ban").assertIsDisplayed()
+        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        composeRule.waitForIdle()
+
+        // Send a message as Guest, hold it, and verify Edit + Delete are shown and editing works
+        composeRule.onNodeWithTag("crew_chat_input").performTextInput("Quick test ping")
+        composeRule.onNodeWithTag("crew_chat_send").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Quick test ping").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("message_action_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("message_action_edit").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("edit_message_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("edit_message_input").performTextReplacement("Edited test ping")
+        composeRule.onNodeWithTag("edit_message_save_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Edited test ping").assertIsDisplayed()
+
+        // Holding a member's status chip opens the profile moderation sheet for admin
+        composeRule.onNodeWithTag("member_status_chip_Maya").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("member_action_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("member_action_kick").assertIsDisplayed()
+        composeRule.onNodeWithTag("member_action_ban").assertIsDisplayed()
+        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("nav_map").performClick()
         composeRule.waitForIdle()

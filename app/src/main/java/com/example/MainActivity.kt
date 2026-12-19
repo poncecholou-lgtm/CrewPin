@@ -1,5 +1,7 @@
 package com.example
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -40,9 +42,25 @@ import java.util.Currency
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    private var pendingSpotifyCallbackUri by mutableStateOf<Uri?>(null)
+
+    private fun handleIncomingSpotifyIntent(incoming: Intent?) {
+        val data = incoming?.data ?: return
+        if (data.scheme == "crewpin" && data.host == "spotify-callback") {
+            pendingSpotifyCallbackUri = data
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingSpotifyIntent(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleIncomingSpotifyIntent(intent)
         runCatching {
             if (FirebaseApp.getApps(this).isEmpty()) {
                 FirebaseApp.initializeApp(this)
@@ -106,6 +124,11 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             )
+                            LaunchedEffect(pendingSpotifyCallbackUri) {
+                                val uri = pendingSpotifyCallbackUri ?: return@LaunchedEffect
+                                pendingSpotifyCallbackUri = null
+                                crewViewModel.handleSpotifyAuthCallback(uri)
+                            }
                             CrewPinApp(viewModel = crewViewModel)
                         }
                     }
@@ -131,6 +154,11 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             )
+                            LaunchedEffect(pendingSpotifyCallbackUri) {
+                                val uri = pendingSpotifyCallbackUri ?: return@LaunchedEffect
+                                pendingSpotifyCallbackUri = null
+                                guestViewModel.handleSpotifyAuthCallback(uri)
+                            }
                             CrewPinApp(
                                 viewModel = guestViewModel,
                                 onExitGuestMode = { isGuestMode = false }

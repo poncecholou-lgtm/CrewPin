@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.Dispatchers
@@ -146,6 +147,15 @@ class CrewPreferencesRepository(private val context: Context) {
         val STREAK_COUNT = intPreferencesKey("crew_streak_count")
         val LAST_CHECK_IN_DAY = stringPreferencesKey("crew_last_check_in_day")
         val BINGO_CHECKED_CSV = stringPreferencesKey("crew_bingo_checked_csv")
+        val SPOTIFY_ACCESS_TOKEN = stringPreferencesKey("spotify_oauth_access_token")
+        val SPOTIFY_REFRESH_TOKEN = stringPreferencesKey("spotify_oauth_refresh_token")
+        val SPOTIFY_EXPIRES_AT_MS = longPreferencesKey("spotify_oauth_expires_at_ms")
+        val SPOTIFY_USER_ID = stringPreferencesKey("spotify_oauth_user_id")
+        val SPOTIFY_DISPLAY_NAME = stringPreferencesKey("spotify_oauth_display_name")
+        val SPOTIFY_PROFILE_URL = stringPreferencesKey("spotify_oauth_profile_url")
+        val SPOTIFY_PKCE_VERIFIER = stringPreferencesKey("spotify_pkce_verifier")
+        val SPOTIFY_PKCE_STATE = stringPreferencesKey("spotify_pkce_state")
+        val SPOTIFY_AUTO_STREAM_SYNC = booleanPreferencesKey("spotify_auto_stream_sync")
     }
 
     val settings: Flow<CrewSettings> = context.crewDataStore.data.map { prefs ->
@@ -393,5 +403,68 @@ class CrewPreferencesRepository(private val context: Context) {
             prefs[Keys.LAST_CHECK_IN_DAY] = next.lastCheckInDay
             prefs[Keys.BINGO_CHECKED_CSV] = next.bingoCheckedCsv
         }
+    }
+
+    val spotifyAuthFlow: Flow<com.example.data.music.SpotifyTokenSession> = context.crewDataStore.data.map { prefs ->
+        com.example.data.music.SpotifyTokenSession(
+            accessToken = prefs[Keys.SPOTIFY_ACCESS_TOKEN] ?: "",
+            refreshToken = prefs[Keys.SPOTIFY_REFRESH_TOKEN] ?: "",
+            expiresAtMs = prefs[Keys.SPOTIFY_EXPIRES_AT_MS] ?: 0L,
+            userId = prefs[Keys.SPOTIFY_USER_ID] ?: "",
+            displayName = prefs[Keys.SPOTIFY_DISPLAY_NAME] ?: "",
+            profileUrl = prefs[Keys.SPOTIFY_PROFILE_URL] ?: ""
+        )
+    }
+
+    val spotifyAutoStreamSyncFlow: Flow<Boolean> = context.crewDataStore.data.map { prefs ->
+        prefs[Keys.SPOTIFY_AUTO_STREAM_SYNC] ?: true
+    }
+
+    suspend fun saveSpotifyPkcePending(verifier: String, state: String) {
+        context.crewDataStore.edit { prefs ->
+            prefs[Keys.SPOTIFY_PKCE_VERIFIER] = verifier
+            prefs[Keys.SPOTIFY_PKCE_STATE] = state
+        }
+    }
+
+    suspend fun consumeSpotifyPkcePending(): Pair<String, String> {
+        var out = "" to ""
+        context.crewDataStore.edit { prefs ->
+            out = (prefs[Keys.SPOTIFY_PKCE_VERIFIER] ?: "") to (prefs[Keys.SPOTIFY_PKCE_STATE] ?: "")
+            prefs.remove(Keys.SPOTIFY_PKCE_VERIFIER)
+            prefs.remove(Keys.SPOTIFY_PKCE_STATE)
+        }
+        return out
+    }
+
+    suspend fun saveSpotifySession(session: com.example.data.music.SpotifyTokenSession) {
+        context.crewDataStore.edit { prefs ->
+            prefs[Keys.SPOTIFY_ACCESS_TOKEN] = session.accessToken
+            prefs[Keys.SPOTIFY_REFRESH_TOKEN] = session.refreshToken
+            prefs[Keys.SPOTIFY_EXPIRES_AT_MS] = session.expiresAtMs
+            if (session.userId.isNotBlank()) prefs[Keys.SPOTIFY_USER_ID] = session.userId
+            if (session.displayName.isNotBlank()) prefs[Keys.SPOTIFY_DISPLAY_NAME] = session.displayName
+            if (session.profileUrl.isNotBlank()) {
+                prefs[Keys.SPOTIFY_PROFILE_URL] = session.profileUrl
+                prefs[Keys.SPOTIFY_ACCOUNT] = session.profileUrl
+            }
+        }
+    }
+
+    suspend fun clearSpotifySession() {
+        context.crewDataStore.edit { prefs ->
+            prefs.remove(Keys.SPOTIFY_ACCESS_TOKEN)
+            prefs.remove(Keys.SPOTIFY_REFRESH_TOKEN)
+            prefs.remove(Keys.SPOTIFY_EXPIRES_AT_MS)
+            prefs.remove(Keys.SPOTIFY_USER_ID)
+            prefs.remove(Keys.SPOTIFY_DISPLAY_NAME)
+            prefs.remove(Keys.SPOTIFY_PROFILE_URL)
+            prefs.remove(Keys.SPOTIFY_PKCE_VERIFIER)
+            prefs.remove(Keys.SPOTIFY_PKCE_STATE)
+        }
+    }
+
+    suspend fun setSpotifyAutoStreamSync(enabled: Boolean) {
+        context.crewDataStore.edit { it[Keys.SPOTIFY_AUTO_STREAM_SYNC] = enabled }
     }
 }

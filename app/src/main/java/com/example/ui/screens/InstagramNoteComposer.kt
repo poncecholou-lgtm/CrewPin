@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
@@ -37,9 +38,13 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Mood
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -68,24 +74,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import com.example.data.music.MusicSearchResult
+import com.example.data.music.PreviewPlayerState
 import com.example.data.prefs.PresenceStatus
 import com.example.ui.CrewMemberPresence
+import com.example.ui.NoteMusicPickerUiState
+import com.example.ui.SpotifyAuthUiState
 import com.example.ui.theme.DiscordBlurple
 import com.example.ui.theme.LavenderPop
 import com.example.ui.theme.MintPulse
 import com.example.ui.theme.SoftRose
+import com.example.ui.theme.SpotifyGreen
 import com.example.ui.theme.SunsetCoral
 
 private val NOTE_REPLY_QUICK_EMOJIS = listOf("😂", "😍", "😭", "🔥", "❤️")
-
-private val CHILL_SONG_SUGGESTIONS = listOf(
-    "Lofi Rain & Keys",
-    "Midnight Coffee Shop",
-    "Late Night Drive",
-    "Soft Sunset Acoustic",
-    "Rainy Window Beats",
-    "Golden Hour Synth"
-)
 
 private enum class ComposerSheetMode { NONE, MUSIC, TAG_LOCATION, STATUS, AUDIENCE }
 
@@ -104,6 +107,13 @@ fun InstagramNoteComposerDialog(
     initialCategory: String = "Life",
     currentStatus: PresenceStatus = PresenceStatus.ONLINE,
     members: List<String> = emptyList(),
+    spotifyState: SpotifyAuthUiState = SpotifyAuthUiState(),
+    musicPickerState: NoteMusicPickerUiState = NoteMusicPickerUiState(),
+    audioState: PreviewPlayerState = PreviewPlayerState(),
+    onOpenMusicPicker: () -> Unit = {},
+    onSearchSongs: (String) -> Unit = {},
+    onPreviewSong: (MusicSearchResult) -> Unit = {},
+    onConnectSpotify: (() -> Unit)? = null,
     onShareNote: (text: String, category: String, author: String, status: PresenceStatus) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -112,6 +122,7 @@ fun InstagramNoteComposerDialog(
     var selectedStatus by remember(currentStatus) { mutableStateOf(currentStatus) }
     var selectedAuthor by remember(authorName) { mutableStateOf(authorName) }
     var attachedSong by remember { mutableStateOf("") }
+    var songQuery by remember { mutableStateOf("") }
     var attachedLocation by remember { mutableStateOf("") }
     var activeSheet by remember { mutableStateOf(ComposerSheetMode.NONE) }
     var showDiscardConfirm by remember { mutableStateOf(false) }
@@ -379,7 +390,12 @@ fun InstagramNoteComposerDialog(
                             contentDescription = "Attach music",
                             selected = attachedSong.isNotBlank() || activeSheet == ComposerSheetMode.MUSIC,
                             onClick = {
-                                activeSheet = if (activeSheet == ComposerSheetMode.MUSIC) ComposerSheetMode.NONE else ComposerSheetMode.MUSIC
+                                if (activeSheet == ComposerSheetMode.MUSIC) {
+                                    activeSheet = ComposerSheetMode.NONE
+                                } else {
+                                    activeSheet = ComposerSheetMode.MUSIC
+                                    onOpenMusicPicker()
+                                }
                             },
                             modifier = Modifier.testTag("note_tool_music")
                         )
@@ -421,31 +437,256 @@ fun InstagramNoteComposerDialog(
                             ) {
                                 when (activeSheet) {
                                     ComposerSheetMode.MUSIC -> {
-                                        Text(
-                                            text = "Attach a song",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        OutlinedTextField(
-                                            value = attachedSong,
-                                            onValueChange = { attachedSong = it.take(48) },
-                                            placeholder = { Text("Song title or artist") },
-                                            singleLine = true,
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            CHILL_SONG_SUGGESTIONS.forEach { song ->
-                                                FilterChip(
-                                                    selected = attachedSong == song,
-                                                    onClick = {
-                                                        attachedSong = if (attachedSong == song) "" else song
-                                                    },
-                                                    label = { Text("🎵 $song", maxLines = 1) }
+                                            Text(
+                                                text = "Pick a song",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            if (spotifyState.isConnected) {
+                                                Text(
+                                                    text = "🟢 Spotify Linked",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = SpotifyGreen,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            } else if (onConnectSpotify != null) {
+                                                TextButton(
+                                                    onClick = onConnectSpotify,
+                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text("Connect Spotify", color = SpotifyGreen, style = MaterialTheme.typography.labelSmall)
+                                                }
+                                            }
+                                        }
+
+                                        spotifyState.currentlyPlaying?.let { liveSp ->
+                                            val label = "${liveSp.title} — ${liveSp.artist}"
+                                            Surface(
+                                                onClick = {
+                                                    attachedSong = label.take(64)
+                                                    activeSheet = ComposerSheetMode.NONE
+                                                },
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = SpotifyGreen.copy(alpha = 0.14f),
+                                                border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.55f)),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("note_spotify_live_pick")
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    if (!liveSp.artworkUrl.isNullOrBlank()) {
+                                                        AsyncImage(
+                                                            model = liveSp.artworkUrl,
+                                                            contentDescription = liveSp.title,
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier
+                                                                .size(40.dp)
+                                                                .clip(RoundedCornerShape(8.dp))
+                                                        )
+                                                    } else {
+                                                        Icon(
+                                                            imageVector = Icons.Default.MusicNote,
+                                                            contentDescription = null,
+                                                            tint = SpotifyGreen,
+                                                            modifier = Modifier.size(28.dp)
+                                                        )
+                                                    }
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = if (liveSp.isPlaying) "Listening on Spotify now" else "Paused on Spotify",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = SpotifyGreen,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                        Text(
+                                                            text = liveSp.title,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = liveSp.artist,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = "Attach",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = SpotifyGreen,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        OutlinedTextField(
+                                            value = songQuery,
+                                            onValueChange = {
+                                                songQuery = it.take(48)
+                                                onSearchSongs(songQuery)
+                                            },
+                                            leadingIcon = {
+                                                Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            },
+                                            trailingIcon = if (songQuery.isNotBlank()) {
+                                                {
+                                                    IconButton(onClick = {
+                                                        songQuery = ""
+                                                        onSearchSongs("")
+                                                    }) {
+                                                        Icon(Icons.Default.Close, contentDescription = "Clear search")
+                                                    }
+                                                }
+                                            } else null,
+                                            placeholder = { Text("Search songs or artists…") },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("note_song_search_input")
+                                        )
+
+                                        val tracksToShow = if (songQuery.isNotBlank()) {
+                                            musicPickerState.results
+                                        } else {
+                                            musicPickerState.suggestions
+                                        }
+                                        val isBusy = if (songQuery.isNotBlank()) {
+                                            musicPickerState.isSearching
+                                        } else {
+                                            musicPickerState.isLoadingSuggestions
+                                        }
+
+                                        if (isBusy) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 8.dp),
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    text = "Finding songs…",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
+                                        } else if (tracksToShow.isNotEmpty()) {
+                                            Text(
+                                                text = when {
+                                                    songQuery.isNotBlank() -> "Search Results"
+                                                    spotifyState.isConnected && spotifyState.recentTracks.isNotEmpty() -> "Your Recent Spotify Songs"
+                                                    else -> "Trending Songs"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(max = 220.dp)
+                                                    .verticalScroll(rememberScrollState()),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                tracksToShow.forEach { track ->
+                                                    val label = "${track.title} — ${track.artist}"
+                                                    val selected = attachedSong == label
+                                                    val previewPlaying = audioState.activeTrackId == "note_${track.id}" &&
+                                                        (audioState.isPlaying || audioState.isBuffering)
+                                                    Surface(
+                                                        onClick = {
+                                                            attachedSong = label.take(64)
+                                                            activeSheet = ComposerSheetMode.NONE
+                                                        },
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        color = if (selected) {
+                                                            MaterialTheme.colorScheme.primaryContainer
+                                                        } else {
+                                                            MaterialTheme.colorScheme.surfaceContainer
+                                                        },
+                                                        border = if (selected) {
+                                                            BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                                                        } else null,
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                        ) {
+                                                            if (!track.artworkUrl.isNullOrBlank()) {
+                                                                AsyncImage(
+                                                                    model = track.artworkUrl,
+                                                                    contentDescription = track.title,
+                                                                    contentScale = ContentScale.Crop,
+                                                                    modifier = Modifier
+                                                                        .size(38.dp)
+                                                                        .clip(RoundedCornerShape(8.dp))
+                                                                )
+                                                            } else {
+                                                                Surface(
+                                                                    shape = RoundedCornerShape(8.dp),
+                                                                    color = SoftRose.copy(alpha = 0.16f),
+                                                                    modifier = Modifier.size(38.dp)
+                                                                ) {
+                                                                    Box(contentAlignment = Alignment.Center) {
+                                                                        Icon(
+                                                                            Icons.Default.MusicNote,
+                                                                            contentDescription = null,
+                                                                            tint = SoftRose,
+                                                                            modifier = Modifier.size(18.dp)
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                Text(
+                                                                    text = track.title,
+                                                                    style = MaterialTheme.typography.bodySmall,
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis
+                                                                )
+                                                                Text(
+                                                                    text = track.artist,
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis
+                                                                )
+                                                            }
+                                                            IconButton(onClick = { onPreviewSong(track) }) {
+                                                                Icon(
+                                                                    imageVector = if (previewPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                                                    contentDescription = if (previewPlaying) "Pause preview" else "Preview song",
+                                                                    tint = MaterialTheme.colorScheme.primary
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else if (songQuery.isNotBlank()) {
+                                            Text(
+                                                text = "No matching tracks found — check your connection or try another search.",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
                                     }
 

@@ -1141,6 +1141,14 @@ class CrewPinRepository(
         return updateDoc(crewId, "messages", message.id, mapOf("reactions" to current))
     }
 
+    suspend fun editChatMessage(crewId: String, id: String, newContent: String): Result<Unit> {
+        val clean = newContent.trim().take(1000)
+        if (clean.isBlank()) {
+            return Result.failure(IllegalArgumentException("Message cannot be empty."))
+        }
+        return updateDoc(crewId, "messages", id, mapOf("content" to clean))
+    }
+
     suspend fun deleteChatMessage(crewId: String, id: String): Result<Unit> = deleteDoc(crewId, "messages", id)
 
     // ---- Expenses ----

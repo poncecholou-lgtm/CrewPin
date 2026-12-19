@@ -531,6 +531,19 @@ class GuestCrewPinStore(defaultCurrency: String) {
         }
     }
 
+    fun editChatMessage(id: String, newContent: String) {
+        val clean = newContent.trim().take(1000)
+        if (clean.isBlank()) return
+        _messages.update { list ->
+            list.map { msg ->
+                if (msg.id == id && msg.content != clean) {
+                    val editTimeMs = maxOf(System.currentTimeMillis(), msg.createdAtMs + 3_000L)
+                    msg.copy(content = clean, updatedAt = com.google.firebase.Timestamp(java.util.Date(editTimeMs)))
+                } else msg
+            }
+        }
+    }
+
     fun deleteChatMessage(id: String) = _messages.update { list -> list.filterNot { it.id == id } }
 
     fun addExpense(title: String, paidBy: String, paidByEmoji: String, amount: Double, splitAmong: List<String>, linkedPlace: String, currencySymbol: String) {

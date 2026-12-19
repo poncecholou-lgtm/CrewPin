@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.firebase.unwrapFirestoreError
@@ -13,6 +14,10 @@ import com.example.data.music.MusicSearchRepository
 import com.example.data.music.MusicSearchResult
 import com.example.data.music.PreviewPlayerState
 import com.example.data.music.SoundtripAudioPlayer
+import com.example.data.music.SpotifyAuthService
+import com.example.data.music.SpotifyNowPlayingTrack
+import com.example.data.music.SpotifyTokenSession
+import com.example.data.music.SpotifyUnauthorizedException
 import com.example.data.prefs.AppBackgroundStyle
 import com.example.data.prefs.AppThemeMode
 import com.example.data.prefs.CrewPetKind
@@ -25,6 +30,9 @@ import com.example.data.repository.GuestCrewPinStore
 import com.example.data.repository.SettlementTransfer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -130,6 +138,7 @@ data class CrewPinUiState(
 
                 if (isMe) {
                     CrewMemberPresence(
+                        userId = currentUserId,
                         name = name,
                         emoji = settings.myEmoji,
                         photoUri = settings.profilePhotoUri.takeIf { it.isNotBlank() },
@@ -141,7 +150,12 @@ data class CrewPinUiState(
                     )
                 } else {
                     val resolvedStatus = parsedFromMsg ?: PresenceStatus.ONLINE
+                    val resolvedUid = latestStatusMsg?.userId?.takeIf { it.isNotBlank() }
+                        ?: chatMessages.lastOrNull { it.senderName == name && it.userId.isNotBlank() }?.userId
+                        ?: friend?.id
+                        ?: ""
                     CrewMemberPresence(
+                        userId = resolvedUid,
                         name = name,
                         emoji = friend?.emoji ?: latestStatusMsg?.senderEmoji ?: "😄",
                         photoUri = null,
@@ -157,6 +171,7 @@ data class CrewPinUiState(
 }
 
 data class CrewMemberPresence(
+    val userId: String = "",
     val name: String,
     val emoji: String,
     val photoUri: String?,
@@ -204,6 +219,27 @@ data class ActiveAudioMeta(
     val artworkUrl: String? = null
 )
 
+data class SpotifyAuthUiState(
+    val isConfigured: Boolean = false,
+    val isConnected: Boolean = false,
+    val isAuthorizing: Boolean = false,
+    val isSyncing: Boolean = false,
+    val displayName: String = "",
+    val profileUrl: String = "",
+    val autoStreamSync: Boolean = true,
+    val currentlyPlaying: SpotifyNowPlayingTrack? = null,
+    val recentTracks: List<MusicSearchResult> = emptyList(),
+    val statusNote: String? = null
+)
+
+data class NoteMusicPickerUiState(
+    val query: String = "",
+    val isSearching: Boolean = false,
+    val results: List<MusicSearchResult> = emptyList(),
+    val isLoadingSuggestions: Boolean = false,
+    val suggestions: List<MusicSearchResult> = emptyList()
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class CrewPinViewModel(
     private val repository: CrewPinRepository?,
@@ -213,7 +249,8 @@ class CrewPinViewModel(
     private val guestStore: GuestCrewPinStore? = null,
     private val prefsRepo: CrewPreferencesRepository? = null,
     private val musicRepository: MusicSearchRepository = MusicSearchRepository(),
-    private val audioPlayer: SoundtripAudioPlayer = SoundtripAudioPlayer()
+    private val audioPlayer: SoundtripAudioPlayer = SoundtripAudioPlayer(),
+    private val spotifyAuthService: SpotifyAuthService = SpotifyAuthService()
 ) : ViewModel() {
 
     private val isGuestMode: Boolean = guestStore != null
@@ -243,6 +280,20 @@ class CrewPinViewModel(
 
     private val _activeAudioMeta = MutableStateFlow<ActiveAudioMeta?>(null)
     val activeAudioMeta: StateFlow<ActiveAudioMeta?> = _activeAudioMeta.asStateFlow()
+
+    private val _spotifyAuthState = MutableStateFlow(
+        SpotifyAuthUiState(isConfigured = spotifyAuthService.isConfigured())
+    )
+    val spotifyAuthState: StateFlow<SpotifyAuthUiState> = _spotifyAuthState.asStateFlow()
+
+    private val _noteMusicPickerState = MutableStateFlow(NoteMusicPickerUiState())
+    val noteMusicPickerState: StateFlow<NoteMusicPickerUiState> = _noteMusicPickerState.asStateFlow()
+
+    private var spotifyTokenSession: SpotifyTokenSession = SpotifyTokenSession("", "", 0L)
+    private var inMemoryPkceVerifier: String = ""
+    private var inMemoryPkceState: String = ""
+    private var lastAutoBroadcastSpotifyKey: String? = null
+    private var spotifyPollJob: Job? = null
 
     private var appContext: Context? = null
 
@@ -501,6 +552,28 @@ class CrewPinViewModel(
                     if (_chartHitsState.value.hits.isEmpty() && !_chartHitsState.value.isLoading) {
                         _chartHitsState.update { it.copy(regionCode = prefs.preferredHitsRegion) }
                     }
+                }
+            }
+            viewModelScope.launch {
+                prefsRepo.spotifyAutoStreamSyncFlow.collect { enabled ->
+                    _spotifyAuthState.update { it.copy(autoStreamSync = enabled) }
+                    restartSpotifySyncLoop()
+                }
+            }
+            viewModelScope.launch {
+                prefsRepo.spotifyAuthFlow.collect { session ->
+                    spotifyTokenSession = session
+                    _spotifyAuthState.update {
+                        it.copy(
+                            isConfigured = spotifyAuthService.isConfigured(),
+                            isConnected = session.isConnected,
+                            displayName = session.displayName,
+                            profileUrl = session.profileUrl,
+                            currentlyPlaying = if (session.isConnected) it.currentlyPlaying else null,
+                            recentTracks = if (session.isConnected) it.recentTracks else emptyList()
+                        )
+                    }
+                    restartSpotifySyncLoop()
                 }
             }
         }
@@ -1138,6 +1211,336 @@ class CrewPinViewModel(
             }
         }
         snackbarFlow.value = "Saved music profile & links"
+    }
+
+    fun connectSpotifyWithAuth(context: Context) {
+        appContext = context.applicationContext
+        if (!spotifyAuthService.isConfigured()) {
+            val msg = "Add SPOTIFY_CLIENT_ID in AI Studio Secrets (redirect URI: crewpin://spotify-callback) to enable real Spotify login."
+            _spotifyAuthState.update { it.copy(statusNote = msg) }
+            snackbarFlow.value = msg
+            return
+        }
+        val verifier = spotifyAuthService.generateCodeVerifier()
+        val state = spotifyAuthService.generateState()
+        inMemoryPkceVerifier = verifier
+        inMemoryPkceState = state
+        viewModelScope.launch {
+            prefsRepo?.saveSpotifyPkcePending(verifier, state)
+            spotifyAuthService.launchSpotifyAuth(context, verifier, state)
+                .onFailure { err ->
+                    snackbarFlow.value = err.localizedMessage ?: "Could not open Spotify sign-in"
+                }
+        }
+    }
+
+    fun handleSpotifyAuthCallback(uri: Uri) {
+        val err = uri.getQueryParameter("error")
+        if (!err.isNullOrBlank()) {
+            snackbarFlow.value = "Spotify login cancelled ($err)"
+            return
+        }
+        val code = uri.getQueryParameter("code")
+        if (code.isNullOrBlank()) return
+        val callbackState = uri.getQueryParameter("state").orEmpty()
+
+        _spotifyAuthState.update { it.copy(isAuthorizing = true, statusNote = null) }
+        viewModelScope.launch {
+            val (storedVerifier, storedState) = prefsRepo?.consumeSpotifyPkcePending() ?: ("" to "")
+            val verifier = storedVerifier.ifBlank { inMemoryPkceVerifier }
+            val expectedState = storedState.ifBlank { inMemoryPkceState }
+            inMemoryPkceVerifier = ""
+            inMemoryPkceState = ""
+
+            if (verifier.isBlank() || (expectedState.isNotBlank() && expectedState != callbackState)) {
+                _spotifyAuthState.update {
+                    it.copy(isAuthorizing = false, statusNote = "Spotify sign-in expired. Please try connecting again.")
+                }
+                snackbarFlow.value = "Spotify sign-in expired. Please try again."
+                return@launch
+            }
+
+            spotifyAuthService.exchangeCodeForToken(code, verifier)
+                .onSuccess { rawSession ->
+                    val profile = spotifyAuthService.fetchCurrentUser(rawSession.accessToken).getOrNull()
+                    val fullSession = rawSession.copy(
+                        userId = profile?.id.orEmpty(),
+                        displayName = profile?.displayName ?: "Spotify Listener",
+                        profileUrl = profile?.profileUrl.orEmpty()
+                    )
+                    spotifyTokenSession = fullSession
+                    prefsRepo?.saveSpotifySession(fullSession)
+                    if (!fullSession.profileUrl.isNullOrBlank()) {
+                        musicProfileFlow.update { it.copy(spotifyAccount = fullSession.profileUrl) }
+                    }
+                    _spotifyAuthState.update {
+                        it.copy(
+                            isConfigured = true,
+                            isConnected = true,
+                            isAuthorizing = false,
+                            displayName = fullSession.displayName,
+                            profileUrl = fullSession.profileUrl,
+                            statusNote = "Connected as ${fullSession.displayName}"
+                        )
+                    }
+                    snackbarFlow.value = "Connected Spotify as ${fullSession.displayName}!"
+                    loadSpotifyRecentTracks()
+                    pollSpotifyPlaybackOnce(autoBroadcast = _spotifyAuthState.value.autoStreamSync, showFeedback = false)
+                    restartSpotifySyncLoop()
+                }
+                .onFailure { failure ->
+                    _spotifyAuthState.update {
+                        it.copy(
+                            isAuthorizing = false,
+                            statusNote = failure.localizedMessage ?: "Couldn't complete Spotify sign-in"
+                        )
+                    }
+                    snackbarFlow.value = failure.localizedMessage ?: "Couldn't connect Spotify"
+                }
+        }
+    }
+
+    fun disconnectSpotifyAuth() {
+        spotifyPollJob?.cancel()
+        spotifyPollJob = null
+        lastAutoBroadcastSpotifyKey = null
+        spotifyTokenSession = SpotifyTokenSession("", "", 0L)
+        _spotifyAuthState.update {
+            it.copy(
+                isConnected = false,
+                isSyncing = false,
+                displayName = "",
+                profileUrl = "",
+                currentlyPlaying = null,
+                recentTracks = emptyList(),
+                statusNote = null
+            )
+        }
+        viewModelScope.launch {
+            prefsRepo?.clearSpotifySession()
+        }
+        snackbarFlow.value = "Disconnected Spotify"
+    }
+
+    fun setSpotifyAutoStreamSync(enabled: Boolean) {
+        _spotifyAuthState.update { it.copy(autoStreamSync = enabled) }
+        viewModelScope.launch {
+            prefsRepo?.setSpotifyAutoStreamSync(enabled)
+        }
+        restartSpotifySyncLoop()
+    }
+
+    fun refreshSpotifyNowPlaying(manual: Boolean = true) {
+        if (!spotifyTokenSession.isConnected) {
+            if (manual) snackbarFlow.value = "Connect Spotify first to sync what you're listening to"
+            return
+        }
+        viewModelScope.launch {
+            pollSpotifyPlaybackOnce(autoBroadcast = _spotifyAuthState.value.autoStreamSync, showFeedback = manual)
+        }
+    }
+
+    private fun restartSpotifySyncLoop() {
+        spotifyPollJob?.cancel()
+        if (!spotifyTokenSession.isConnected) return
+        spotifyPollJob = viewModelScope.launch {
+            loadSpotifyRecentTracks()
+            while (isActive && spotifyTokenSession.isConnected) {
+                pollSpotifyPlaybackOnce(autoBroadcast = _spotifyAuthState.value.autoStreamSync, showFeedback = false)
+                if (!_spotifyAuthState.value.autoStreamSync) break
+                delay(8_000L)
+            }
+        }
+    }
+
+    private suspend fun ensureValidSpotifyToken(forceRefresh: Boolean = false): String? {
+        val current = spotifyTokenSession
+        if (!current.isConnected) return null
+        if (!forceRefresh && !current.isExpired()) return current.accessToken
+        val refreshed = spotifyAuthService.refreshAccessToken(current.refreshToken).getOrNull() ?: return null
+        val merged = refreshed.copy(
+            userId = current.userId,
+            displayName = current.displayName,
+            profileUrl = current.profileUrl
+        )
+        spotifyTokenSession = merged
+        prefsRepo?.saveSpotifySession(merged)
+        return merged.accessToken
+    }
+
+    private suspend fun loadSpotifyRecentTracks() {
+        val token = ensureValidSpotifyToken() ?: return
+        val recentResult = spotifyAuthService.fetchRecentlyPlayed(token, limit = 10)
+        val tracks = if (recentResult.exceptionOrNull() is SpotifyUnauthorizedException) {
+            val fresh = ensureValidSpotifyToken(forceRefresh = true) ?: return
+            spotifyAuthService.fetchRecentlyPlayed(fresh, limit = 10).getOrNull()
+        } else {
+            recentResult.getOrNull()
+        } ?: return
+        _spotifyAuthState.update { it.copy(recentTracks = tracks) }
+    }
+
+    private suspend fun pollSpotifyPlaybackOnce(autoBroadcast: Boolean, showFeedback: Boolean = false) {
+        val token = ensureValidSpotifyToken() ?: return
+        _spotifyAuthState.update { it.copy(isSyncing = true) }
+        val result = spotifyAuthService.fetchCurrentlyPlaying(token).let { res ->
+            if (res.exceptionOrNull() is SpotifyUnauthorizedException) {
+                val fresh = ensureValidSpotifyToken(forceRefresh = true)
+                if (fresh != null) spotifyAuthService.fetchCurrentlyPlaying(fresh) else res
+            } else res
+        }
+        result.onSuccess { track ->
+            _spotifyAuthState.update { it.copy(isSyncing = false, currentlyPlaying = track) }
+            if (track != null && track.isPlaying && autoBroadcast) {
+                val key = "${track.trackId}|${track.title}|${track.artist}"
+                if (key != lastAutoBroadcastSpotifyKey || showFeedback) {
+                    lastAutoBroadcastSpotifyKey = key
+                    broadcastSpotifyTrackAutomatically(track, showFeedback)
+                }
+            } else if (showFeedback) {
+                snackbarFlow.value = if (track == null) {
+                    "Nothing playing on Spotify right now — start a song in Spotify!"
+                } else {
+                    "Spotify is paused on \"${track.title}\""
+                }
+            }
+        }.onFailure { err ->
+            _spotifyAuthState.update { it.copy(isSyncing = false) }
+            if (showFeedback) {
+                snackbarFlow.value = err.localizedMessage ?: "Couldn't read Spotify playback"
+            }
+        }
+    }
+
+    private suspend fun broadcastSpotifyTrackAutomatically(track: SpotifyNowPlayingTrack, showFeedback: Boolean) {
+        val resolved = musicRepository.resolveBestMatch(track.title, track.artist)
+        if (resolved != null) {
+            cacheTrackMetadata(track.title, track.artist, resolved.copy(artworkUrl = track.artworkUrl ?: resolved.artworkUrl))
+        }
+        val sender = uiState.value.settings.myName
+        _liveStreamState.update { it.copy(currentStreamerName = sender) }
+        val existing = uiState.value.jamTracks.firstOrNull {
+            it.title.equals(track.title, ignoreCase = true) && it.artist.equals(track.artist, ignoreCase = true)
+        }
+        if (existing != null) {
+            playJamTrack(existing.id)
+            if (_liveStreamState.value.tunedInLive) {
+                streamTrackForced(existing, appContext)
+            }
+        } else {
+            guestStore?.let { store ->
+                val newId = store.addJamTrack(
+                    title = track.title,
+                    artist = track.artist,
+                    addedBy = sender,
+                    addedByEmoji = emojiForMember(sender),
+                    mood = "Spotify Live",
+                    linkUrl = track.spotifyUrl,
+                    playImmediately = true
+                )
+                if (_liveStreamState.value.tunedInLive) {
+                    streamTrackForced(
+                        JamTrackEntity(id = newId, title = track.title, artist = track.artist, linkUrl = track.spotifyUrl),
+                        appContext
+                    )
+                }
+            } ?: run {
+                val crewId = uiState.value.activeCrew?.id ?: return@run
+                val repo = repository ?: return@run
+                repo.addJamTrack(
+                    crewId = crewId,
+                    title = track.title,
+                    artist = track.artist,
+                    addedBy = sender,
+                    addedByEmoji = emojiForMember(sender),
+                    mood = "Spotify Live",
+                    linkUrl = track.spotifyUrl
+                ).onSuccess { newId ->
+                    repo.setNowPlaying(crewId, newId)
+                    if (_liveStreamState.value.tunedInLive) {
+                        streamTrackForced(
+                            JamTrackEntity(id = newId, title = track.title, artist = track.artist, linkUrl = track.spotifyUrl),
+                            appContext
+                        )
+                    }
+                }
+            }
+        }
+        if (showFeedback) {
+            snackbarFlow.value = "Synced \"${track.title}\" from Spotify!"
+        }
+    }
+
+    fun loadNoteSongSuggestions() {
+        val spRecent = _spotifyAuthState.value.recentTracks
+        if (spRecent.isNotEmpty()) {
+            _noteMusicPickerState.update { it.copy(suggestions = spRecent, isLoadingSuggestions = false) }
+            return
+        }
+        if (_noteMusicPickerState.value.suggestions.isNotEmpty() || _noteMusicPickerState.value.isLoadingSuggestions) return
+        _noteMusicPickerState.update { it.copy(isLoadingSuggestions = true) }
+        viewModelScope.launch {
+            val hits = musicRepository.fetchTopHits("us", limit = 10).getOrNull()?.map { it.track }.orEmpty()
+            _noteMusicPickerState.update { it.copy(isLoadingSuggestions = false, suggestions = hits) }
+        }
+    }
+
+    fun searchNoteSongs(query: String) {
+        _noteMusicPickerState.update { it.copy(query = query, isSearching = query.isNotBlank()) }
+        if (query.isBlank()) {
+            _noteMusicPickerState.update { it.copy(isSearching = false, results = emptyList()) }
+            return
+        }
+        viewModelScope.launch {
+            delay(220L)
+            if (_noteMusicPickerState.value.query != query) return@launch
+            val token = ensureValidSpotifyToken()
+            val spResults = if (token != null) {
+                spotifyAuthService.searchTracks(token, query, limit = 8).getOrNull().orEmpty()
+            } else emptyList()
+            val itunesResults = musicRepository.searchSongs(query, limit = 10).getOrNull().orEmpty()
+            val merged = if (spResults.isNotEmpty()) {
+                spResults.map { sp ->
+                    if (!sp.previewUrl.isNullOrBlank()) sp
+                    else {
+                        val match = itunesResults.firstOrNull {
+                            it.title.equals(sp.title, ignoreCase = true)
+                        }
+                        if (match?.previewUrl != null) sp.copy(previewUrl = match.previewUrl) else sp
+                    }
+                }
+            } else {
+                itunesResults
+            }
+            _noteMusicPickerState.update { state ->
+                if (state.query == query) state.copy(isSearching = false, results = merged) else state
+            }
+        }
+    }
+
+    fun toggleNoteSongPreview(track: MusicSearchResult) {
+        val trackId = "note_${track.id}"
+        val active = audioPlayerState.value
+        if (active.activeTrackId == trackId && (active.isPlaying || active.isBuffering)) {
+            stopAudioPreview()
+            return
+        }
+        val directUrl = track.previewUrl
+        if (!directUrl.isNullOrBlank()) {
+            _activeAudioMeta.value = ActiveAudioMeta(track.title, track.artist, track.artworkUrl)
+            audioPlayer.playPreview(trackId, directUrl, toggleIfSame = false)
+            return
+        }
+        viewModelScope.launch {
+            val resolved = musicRepository.resolveBestMatch(track.title, track.artist)
+            val url = resolved?.previewUrl
+            if (url != null) {
+                _activeAudioMeta.value = ActiveAudioMeta(track.title, track.artist, track.artworkUrl ?: resolved.artworkUrl)
+                audioPlayer.playPreview(trackId, url, toggleIfSame = false)
+            } else {
+                snackbarFlow.value = "No 30s preview available for \"${track.title}\""
+            }
+        }
     }
 
     fun sharePlaylistToChat() {
@@ -1885,11 +2288,29 @@ class CrewPinViewModel(
         viewModelScope.launch { reportResult(repo.toggleReaction(crewId, message, emoji)) }
     }
 
-    fun deleteChatMessage(id: String) {
-        guestStore?.let { it.deleteChatMessage(id); return }
+    fun editChatMessage(id: String, newContent: String) {
+        val clean = newContent.trim()
+        if (clean.isBlank()) return
+        guestStore?.let {
+            it.editChatMessage(id, clean)
+            return
+        }
         val crewId = activeCrewIdOrWarn() ?: return
         val repo = repository ?: return
-        viewModelScope.launch { reportResult(repo.deleteChatMessage(crewId, id)) }
+        viewModelScope.launch {
+            reportResult(repo.editChatMessage(crewId, id, clean))
+        }
+    }
+
+    fun deleteChatMessage(id: String) {
+        guestStore?.let {
+            it.deleteChatMessage(id)
+            snackbarFlow.value = "Message deleted"
+            return
+        }
+        val crewId = activeCrewIdOrWarn() ?: return
+        val repo = repository ?: return
+        viewModelScope.launch { reportResult(repo.deleteChatMessage(crewId, id), "Message deleted") }
     }
 
     fun addExpense(title: String, paidBy: String, amount: Double, splitAmong: List<String>, linkedPlace: String) {

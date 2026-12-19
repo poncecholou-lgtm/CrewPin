@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -98,6 +100,7 @@ fun CrewScreen(
     var showCreateCrewDialog by remember { mutableStateOf(false) }
     var showJoinCrewDialog by remember { mutableStateOf(false) }
     var showAdminDialog by remember { mutableStateOf(false) }
+    var heldMemberTarget by remember { mutableStateOf<MemberProfileTarget?>(null) }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -352,6 +355,18 @@ fun CrewScreen(
                     FriendCard(
                         friend = friend,
                         isAdmin = isFriendAdmin,
+                        onLongClick = if (uiState.isCrewAdmin) {
+                            {
+                                heldMemberTarget = MemberProfileTarget(
+                                    targetId = friend.id,
+                                    displayName = friend.name,
+                                    emoji = friend.emoji,
+                                    isFriendRoster = true,
+                                    isOwner = false,
+                                    isAdmin = isFriendAdmin
+                                )
+                            }
+                        } else null,
                         onDelete = { viewModel.deleteFriend(friend.id) }
                     )
                 }
@@ -634,6 +649,24 @@ fun CrewScreen(
             onDeleteServer = { viewModel.deleteActiveCrew() }
         )
     }
+
+    val heldProfile = heldMemberTarget
+    if (heldProfile != null && uiState.isCrewAdmin) {
+        MemberProfileActionSheet(
+            target = heldProfile,
+            isCreatorViewer = uiState.isCrewOwner,
+            onDismiss = { heldMemberTarget = null },
+            onToggleAdminRole = { makeAdmin ->
+                viewModel.toggleAdminRole(heldProfile.targetId, heldProfile.displayName, heldProfile.isFriendRoster, makeAdmin)
+            },
+            onKickMember = {
+                viewModel.kickMember(heldProfile.targetId, heldProfile.displayName, heldProfile.isFriendRoster)
+            },
+            onBanMember = {
+                viewModel.banMember(heldProfile.targetId, heldProfile.displayName, heldProfile.isFriendRoster)
+            }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -706,12 +739,25 @@ private fun JoinCrewDialog(
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FriendCard(friend: FriendEntity, isAdmin: Boolean = false, onDelete: () -> Unit) {
+private fun FriendCard(
+    friend: FriendEntity,
+    isAdmin: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    onDelete: () -> Unit
+) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shape = MaterialTheme.shapes.medium
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier
+            .testTag("friend_card_${friend.id}")
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick)
+                } else Modifier
+            )
     ) {
         Row(
             modifier = Modifier

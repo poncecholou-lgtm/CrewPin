@@ -319,6 +319,14 @@ data class CrewMessageEntity(
     @get:Exclude
     val createdAtMs: Long
         get() = createdAt?.toDate()?.time ?: 0L
+
+    @get:Exclude
+    val updatedAtMs: Long
+        get() = updatedAt?.toDate()?.time ?: 0L
+
+    @get:Exclude
+    val isEdited: Boolean
+        get() = updatedAtMs > createdAtMs + 2_000L
 }
 
 @Keep

@@ -71,6 +71,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.data.local.InsideJokeEntity
 import com.example.data.local.MemoryEntity
@@ -94,6 +95,9 @@ fun VaultScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val spotifyAuthState by viewModel.spotifyAuthState.collectAsStateWithLifecycle()
+    val noteMusicPickerState by viewModel.noteMusicPickerState.collectAsStateWithLifecycle()
+    val noteAudioState by viewModel.audioPlayerState.collectAsStateWithLifecycle()
     var tabIndex by remember { mutableIntStateOf(0) }
     val tabs = listOf("Notes", "Memories", "Quotes", "Memes", "Capsules")
 
@@ -451,8 +455,19 @@ fun VaultScreen(
             initialCategory = "Life",
             currentStatus = uiState.settings.presenceStatus,
             members = uiState.memberNames,
-            onDismiss = { showNoteDialog = false },
+            spotifyState = spotifyAuthState,
+            musicPickerState = noteMusicPickerState,
+            audioState = noteAudioState,
+            onOpenMusicPicker = { viewModel.loadNoteSongSuggestions() },
+            onSearchSongs = { viewModel.searchNoteSongs(it) },
+            onPreviewSong = { viewModel.toggleNoteSongPreview(it) },
+            onConnectSpotify = { viewModel.connectSpotifyWithAuth(context) },
+            onDismiss = {
+                viewModel.stopAudioPreview()
+                showNoteDialog = false
+            },
             onShareNote = { text, category, author, status ->
+                viewModel.stopAudioPreview()
                 viewModel.updatePresenceStatus(status, text)
                 viewModel.postCrewNote(category, text, author)
                 showNoteDialog = false
@@ -469,8 +484,19 @@ fun VaultScreen(
             initialCategory = "Doing",
             currentStatus = uiState.settings.presenceStatus,
             members = uiState.memberNames,
-            onDismiss = { showStatusDialog = false },
+            spotifyState = spotifyAuthState,
+            musicPickerState = noteMusicPickerState,
+            audioState = noteAudioState,
+            onOpenMusicPicker = { viewModel.loadNoteSongSuggestions() },
+            onSearchSongs = { viewModel.searchNoteSongs(it) },
+            onPreviewSong = { viewModel.toggleNoteSongPreview(it) },
+            onConnectSpotify = { viewModel.connectSpotifyWithAuth(context) },
+            onDismiss = {
+                viewModel.stopAudioPreview()
+                showStatusDialog = false
+            },
             onShareNote = { text, _, _, status ->
+                viewModel.stopAudioPreview()
                 viewModel.updatePresenceStatus(status, text)
                 showStatusDialog = false
             }

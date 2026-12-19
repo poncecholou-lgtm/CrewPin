@@ -329,6 +329,20 @@ test("Crew subcollections allow members and reject outsiders, extra @DocumentId 
       updatedAt: pastDate(1000),
     })
   );
+  // Author Alice can edit her own message content
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("messages").doc("msg_1").update({
+      content: "Heading out in 5 minutes!",
+      updatedAt: pastDate(500),
+    })
+  );
+  // Non-author Eve cannot edit Alice's message content
+  await assertFails(
+    eve.collection("crews").doc(CREW_ID).collection("messages").doc("msg_1").update({
+      content: "Hijacked message",
+      updatedAt: pastDate(250),
+    })
+  );
 
   // Valid JamTrack create + play toggle
   await assertSucceeds(

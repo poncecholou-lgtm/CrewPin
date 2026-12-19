@@ -69,6 +69,9 @@ fun isSameCalendarDay(ms1: Long, ms2: Long): Boolean {
         c1.get(java.util.Calendar.DAY_OF_YEAR) == c2.get(java.util.Calendar.DAY_OF_YEAR)
 }
 
+fun isAtLeastTwoWeeksAgo(ms: Long, nowMs: Long = System.currentTimeMillis()): Boolean =
+    ms > 0L && (nowMs - ms) >= TimeUnit.DAYS.toMillis(14)
+
 fun formatRemaining(targetMs: Long): String {
     val diff = targetMs - System.currentTimeMillis()
     if (diff <= 0L) return "Ready now!"

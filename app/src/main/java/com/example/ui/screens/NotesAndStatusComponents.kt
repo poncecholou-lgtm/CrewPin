@@ -8,9 +8,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,7 +79,7 @@ import com.example.ui.theme.SunsetCoral
 
 val NOTE_CATEGORIES = listOf("Rant", "Life", "Doing", "Vent", "Win")
 private val QUICK_NOTE_REACTIONS = listOf("🔥", "❤️", "🫂", "😭", "😂")
-private val VAULT_REACTION_SECTIONS = listOf(
+internal val CREW_REACTION_SECTIONS = listOf(
     "Popular" to listOf("🔥", "👀", "❤️", "😭", "😂", "🫂", "💀", "🫶", "✨", "👏", "🙏", "💯", "🥹", "😡", "🫡", "😴"),
     "Crew & Vibes" to listOf("👍", "👎", "🎉", "🚀", "🤩", "🤝", "☕", "🍜", "🎵", "🏆", "⚡", "🫧", "🌱", "💔", "🤯", "🫠"),
     "Flags & Badges" to listOf("🇵🇭", "🇺🇸", "🇯🇵", "🇰🇷", "🇬🇧", "🇨🇦", "🇲🇽", "🇫🇷", "🇩🇪", "🇵", "🅰️", "🅾️", "🅱️", "🆕", "🆗", "✅")
@@ -121,12 +123,14 @@ fun noteCategoryDisplay(category: String): String = when (category.lowercase()) 
     else -> category.ifBlank { "Note" }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ActiveStatusRowBar(
     presences: List<CrewMemberPresence>,
     myName: String,
     onUpdateMyStatus: () -> Unit,
     onReplyToFriendNote: ((friendName: String, replyText: String) -> Unit)? = null,
+    onLongClickMember: ((CrewMemberPresence) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var replyingFriend by remember { mutableStateOf<CrewMemberPresence?>(null) }
@@ -215,14 +219,22 @@ fun ActiveStatusRowBar(
                 modifier = Modifier
                     .width(68.dp)
                     .minimumInteractiveComponentSize()
-                    .then(if (isMe) Modifier.testTag("my_active_status_chip") else Modifier)
-                    .clickable {
-                        if (isMe) {
-                            onUpdateMyStatus()
-                        } else if (onReplyToFriendNote != null) {
-                            replyingFriend = presence
-                        }
-                    }
+                    .then(
+                        if (isMe) Modifier.testTag("my_active_status_chip")
+                        else Modifier.testTag("member_status_chip_${presence.name}")
+                    )
+                    .combinedClickable(
+                        onClick = {
+                            if (isMe) {
+                                onUpdateMyStatus()
+                            } else if (onReplyToFriendNote != null) {
+                                replyingFriend = presence
+                            }
+                        },
+                        onLongClick = if (!isMe && onLongClickMember != null) {
+                            { onLongClickMember(presence) }
+                        } else null
+                    )
             ) {
                 // Compact floating rounded thought bubble stacked smoothly over avatar
                 Column(
@@ -644,7 +656,7 @@ private fun VaultReactionPickerDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                VAULT_REACTION_SECTIONS.forEach { (sectionTitle, emojis) ->
+                CREW_REACTION_SECTIONS.forEach { (sectionTitle, emojis) ->
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = sectionTitle,

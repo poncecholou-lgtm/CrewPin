@@ -8,14 +8,23 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,23 +45,30 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddReaction
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -84,8 +100,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -117,7 +136,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
-private val QUICK_REACTIONS = listOf("❤️", "😂", "🔥", "👍")
 private val STARTER_CHIPS = listOf(
     "Who's free?",
     "Drop a song",
@@ -142,6 +160,8 @@ fun CrewChatScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     var draft by rememberSaveable { mutableStateOf("") }
     var activeSender by remember(uiState.settings.myName) { mutableStateOf(uiState.settings.myName) }
@@ -154,6 +174,9 @@ fun CrewChatScreen(
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
     var recordingSeconds by remember { mutableIntStateOf(0) }
     var expandedReactionMsgId by remember { mutableStateOf<String?>(null) }
+    var emojiPickerMessage by remember { mutableStateOf<CrewMessageEntity?>(null) }
+    var heldMessage by remember { mutableStateOf<CrewMessageEntity?>(null) }
+    var heldMemberTarget by remember { mutableStateOf<MemberProfileTarget?>(null) }
 
     val voiceRecorder = remember(context) { VoiceMessageRecorder(context.applicationContext) }
     val voicePlayer = remember { VoiceMessagePlayer() }
@@ -162,6 +185,9 @@ fun CrewChatScreen(
     val isVoicePlaying by voicePlayer.isPlaying.collectAsStateWithLifecycle()
     val voiceProgress by voicePlayer.progress.collectAsStateWithLifecycle()
     val voicePositionSec by voicePlayer.positionSec.collectAsStateWithLifecycle()
+    val spotifyAuthState by viewModel.spotifyAuthState.collectAsStateWithLifecycle()
+    val noteMusicPickerState by viewModel.noteMusicPickerState.collectAsStateWithLifecycle()
+    val noteAudioState by viewModel.audioPlayerState.collectAsStateWithLifecycle()
 
     val listState = rememberLazyListState()
     val shownMessages = uiState.visibleChatMessages
@@ -402,6 +428,16 @@ fun CrewChatScreen(
                 onReplyToFriendNote = { friendName, reply ->
                     viewModel.sendChat("Replied to $friendName's note: $reply", activeSender)
                 },
+                onLongClickMember = if (uiState.isCrewAdmin) {
+                    { presence ->
+                        resolveMemberProfileTarget(
+                            uiState = uiState,
+                            senderUserId = presence.userId,
+                            senderName = presence.name,
+                            senderEmoji = presence.emoji
+                        )?.let { heldMemberTarget = it }
+                    }
+                } else null,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
@@ -430,6 +466,7 @@ fun CrewChatScreen(
                     }
                 }
             } else {
+                val nowMs = remember(shownMessages.size) { System.currentTimeMillis() }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -439,8 +476,13 @@ fun CrewChatScreen(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     itemsIndexed(shownMessages, key = { _, msg -> msg.id }) { index, msg ->
-                        val showDateDivider = index == 0 ||
-                            !isSameCalendarDay(shownMessages[index - 1].createdAtMs, msg.createdAtMs)
+                        val showFullDate = isAtLeastTwoWeeksAgo(msg.createdAtMs, nowMs)
+                        val prevWasTwoWeeksOld = index > 0 && isAtLeastTwoWeeksAgo(shownMessages[index - 1].createdAtMs, nowMs)
+                        val showDateDivider = showFullDate && (
+                            index == 0 ||
+                                !prevWasTwoWeeksOld ||
+                                !isSameCalendarDay(shownMessages[index - 1].createdAtMs, msg.createdAtMs)
+                        )
                         val attachment = remember(msg.refLabel, msg.content) { parseChatAttachment(msg) }
                         val isMe = msg.senderName == uiState.settings.myName
                         val isAdminSender = msg.userId == uiState.activeCrew?.ownerId ||
@@ -449,6 +491,16 @@ fun CrewChatScreen(
                                 it.name == msg.senderName &&
                                     uiState.activeCrew?.adminUids?.contains("LOCAL_ADMIN:${it.id}") == true
                             }
+                        val senderTarget = remember(msg.id, uiState.activeCrew, uiState.friends) {
+                            if (uiState.isCrewAdmin) {
+                                resolveMemberProfileTarget(
+                                    uiState = uiState,
+                                    senderUserId = msg.userId,
+                                    senderName = msg.senderName,
+                                    senderEmoji = msg.senderEmoji
+                                )
+                            } else null
+                        }
                         Column(modifier = Modifier.fillMaxWidth()) {
                             if (showDateDivider) {
                                 ChatDateDivider(dateLabel = formatDateFull(msg.createdAtMs))
@@ -458,16 +510,34 @@ fun CrewChatScreen(
                                 attachment = attachment,
                                 avatarPhotoUri = if (isMe) uiState.settings.profilePhotoUri else null,
                                 isAdminSender = isAdminSender,
+                                showDate = showFullDate,
                                 showReactionPicker = expandedReactionMsgId == msg.id,
                                 onToggleReactionPicker = {
                                     expandedReactionMsgId = if (expandedReactionMsgId == msg.id) null else msg.id
                                 },
+                                onLongClickMessage = {
+                                    focusManager.clearFocus()
+                                    expandedReactionMsgId = null
+                                    heldMessage = msg
+                                },
+                                onLongClickProfile = if (senderTarget != null) {
+                                    {
+                                        focusManager.clearFocus()
+                                        expandedReactionMsgId = null
+                                        heldMemberTarget = senderTarget
+                                    }
+                                } else null,
                                 isVoiceActive = attachment != null && playingVoiceUri == attachment.uriString && isVoicePlaying,
                                 voiceProgress = if (attachment != null && playingVoiceUri == attachment.uriString) voiceProgress else 0f,
                                 voicePositionSec = if (attachment != null && playingVoiceUri == attachment.uriString) voicePositionSec else 0,
                                 onReact = { emoji ->
                                     viewModel.toggleReaction(msg, emoji)
                                     expandedReactionMsgId = null
+                                },
+                                onOpenFullEmojiPicker = {
+                                    focusManager.clearFocus()
+                                    expandedReactionMsgId = null
+                                    emojiPickerMessage = msg
                                 },
                                 onImageClick = { uri -> lightboxImageUri = uri },
                                 onFileClick = { fileAtt ->
@@ -679,6 +749,7 @@ fun CrewChatScreen(
                                     onClick = {
                                         val text = draft
                                         draft = ""
+                                        focusManager.clearFocus()
                                         viewModel.sendChat(text, activeSender)
                                     },
                                     modifier = Modifier.testTag("crew_chat_send")
@@ -690,6 +761,7 @@ fun CrewChatScreen(
                     }
                 }
             }
+        }
         }
     }
 
@@ -731,8 +803,19 @@ fun CrewChatScreen(
             initialCategory = "Doing",
             currentStatus = uiState.settings.presenceStatus,
             members = uiState.memberNames,
-            onDismiss = { showStatusDialog = false },
+            spotifyState = spotifyAuthState,
+            musicPickerState = noteMusicPickerState,
+            audioState = noteAudioState,
+            onOpenMusicPicker = { viewModel.loadNoteSongSuggestions() },
+            onSearchSongs = { viewModel.searchNoteSongs(it) },
+            onPreviewSong = { viewModel.toggleNoteSongPreview(it) },
+            onConnectSpotify = { viewModel.connectSpotifyWithAuth(context) },
+            onDismiss = {
+                viewModel.stopAudioPreview()
+                showStatusDialog = false
+            },
             onShareNote = { text, _, _, status ->
+                viewModel.stopAudioPreview()
                 viewModel.updatePresenceStatus(status, text)
                 showStatusDialog = false
             }
@@ -748,8 +831,19 @@ fun CrewChatScreen(
             initialCategory = "Life",
             currentStatus = uiState.settings.presenceStatus,
             members = uiState.memberNames,
-            onDismiss = { showNoteDialog = false },
+            spotifyState = spotifyAuthState,
+            musicPickerState = noteMusicPickerState,
+            audioState = noteAudioState,
+            onOpenMusicPicker = { viewModel.loadNoteSongSuggestions() },
+            onSearchSongs = { viewModel.searchNoteSongs(it) },
+            onPreviewSong = { viewModel.toggleNoteSongPreview(it) },
+            onConnectSpotify = { viewModel.connectSpotifyWithAuth(context) },
+            onDismiss = {
+                viewModel.stopAudioPreview()
+                showNoteDialog = false
+            },
             onShareNote = { text, category, author, status ->
+                viewModel.stopAudioPreview()
                 viewModel.updatePresenceStatus(status, text)
                 viewModel.postCrewNote(category, text, author)
                 showNoteDialog = false
@@ -789,6 +883,109 @@ fun CrewChatScreen(
             onDismiss = { showCrewQuickDialog = false }
         )
     }
+
+    val messageForActions = heldMessage
+    if (messageForActions != null) {
+        val isOwnMessage = if (uiState.isGuestMode) {
+            messageForActions.userId == uiState.currentUserId ||
+                messageForActions.senderName == uiState.settings.myName
+        } else {
+            messageForActions.userId == uiState.currentUserId
+        }
+        val attachment = parseChatAttachment(messageForActions)
+        val canEdit = isOwnMessage && attachment == null && messageForActions.chatKind == ChatKind.TEXT
+        val canDelete = isOwnMessage || uiState.isCrewAdmin
+        val canCopy = attachment == null && messageForActions.content.isNotBlank()
+        val moderationTarget = if (!isOwnMessage && uiState.isCrewAdmin) {
+            resolveMemberProfileTarget(
+                uiState = uiState,
+                senderUserId = messageForActions.userId,
+                senderName = messageForActions.senderName,
+                senderEmoji = messageForActions.senderEmoji
+            )
+        } else null
+
+        MessageActionBottomSheet(
+            message = messageForActions,
+            canCopy = canCopy,
+            canEdit = canEdit,
+            canDelete = canDelete,
+            moderationTarget = moderationTarget,
+            isCreatorViewer = uiState.isCrewOwner,
+            onDismiss = { heldMessage = null },
+            onReact = { emoji ->
+                viewModel.toggleReaction(messageForActions, emoji)
+                heldMessage = null
+            },
+            onCopy = {
+                clipboard.setText(AnnotatedString(messageForActions.content))
+                Toast.makeText(context, "Message copied", Toast.LENGTH_SHORT).show()
+                heldMessage = null
+            },
+            onSaveEdit = { updated ->
+                viewModel.editChatMessage(messageForActions.id, updated)
+                heldMessage = null
+            },
+            onDelete = {
+                viewModel.deleteChatMessage(messageForActions.id)
+                heldMessage = null
+            },
+            onToggleAdminRole = { target, makeAdmin ->
+                viewModel.toggleAdminRole(target.targetId, target.displayName, target.isFriendRoster, makeAdmin)
+                heldMessage = null
+            },
+            onKickMember = { target ->
+                viewModel.kickMember(target.targetId, target.displayName, target.isFriendRoster)
+                heldMessage = null
+            },
+            onBanMember = { target ->
+                viewModel.banMember(target.targetId, target.displayName, target.isFriendRoster)
+                heldMessage = null
+            }
+        )
+    }
+
+    val profileToModerate = heldMemberTarget
+    if (profileToModerate != null && uiState.isCrewAdmin) {
+        MemberProfileActionSheet(
+            target = profileToModerate,
+            isCreatorViewer = uiState.isCrewOwner,
+            onDismiss = { heldMemberTarget = null },
+            onToggleAdminRole = { makeAdmin ->
+                viewModel.toggleAdminRole(
+                    profileToModerate.targetId,
+                    profileToModerate.displayName,
+                    profileToModerate.isFriendRoster,
+                    makeAdmin
+                )
+            },
+            onKickMember = {
+                viewModel.kickMember(
+                    profileToModerate.targetId,
+                    profileToModerate.displayName,
+                    profileToModerate.isFriendRoster
+                )
+            },
+            onBanMember = {
+                viewModel.banMember(
+                    profileToModerate.targetId,
+                    profileToModerate.displayName,
+                    profileToModerate.isFriendRoster
+                )
+            }
+        )
+    }
+
+    val pickerTarget = emojiPickerMessage
+    if (pickerTarget != null) {
+        ChatEmojiPickerDialog(
+            activeReactions = pickerTarget.reactions,
+            onSelectEmoji = { emoji ->
+                viewModel.toggleReaction(pickerTarget, emoji)
+                emojiPickerMessage = null
+            },
+            onDismiss = { emojiPickerMessage = null }
+        )
     }
 }
 
@@ -1116,18 +1313,23 @@ private fun ChatDateDivider(dateLabel: String) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DiscordMessageRow(
     message: CrewMessageEntity,
     attachment: ChatAttachment?,
     avatarPhotoUri: String?,
     isAdminSender: Boolean,
+    showDate: Boolean,
     showReactionPicker: Boolean,
     onToggleReactionPicker: () -> Unit,
+    onLongClickMessage: () -> Unit,
+    onLongClickProfile: (() -> Unit)?,
     isVoiceActive: Boolean,
     voiceProgress: Float,
     voicePositionSec: Int,
     onReact: (String) -> Unit,
+    onOpenFullEmojiPicker: () -> Unit,
     onImageClick: (String) -> Unit,
     onFileClick: (ChatAttachment) -> Unit,
     onVoiceToggle: (ChatAttachment) -> Unit
@@ -1142,32 +1344,59 @@ private fun DiscordMessageRow(
         ChatKind.EXPENSE -> GoldenAmber
         ChatKind.TEXT -> MaterialTheme.colorScheme.primary
     }
+    val baseTimestamp = if (showDate) formatDateTimeCompact(message.createdAtMs) else formatTimeOnly(message.createdAtMs)
+    val timestampLabel = if (message.isEdited) "$baseTimestamp (edited)" else baseTimestamp
 
     if (isEvent) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .minimumInteractiveComponentSize()
+                .combinedClickable(
+                    onClick = { onToggleReactionPicker() },
+                    onLongClick = onLongClickMessage
+                )
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .testTag("chat_message_row_${message.id}"),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .width(2.dp)
-                    .height(22.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(eventAccent)
-            )
-            Text(
-                text = message.content,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = formatTimeOnly(message.createdAtMs),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(2.dp)
+                        .height(22.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(eventAccent)
+                )
+                Text(
+                    text = message.content,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = baseTimestamp,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                )
+            }
+            AnimatedVisibility(visible = showReactionPicker) {
+                ChatQuickReactionBar(
+                    messageId = message.id,
+                    activeReactions = message.reactions,
+                    onReact = onReact,
+                    onMoreReactions = onOpenFullEmojiPicker
+                )
+            }
+            ChatReactionsRow(
+                messageId = message.id,
+                reactions = message.reactions,
+                onToggleReaction = onReact,
+                onOpenQuickBar = onToggleReactionPicker
             )
         }
         return
@@ -1176,17 +1405,32 @@ private fun DiscordMessageRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onToggleReactionPicker() }
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .combinedClickable(
+                onClick = { onToggleReactionPicker() },
+                onLongClick = onLongClickMessage
+            )
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .testTag("chat_message_row_${message.id}"),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.Top
     ) {
-        EmojiAvatar(
-            emoji = message.senderEmoji,
-            colorIndex = (message.senderName.hashCode() and 0x7fffffff) % CrewPalette.size,
-            size = 34.dp,
-            photoUri = avatarPhotoUri
-        )
+        Box(
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clip(CircleShape)
+                .combinedClickable(
+                    onClick = { onToggleReactionPicker() },
+                    onLongClick = onLongClickProfile ?: onLongClickMessage
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            EmojiAvatar(
+                emoji = message.senderEmoji,
+                colorIndex = (message.senderName.hashCode() and 0x7fffffff) % CrewPalette.size,
+                size = 34.dp,
+                photoUri = avatarPhotoUri
+            )
+        }
 
         Column(
             modifier = Modifier.weight(1f),
@@ -1219,7 +1463,7 @@ private fun DiscordMessageRow(
                     }
                 }
                 Text(
-                    text = formatDateTimeCompact(message.createdAtMs),
+                    text = timestampLabel,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1344,50 +1588,398 @@ private fun DiscordMessageRow(
                 }
             }
 
-            if (message.reactions.isNotEmpty() || showReactionPicker) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 2.dp)
+            AnimatedVisibility(visible = showReactionPicker) {
+                ChatQuickReactionBar(
+                    messageId = message.id,
+                    activeReactions = message.reactions,
+                    onReact = onReact,
+                    onMoreReactions = onOpenFullEmojiPicker,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+
+            ChatReactionsRow(
+                messageId = message.id,
+                reactions = message.reactions,
+                onToggleReaction = onReact,
+                onOpenQuickBar = onToggleReactionPicker
+            )
+        }
+    }
+}
+
+@Composable
+private fun MessageActionBottomSheet(
+    message: CrewMessageEntity,
+    canCopy: Boolean,
+    canEdit: Boolean,
+    canDelete: Boolean,
+    moderationTarget: MemberProfileTarget?,
+    isCreatorViewer: Boolean,
+    onDismiss: () -> Unit,
+    onReact: (String) -> Unit,
+    onCopy: () -> Unit,
+    onSaveEdit: (String) -> Unit,
+    onDelete: () -> Unit,
+    onToggleAdminRole: (MemberProfileTarget, Boolean) -> Unit,
+    onKickMember: (MemberProfileTarget) -> Unit,
+    onBanMember: (MemberProfileTarget) -> Unit
+) {
+    var confirmBan by remember(message.id) { mutableStateOf(false) }
+    var isEditing by remember(message.id) { mutableStateOf(false) }
+    var isPickingReaction by remember(message.id) { mutableStateOf(false) }
+    var editDraft by remember(message.id, message.content) { mutableStateOf(message.content) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.45f))
+                .clickable(onClick = onDismiss),
+            contentAlignment = if (isEditing || confirmBan) Alignment.Center else Alignment.BottomCenter
+        ) {
+            if (isEditing) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 6.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp)
+                        .widthIn(max = 520.dp)
+                        .clickable(enabled = false) {}
+                        .testTag("edit_message_dialog")
                 ) {
-                    val toShow = if (showReactionPicker) QUICK_REACTIONS else message.reactions
-                    toShow.forEach { emoji ->
-                        val active = emoji in message.reactions
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                            else MaterialTheme.colorScheme.surfaceContainer,
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                                else MaterialTheme.colorScheme.outlineVariant
-                            ),
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Text(
+                            text = "Edit Message",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        OutlinedTextField(
+                            value = editDraft,
+                            onValueChange = { editDraft = it },
+                            label = { Text("Message") },
+                            maxLines = 5,
                             modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onReact(emoji) }
+                                .fillMaxWidth()
+                                .testTag("edit_message_input")
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = emoji,
-                                fontSize = 13.sp,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
+                            TextButton(onClick = onDismiss) {
+                                Text("Cancel")
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(
+                                onClick = { onSaveEdit(editDraft) },
+                                enabled = editDraft.isNotBlank() && editDraft.trim() != message.content.trim(),
+                                modifier = Modifier.testTag("edit_message_save_button")
+                            ) {
+                                Text("Save")
+                            }
                         }
                     }
-                    if (!showReactionPicker) {
+                }
+            } else if (confirmBan && moderationTarget != null) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 6.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp)
+                        .widthIn(max = 480.dp)
+                        .clickable(enabled = false) {}
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Ban ${moderationTarget.displayName}?",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${moderationTarget.displayName} will be removed and blocked from rejoining until unbanned.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(onClick = { confirmBan = false }) { Text("Cancel") }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(
+                                onClick = { onBanMember(moderationTarget) },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                            ) {
+                                Text("Ban")
+                            }
+                        }
+                    }
+                }
+            } else if (isPickingReaction) {
+                Surface(
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    tonalElevation = 4.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 560.dp)
+                        .heightIn(max = 460.dp)
+                        .clickable(enabled = false) {}
+                        .testTag("message_action_emoji_picker")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .padding(top = 14.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            IconButton(onClick = { isPickingReaction = false }) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to actions")
+                            }
+                            Text(
+                                text = "React with Emoji",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = onDismiss) {
+                                Icon(Icons.Default.Close, contentDescription = "Close")
+                            }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            CREW_REACTION_SECTIONS.forEach { (sectionTitle, emojis) ->
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = sectionTitle,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        emojis.forEach { emoji ->
+                                            val active = emoji in message.reactions
+                                            Surface(
+                                                onClick = { onReact(emoji) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = if (active) {
+                                                    MaterialTheme.colorScheme.primaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                                },
+                                                border = BorderStroke(
+                                                    width = if (active) 1.25.dp else 1.dp,
+                                                    color = if (active) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.outlineVariant
+                                                    }
+                                                ),
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("message_action_picker_emoji_$emoji")
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(text = emoji, fontSize = 20.sp)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    tonalElevation = 3.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 560.dp)
+                        .clickable(enabled = false) {}
+                        .testTag("message_action_sheet")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .padding(top = 12.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Box(
                             modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(CircleShape)
-                                .clickable { onToggleReactionPicker() }
-                                .padding(4.dp),
-                            contentAlignment = Alignment.Center
+                                .align(Alignment.CenterHorizontally)
+                                .width(36.dp)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "${message.senderName} • ${formatTimeOnly(message.createdAtMs)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (message.content.isNotBlank()) {
+                            Text(
+                                text = message.content,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        // Quick emoji reactions + more reactions button
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.AddReaction,
-                                contentDescription = "Add reaction",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
+                            QUICK_CHAT_REACTIONS.forEach { emoji ->
+                                val active = emoji in message.reactions
+                                Surface(
+                                    onClick = { onReact(emoji) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                    ),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("message_action_react_$emoji")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                    ) {
+                                        Text(text = emoji, fontSize = 18.sp)
+                                    }
+                                }
+                            }
+                            Surface(
+                                onClick = { isPickingReaction = true },
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("message_action_more_reactions")
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AddReaction,
+                                        contentDescription = "More emoji reactions",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                        if (canCopy) {
+                            SheetActionRow(
+                                icon = Icons.Default.ContentCopy,
+                                label = "Copy Text",
+                                testTag = "message_action_copy",
+                                onClick = onCopy
+                            )
+                        }
+
+                        if (canEdit) {
+                            SheetActionRow(
+                                icon = Icons.Default.Edit,
+                                label = "Edit Message",
+                                testTag = "message_action_edit",
+                                onClick = { isEditing = true }
+                            )
+                        }
+
+                        if (canDelete) {
+                            SheetActionRow(
+                                icon = Icons.Default.DeleteOutline,
+                                label = "Delete Message",
+                                tint = MaterialTheme.colorScheme.error,
+                                testTag = "message_action_delete",
+                                onClick = onDelete
+                            )
+                        }
+
+                        if (moderationTarget != null && !moderationTarget.isOwner && (isCreatorViewer || !moderationTarget.isAdmin)) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Text(
+                                text = "Moderation",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                            if (isCreatorViewer) {
+                                SheetActionRow(
+                                    icon = Icons.Default.Shield,
+                                    label = if (moderationTarget.isAdmin) "Remove Admin from ${moderationTarget.displayName}" else "Make ${moderationTarget.displayName} Admin",
+                                    tint = if (moderationTarget.isAdmin) MaterialTheme.colorScheme.onSurface else ElectricSky,
+                                    testTag = "message_action_toggle_admin",
+                                    onClick = { onToggleAdminRole(moderationTarget, !moderationTarget.isAdmin) }
+                                )
+                            }
+                            SheetActionRow(
+                                icon = Icons.Default.PersonRemove,
+                                label = "Kick ${moderationTarget.displayName}",
+                                testTag = "message_action_kick",
+                                onClick = { onKickMember(moderationTarget) }
+                            )
+                            SheetActionRow(
+                                icon = Icons.Default.Block,
+                                label = "Ban ${moderationTarget.displayName}",
+                                tint = MaterialTheme.colorScheme.error,
+                                testTag = "message_action_ban",
+                                onClick = { confirmBan = true }
                             )
                         }
                     }
@@ -1396,3 +1988,4 @@ private fun DiscordMessageRow(
         }
     }
 }
+
