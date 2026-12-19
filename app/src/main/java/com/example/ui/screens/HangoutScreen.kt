@@ -712,10 +712,10 @@ fun HangoutScreen(
             title = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    AnimatedCrewPet(pet = uiState.settings.petKind, isVibing = true, size = 44.dp)
-                    Text("🎲 Tonight's Winner!")
+                    Icon(Icons.Default.Movie, contentDescription = null, tint = ElectricSky)
+                    Text("Tonight's Pick")
                 }
             },
             text = {
@@ -807,7 +807,12 @@ private fun NowPlayingJamCard(
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
-                        AnimatedCrewPet(pet = petKind, isVibing = true, size = 54.dp)
+                        Icon(
+                            imageVector = Icons.Default.MusicNote,
+                            contentDescription = null,
+                            tint = SpotifyGreen,
+                            modifier = Modifier.size(28.dp)
+                        )
                     }
                 }
 

@@ -229,26 +229,71 @@ private val CrewPinShapes = Shapes(
     extraLarge = RoundedCornerShape(24.dp)
 )
 
-fun colorSchemeForStyle(style: AppBackgroundStyle, darkTheme: Boolean): ColorScheme = when (style) {
-    AppBackgroundStyle.AUTO -> if (darkTheme) SpotifyDarkColors else WarmPaperColors
-    AppBackgroundStyle.SPOTIFY_DARK -> SpotifyDarkColors
-    AppBackgroundStyle.PURE_BLACK -> PureBlackColors
-    AppBackgroundStyle.OCEAN_SLATE -> OceanSlateColors
-    AppBackgroundStyle.COZY_DUSK -> CozyDuskColors
-    AppBackgroundStyle.WARM_PAPER -> WarmPaperColors
-    AppBackgroundStyle.CLEAN_WHITE -> CleanWhiteColors
-    AppBackgroundStyle.MATCHA_LIGHT -> MatchaLightColors
-    AppBackgroundStyle.SOFT_ROSE -> SoftRoseColors
+data class AccentPreset(
+    val label: String,
+    val primaryDark: Color,
+    val onPrimaryDark: Color,
+    val containerDark: Color,
+    val onContainerDark: Color,
+    val primaryLight: Color,
+    val containerLight: Color,
+    val onContainerLight: Color
+)
+
+val ACCENT_PRESETS = listOf(
+    AccentPreset("Theme Default", Color.Unspecified, Color.Unspecified, Color.Unspecified, Color.Unspecified, Color.Unspecified, Color.Unspecified, Color.Unspecified),
+    AccentPreset("Emerald", Color(0xFF1DB954), Color(0xFF062110), Color(0xFF163822), Color(0xFFBDF5CF), Color(0xFF16A34A), Color(0xFFDCFCE7), Color(0xFF052E16)),
+    AccentPreset("Cobalt", Color(0xFF5865F2), Color(0xFFFFFFFF), Color(0xFF23275E), Color(0xFFDCE0FF), Color(0xFF4752C4), Color(0xFFE0E3FF), Color(0xFF151A52)),
+    AccentPreset("Coral", Color(0xFFE86A4D), Color(0xFF210903), Color(0xFF3E1F19), Color(0xFFFFDDD4), Color(0xFFC94A2F), Color(0xFFFCE1DA), Color(0xFF3F1107)),
+    AccentPreset("Amber", Color(0xFFE5A93B), Color(0xFF241700), Color(0xFF3B2D12), Color(0xFFFFEAB9), Color(0xFFB47815), Color(0xFFFEF3C7), Color(0xFF3A2302)),
+    AccentPreset("Plum", Color(0xFFA78BFA), Color(0xFF1E103D), Color(0xFF2E2252), Color(0xFFE8DEFF), Color(0xFF6D4AFF), Color(0xFFEDE9FE), Color(0xFF221054))
+)
+
+fun colorSchemeForStyle(
+    style: AppBackgroundStyle,
+    darkTheme: Boolean,
+    accentColorIndex: Int = 0
+): ColorScheme {
+    val base = when (style) {
+        AppBackgroundStyle.AUTO -> if (darkTheme) SpotifyDarkColors else WarmPaperColors
+        AppBackgroundStyle.SPOTIFY_DARK -> SpotifyDarkColors
+        AppBackgroundStyle.PURE_BLACK -> PureBlackColors
+        AppBackgroundStyle.OCEAN_SLATE -> OceanSlateColors
+        AppBackgroundStyle.COZY_DUSK -> CozyDuskColors
+        AppBackgroundStyle.WARM_PAPER -> WarmPaperColors
+        AppBackgroundStyle.CLEAN_WHITE -> CleanWhiteColors
+        AppBackgroundStyle.MATCHA_LIGHT -> MatchaLightColors
+        AppBackgroundStyle.SOFT_ROSE -> SoftRoseColors
+    }
+    val preset = ACCENT_PRESETS.getOrNull(accentColorIndex) ?: return base
+    if (accentColorIndex <= 0 || preset.primaryDark == Color.Unspecified) return base
+    val isDark = if (style == AppBackgroundStyle.AUTO) darkTheme else style.isDark
+    return if (isDark) {
+        base.copy(
+            primary = preset.primaryDark,
+            onPrimary = preset.onPrimaryDark,
+            primaryContainer = preset.containerDark,
+            onPrimaryContainer = preset.onContainerDark
+        )
+    } else {
+        base.copy(
+            primary = preset.primaryLight,
+            onPrimary = Color.White,
+            primaryContainer = preset.containerLight,
+            onPrimaryContainer = preset.onContainerLight
+        )
+    }
 }
 
 @Composable
 fun CrewPinTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     backgroundStyle: AppBackgroundStyle = AppBackgroundStyle.AUTO,
+    accentColorIndex: Int = 0,
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = colorSchemeForStyle(backgroundStyle, darkTheme),
+        colorScheme = colorSchemeForStyle(backgroundStyle, darkTheme, accentColorIndex),
         typography = AppTypography,
         shapes = CrewPinShapes,
         content = content

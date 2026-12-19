@@ -16,6 +16,7 @@ val SoftRose = Color(0xFFE0527B)
 val LavenderPop = Color(0xFF8B72E8)
 val SpotifyGreen = Color(0xFF1DB954)
 val YouTubeRed = Color(0xFFFF3B30)
+val DiscordBlurple = Color(0xFF5865F2)
 
 // Avatar ring colors for friends
 val CrewPalette = listOf(

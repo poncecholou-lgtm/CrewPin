@@ -127,8 +127,8 @@ class GuestCrewPinStore(defaultCurrency: String) {
 
     private val _jokes = MutableStateFlow(
         listOf(
-            InsideJokeEntity("j1", GUEST_USER_ID, "The Phantom Left Turn", "Anytime someone misses a turn, we salute and say 'scenic route activated'.", "Priya", 14L, ts(-4000), ts(-20)),
-            InsideJokeEntity("j2", GUEST_USER_ID, "Emergency Dumpling Fund", "Whenever plans fall through, Sam pulls out a backup dumpling spot within 5 minutes.", "Sam", 9L, ts(-3000), ts(-50))
+            InsideJokeEntity("j1", GUEST_USER_ID, "Scenic Route Activated", "[MEME_STICKER:💀|BRO??|Anytime someone misses a turn, we salute and pretend it was planned.]", "Priya", 14L, ts(-4000), ts(-20)),
+            InsideJokeEntity("j2", GUEST_USER_ID, "Emergency Dumpling Fund", "[MEME_STICKER:🍜|REAL|Whenever plans fall through, Sam pulls out a backup dumpling spot in 5 mins.]", "Sam", 9L, ts(-3000), ts(-50))
         )
     )
     val jokes: StateFlow<List<InsideJokeEntity>> = _jokes.asStateFlow()

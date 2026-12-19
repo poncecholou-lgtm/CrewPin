@@ -95,7 +95,15 @@ data class CrewSettings(
     val youtubeAccount: String = "",
     val favoriteGenres: String = "Pop, R&B, Chill",
     val favoriteArtists: String = "",
-    val signatureAnthem: String = ""
+    val signatureAnthem: String = "",
+    val navOrderCsv: String = "crew_chat,crew_map,crew_hangout,crew_vault,crew_roster",
+    val startRoute: String = "crew_chat",
+    val showNavLabels: Boolean = true,
+    val hiddenNavRoutesCsv: String = "",
+    val accentColorIndex: Int = 0,
+    val streakCount: Int = 0,
+    val lastCheckInDay: String = "",
+    val bingoCheckedCsv: String = ""
 )
 
 private fun defaultCurrencySymbol(): String {
@@ -130,6 +138,14 @@ class CrewPreferencesRepository(private val context: Context) {
         val FAVORITE_GENRES = stringPreferencesKey("favorite_genres")
         val FAVORITE_ARTISTS = stringPreferencesKey("favorite_artists")
         val SIGNATURE_ANTHEM = stringPreferencesKey("signature_anthem")
+        val NAV_ORDER_CSV = stringPreferencesKey("nav_order_csv")
+        val START_ROUTE = stringPreferencesKey("nav_start_route")
+        val SHOW_NAV_LABELS = booleanPreferencesKey("show_nav_labels")
+        val HIDDEN_NAV_ROUTES_CSV = stringPreferencesKey("hidden_nav_routes_csv")
+        val ACCENT_COLOR_INDEX = intPreferencesKey("accent_color_index")
+        val STREAK_COUNT = intPreferencesKey("crew_streak_count")
+        val LAST_CHECK_IN_DAY = stringPreferencesKey("crew_last_check_in_day")
+        val BINGO_CHECKED_CSV = stringPreferencesKey("crew_bingo_checked_csv")
     }
 
     val settings: Flow<CrewSettings> = context.crewDataStore.data.map { prefs ->
@@ -163,7 +179,15 @@ class CrewPreferencesRepository(private val context: Context) {
             youtubeAccount = prefs[Keys.YOUTUBE_ACCOUNT] ?: "",
             favoriteGenres = prefs[Keys.FAVORITE_GENRES] ?: "Pop, R&B, Chill",
             favoriteArtists = prefs[Keys.FAVORITE_ARTISTS] ?: "",
-            signatureAnthem = prefs[Keys.SIGNATURE_ANTHEM] ?: ""
+            signatureAnthem = prefs[Keys.SIGNATURE_ANTHEM] ?: "",
+            navOrderCsv = prefs[Keys.NAV_ORDER_CSV] ?: "crew_chat,crew_map,crew_hangout,crew_vault,crew_roster",
+            startRoute = prefs[Keys.START_ROUTE] ?: "crew_chat",
+            showNavLabels = prefs[Keys.SHOW_NAV_LABELS] ?: true,
+            hiddenNavRoutesCsv = prefs[Keys.HIDDEN_NAV_ROUTES_CSV] ?: "",
+            accentColorIndex = (prefs[Keys.ACCENT_COLOR_INDEX] ?: 0).coerceIn(0, 5),
+            streakCount = (prefs[Keys.STREAK_COUNT] ?: 0).coerceAtLeast(0),
+            lastCheckInDay = prefs[Keys.LAST_CHECK_IN_DAY] ?: "",
+            bingoCheckedCsv = prefs[Keys.BINGO_CHECKED_CSV] ?: ""
         )
     }
 
@@ -208,6 +232,35 @@ class CrewPreferencesRepository(private val context: Context) {
 
     suspend fun setCompactCards(compact: Boolean) {
         context.crewDataStore.edit { it[Keys.COMPACT_CARDS] = compact }
+    }
+
+    suspend fun setNavigationPrefs(
+        navOrderCsv: String,
+        startRoute: String,
+        showNavLabels: Boolean,
+        hiddenNavRoutesCsv: String
+    ) {
+        context.crewDataStore.edit { prefs ->
+            prefs[Keys.NAV_ORDER_CSV] = navOrderCsv
+            prefs[Keys.START_ROUTE] = startRoute
+            prefs[Keys.SHOW_NAV_LABELS] = showNavLabels
+            prefs[Keys.HIDDEN_NAV_ROUTES_CSV] = hiddenNavRoutesCsv
+        }
+    }
+
+    suspend fun setAccentColorIndex(index: Int) {
+        context.crewDataStore.edit { it[Keys.ACCENT_COLOR_INDEX] = index.coerceIn(0, 5) }
+    }
+
+    suspend fun setStreakState(streakCount: Int, lastCheckInDay: String) {
+        context.crewDataStore.edit { prefs ->
+            prefs[Keys.STREAK_COUNT] = streakCount.coerceAtLeast(0)
+            prefs[Keys.LAST_CHECK_IN_DAY] = lastCheckInDay
+        }
+    }
+
+    suspend fun setBingoCheckedCsv(csv: String) {
+        context.crewDataStore.edit { it[Keys.BINGO_CHECKED_CSV] = csv }
     }
 
     suspend fun updateAccountExtras(profilePhotoUri: String, bio: String, statusLine: String) {
@@ -296,7 +349,15 @@ class CrewPreferencesRepository(private val context: Context) {
                 youtubeAccount = prefs[Keys.YOUTUBE_ACCOUNT] ?: "",
                 favoriteGenres = prefs[Keys.FAVORITE_GENRES] ?: "Pop, R&B, Chill",
                 favoriteArtists = prefs[Keys.FAVORITE_ARTISTS] ?: "",
-                signatureAnthem = prefs[Keys.SIGNATURE_ANTHEM] ?: ""
+                signatureAnthem = prefs[Keys.SIGNATURE_ANTHEM] ?: "",
+                navOrderCsv = prefs[Keys.NAV_ORDER_CSV] ?: "crew_chat,crew_map,crew_hangout,crew_vault,crew_roster",
+                startRoute = prefs[Keys.START_ROUTE] ?: "crew_chat",
+                showNavLabels = prefs[Keys.SHOW_NAV_LABELS] ?: true,
+                hiddenNavRoutesCsv = prefs[Keys.HIDDEN_NAV_ROUTES_CSV] ?: "",
+                accentColorIndex = (prefs[Keys.ACCENT_COLOR_INDEX] ?: 0).coerceIn(0, 5),
+                streakCount = (prefs[Keys.STREAK_COUNT] ?: 0).coerceAtLeast(0),
+                lastCheckInDay = prefs[Keys.LAST_CHECK_IN_DAY] ?: "",
+                bingoCheckedCsv = prefs[Keys.BINGO_CHECKED_CSV] ?: ""
             )
             val next = transform(current)
             prefs[Keys.CREW_NAME] = next.crewName
@@ -323,6 +384,14 @@ class CrewPreferencesRepository(private val context: Context) {
             prefs[Keys.FAVORITE_GENRES] = next.favoriteGenres
             prefs[Keys.FAVORITE_ARTISTS] = next.favoriteArtists
             prefs[Keys.SIGNATURE_ANTHEM] = next.signatureAnthem
+            prefs[Keys.NAV_ORDER_CSV] = next.navOrderCsv
+            prefs[Keys.START_ROUTE] = next.startRoute
+            prefs[Keys.SHOW_NAV_LABELS] = next.showNavLabels
+            prefs[Keys.HIDDEN_NAV_ROUTES_CSV] = next.hiddenNavRoutesCsv
+            prefs[Keys.ACCENT_COLOR_INDEX] = next.accentColorIndex.coerceIn(0, 5)
+            prefs[Keys.STREAK_COUNT] = next.streakCount.coerceAtLeast(0)
+            prefs[Keys.LAST_CHECK_IN_DAY] = next.lastCheckInDay
+            prefs[Keys.BINGO_CHECKED_CSV] = next.bingoCheckedCsv
         }
     }
 }

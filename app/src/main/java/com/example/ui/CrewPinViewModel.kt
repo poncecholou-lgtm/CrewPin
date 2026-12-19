@@ -391,7 +391,15 @@ class CrewPinViewModel(
             youtubeAccount = mp.youtubeAccount,
             favoriteGenres = mp.favoriteGenres,
             favoriteArtists = mp.favoriteArtists,
-            signatureAnthem = mp.signatureAnthem
+            signatureAnthem = mp.signatureAnthem,
+            navOrderCsv = ax.navOrderCsv,
+            startRoute = ax.startRoute,
+            showNavLabels = ax.showNavLabels,
+            hiddenNavRoutesCsv = ax.hiddenNavRoutesCsv,
+            accentColorIndex = ax.accentColorIndex,
+            streakCount = ax.streakCount,
+            lastCheckInDay = ax.lastCheckInDay,
+            bingoCheckedCsv = ax.bingoCheckedCsv
         )
         CrewPinUiState(
             isLoading = meta.bootstrapping,
@@ -477,7 +485,15 @@ class CrewPinViewModel(
                         fontScale = prefs.fontScale,
                         chatBgPreset = prefs.chatBgPreset,
                         preferredHitsRegion = prefs.preferredHitsRegion,
-                        compactCards = prefs.compactCards
+                        compactCards = prefs.compactCards,
+                        navOrderCsv = prefs.navOrderCsv,
+                        startRoute = prefs.startRoute,
+                        showNavLabels = prefs.showNavLabels,
+                        hiddenNavRoutesCsv = prefs.hiddenNavRoutesCsv,
+                        accentColorIndex = prefs.accentColorIndex,
+                        streakCount = prefs.streakCount,
+                        lastCheckInDay = prefs.lastCheckInDay,
+                        bingoCheckedCsv = prefs.bingoCheckedCsv
                     )
                     if (_chartHitsState.value.hits.isEmpty() && !_chartHitsState.value.isLoading) {
                         _chartHitsState.update { it.copy(regionCode = prefs.preferredHitsRegion) }
@@ -577,6 +593,79 @@ class CrewPinViewModel(
         prefsRepo?.let { repo ->
             viewModelScope.launch { repo.setCompactCards(compact) }
         }
+    }
+
+    fun setNavigationPrefs(
+        navOrderCsv: String,
+        startRoute: String,
+        showNavLabels: Boolean,
+        hiddenNavRoutesCsv: String
+    ) {
+        appSettingsFlow.update {
+            it.copy(
+                navOrderCsv = navOrderCsv,
+                startRoute = startRoute,
+                showNavLabels = showNavLabels,
+                hiddenNavRoutesCsv = hiddenNavRoutesCsv
+            )
+        }
+        prefsRepo?.let { repo ->
+            viewModelScope.launch {
+                repo.setNavigationPrefs(navOrderCsv, startRoute, showNavLabels, hiddenNavRoutesCsv)
+            }
+        }
+        snackbarFlow.value = "Navigation updated!"
+    }
+
+    fun setAccentColorIndex(index: Int) {
+        val clamped = index.coerceIn(0, 5)
+        appSettingsFlow.update { it.copy(accentColorIndex = clamped) }
+        prefsRepo?.let { repo ->
+            viewModelScope.launch { repo.setAccentColorIndex(clamped) }
+        }
+    }
+
+    fun checkInDailyStreak(promptTitle: String, postToChat: Boolean = true) {
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+            .format(java.util.Date())
+        val current = appSettingsFlow.value
+        if (current.lastCheckInDay == today) {
+            snackbarFlow.value = "Already checked in today (${current.streakCount}-day streak)"
+            return
+        }
+        val cal = java.util.Calendar.getInstance()
+        cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
+        val yesterday = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(cal.time)
+        val nextCount = if (current.lastCheckInDay == yesterday) current.streakCount + 1 else 1
+        appSettingsFlow.update { it.copy(streakCount = nextCount, lastCheckInDay = today) }
+        prefsRepo?.let { repo ->
+            viewModelScope.launch { repo.setStreakState(nextCount, today) }
+        }
+        if (postToChat) {
+            sendChat("Checked in for Day $nextCount: $promptTitle", uiState.value.settings.myName)
+        }
+        snackbarFlow.value = "Streak extended to Day $nextCount"
+    }
+
+    fun toggleBingoTile(tileIndex: Int) {
+        val currentSet = appSettingsFlow.value.bingoCheckedCsv
+            .split(",")
+            .mapNotNull { it.trim().toIntOrNull() }
+            .toMutableSet()
+        if (tileIndex in currentSet) currentSet.remove(tileIndex) else currentSet.add(tileIndex)
+        val nextCsv = currentSet.sorted().joinToString(",")
+        appSettingsFlow.update { it.copy(bingoCheckedCsv = nextCsv) }
+        prefsRepo?.let { repo ->
+            viewModelScope.launch { repo.setBingoCheckedCsv(nextCsv) }
+        }
+    }
+
+    fun resetBingo() {
+        appSettingsFlow.update { it.copy(bingoCheckedCsv = "") }
+        prefsRepo?.let { repo ->
+            viewModelScope.launch { repo.setBingoCheckedCsv("") }
+        }
+        snackbarFlow.value = "Bingo board cleared"
     }
 
     fun clearMusicArtworkCache() {
@@ -1710,7 +1799,15 @@ class CrewPinViewModel(
         val fontScale: Float = 1.0f,
         val chatBgPreset: Int = 0,
         val preferredHitsRegion: String = "us",
-        val compactCards: Boolean = false
+        val compactCards: Boolean = false,
+        val navOrderCsv: String = "crew_chat,crew_map,crew_hangout,crew_vault,crew_roster",
+        val startRoute: String = "crew_chat",
+        val showNavLabels: Boolean = true,
+        val hiddenNavRoutesCsv: String = "",
+        val accentColorIndex: Int = 0,
+        val streakCount: Int = 0,
+        val lastCheckInDay: String = "",
+        val bingoCheckedCsv: String = ""
     )
 
     private data class LocalPrefsSlice(

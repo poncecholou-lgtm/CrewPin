@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SettingsBrightness
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TipsAndUpdates
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material.icons.outlined.Settings
@@ -103,6 +104,8 @@ import com.example.data.prefs.PresenceStatus
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
+import com.example.ui.crewNavTabDescriptors
+import com.example.ui.theme.ACCENT_PRESETS
 import com.example.ui.theme.SpotifyGreen
 import com.example.ui.theme.YouTubeRed
 import kotlin.math.roundToInt
@@ -526,11 +529,29 @@ private fun ProfileHubDialog(
                                         modifier = Modifier.padding(14.dp),
                                         verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Text(
-                                            text = settings.crewName,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = settings.crewName,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    text = "${settings.petKind.displayName} • ${settings.petKind.speciesLabel}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            AnimatedCrewPet(
+                                                pet = settings.petKind,
+                                                isVibing = uiState.nowPlaying != null || uiState.activeLiveOut != null,
+                                                size = 44.dp
+                                            )
+                                        }
                                         FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -543,7 +564,12 @@ private fun ProfileHubDialog(
                                             Text("•", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline)
                                             Text("${uiState.spots.size} Spots", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
                                             CrewPetKind.entries.forEach { pet ->
                                                 FilterChip(
                                                     selected = settings.petKind == pet,
@@ -660,9 +686,11 @@ private fun OrganizedSettingsDialog(
     var query by remember { mutableStateOf("") }
     var showThemePicker by remember { mutableStateOf(false) }
     var showBgPicker by remember { mutableStateOf(false) }
+    var showAccentPicker by remember { mutableStateOf(false) }
     var showScalePicker by remember { mutableStateOf(false) }
     var showChatTintPicker by remember { mutableStateOf(false) }
     var showRegionPicker by remember { mutableStateOf(false) }
+    var showNavCustomizer by remember { mutableStateOf(false) }
 
     val matches: (String) -> Boolean = { label ->
         query.isBlank() || label.contains(query.trim(), ignoreCase = true)
@@ -787,11 +815,13 @@ private fun OrganizedSettingsDialog(
                         // Appearance & Display
                         val showTheme = matches("theme mode dark light system")
                         val showBg = matches("background color theme palette")
+                        val showAccent = matches("accent color primary highlight tint")
                         val showSize = matches("ui size text size font smaller bigger scale")
                         val showChatBg = matches("chat background tint wallpaper")
+                        val showNav = matches("navigation bar tabs reorder start screen launch")
                         val showCompact = matches("compact layout spacing")
                         val showTips = matches("beginner quick tips guide")
-                        if (showTheme || showBg || showSize || showChatBg || showCompact || showTips) {
+                        if (showTheme || showBg || showAccent || showSize || showChatBg || showNav || showCompact || showTips) {
                             item {
                                 SettingsSection(title = "Appearance & Display") {
                                     if (showTheme) {
@@ -816,6 +846,19 @@ private fun OrganizedSettingsDialog(
                                             testTag = "settings_bg_color_row"
                                         )
                                     }
+                                    if (showAccent) {
+                                        val activePreset = ACCENT_PRESETS.getOrElse(settings.accentColorIndex) { ACCENT_PRESETS.first() }
+                                        val swatch = if (settings.accentColorIndex == 0) MaterialTheme.colorScheme.primary
+                                        else activePreset.primaryDark
+                                        SettingsNavRow(
+                                            icon = Icons.Default.CheckCircle,
+                                            title = "Accent Color",
+                                            subtitle = activePreset.label,
+                                            trailingSwatch = swatch,
+                                            onClick = { showAccentPicker = true },
+                                            testTag = "settings_accent_color_row"
+                                        )
+                                    }
                                     if (showSize) {
                                         SettingsNavRow(
                                             icon = Icons.Default.FormatSize,
@@ -831,6 +874,17 @@ private fun OrganizedSettingsDialog(
                                             title = "Chat Background Tint",
                                             subtitle = CHAT_TINT_LABELS.getOrElse(settings.chatBgPreset) { "Default" },
                                             onClick = { showChatTintPicker = true }
+                                        )
+                                    }
+                                    if (showNav) {
+                                        val startLabel = crewNavTabDescriptors()
+                                            .firstOrNull { it.route == settings.startRoute }?.label ?: "Chat"
+                                        SettingsNavRow(
+                                            icon = Icons.Default.Tune,
+                                            title = "Navigation Bar",
+                                            subtitle = "Starts on $startLabel • ${if (settings.showNavLabels) "Labels on" else "Icon-only"}",
+                                            onClick = { showNavCustomizer = true },
+                                            testTag = "settings_navigation_row"
                                         )
                                     }
                                     if (showCompact) {
@@ -1116,6 +1170,72 @@ private fun OrganizedSettingsDialog(
             },
             confirmButton = {
                 TextButton(onClick = { showRegionPicker = false }) { Text("Done") }
+            }
+        )
+    }
+
+    if (showNavCustomizer) {
+        NavigationCustomizerDialog(
+            allTabs = crewNavTabDescriptors(),
+            currentOrderCsv = settings.navOrderCsv,
+            currentStartRoute = settings.startRoute,
+            currentShowLabels = settings.showNavLabels,
+            currentHiddenCsv = settings.hiddenNavRoutesCsv,
+            onSave = { orderCsv, startRoute, showLabels, hiddenCsv ->
+                viewModel.setNavigationPrefs(orderCsv, startRoute, showLabels, hiddenCsv)
+                showNavCustomizer = false
+            },
+            onDismiss = { showNavCustomizer = false }
+        )
+    }
+
+    if (showAccentPicker) {
+        AlertDialog(
+            onDismissRequest = { showAccentPicker = false },
+            title = { Text("Accent Color") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ACCENT_PRESETS.forEachIndexed { idx, preset ->
+                        val active = settings.accentColorIndex == idx
+                        val swatchColor = if (idx == 0) MaterialTheme.colorScheme.secondary else preset.primaryDark
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (active) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    viewModel.setAccentColorIndex(idx)
+                                    showAccentPicker = false
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = swatchColor,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                    modifier = Modifier.size(20.dp)
+                                ) {}
+                                Text(preset.label, modifier = Modifier.weight(1f))
+                                if (active) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "Selected",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAccentPicker = false }) { Text("Done") }
             }
         )
     }

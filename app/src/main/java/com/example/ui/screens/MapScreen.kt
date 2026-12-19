@@ -307,15 +307,6 @@ fun MapScreen(
                                 color = Color.White.copy(alpha = 0.85f)
                             )
                         }
-                        AnimatedCrewPet(
-                            pet = uiState.settings.petKind,
-                            isVibing = uiState.activeLiveOut != null || uiState.nowPlaying != null,
-                            size = 56.dp,
-                            onPetTapped = {
-                                val next = CrewPetKind.entries[(uiState.settings.petKind.ordinal + 1) % CrewPetKind.entries.size]
-                                viewModel.setPetKind(next)
-                            }
-                        )
                     }
                 }
             }

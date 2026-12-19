@@ -96,7 +96,7 @@ fun VaultScreen(
 ) {
     val context = LocalContext.current
     var tabIndex by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Notes", "Memories", "Quotes", "Jokes", "Capsules")
+    val tabs = listOf("Notes", "Memories", "Quotes", "Memes", "Capsules")
 
     var showNoteDialog by remember { mutableStateOf(false) }
     var showStatusDialog by remember { mutableStateOf(false) }
@@ -141,8 +141,8 @@ fun VaultScreen(
                 modifier = Modifier
                     .weight(1f)
                     .testTag("vault_lazy_column"),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 when (tabIndex) {
                     0 -> {
@@ -150,7 +150,10 @@ fun VaultScreen(
                             ActiveStatusRowBar(
                                 presences = uiState.memberPresences,
                                 myName = uiState.settings.myName,
-                                onUpdateMyStatus = { showStatusDialog = true }
+                                onUpdateMyStatus = { showStatusDialog = true },
+                                onReplyToFriendNote = { friendName, reply ->
+                                    viewModel.sendChat("Replied to $friendName's note: $reply", uiState.settings.myName)
+                                }
                             )
                         }
                         item {
@@ -370,22 +373,23 @@ fun VaultScreen(
                             item {
                                 CrewEmptyCard(
                                     icon = Icons.Default.TagFaces,
-                                    title = "Inside Joke Dictionary",
-                                    subtitle = "Write down the origin story of your group's running jokes and tap +1 every time someone says it.",
-                                    ctaLabel = "Add Inside Joke",
+                                    title = "Crew Memes & Stickers",
+                                    subtitle = "Drop stickers, GIFs, funny photos, or inside jokes with the crew and tap +1 Laugh every time it hits.",
+                                    ctaLabel = "Post a Meme",
                                     onCta = { showJokeDialog = true }
                                 )
                             }
                         } else {
                             items(uiState.jokes, key = { it.id }) { joke ->
-                                InsideJokeCard(
-                                    joke = joke,
+                                val parsedMeme = remember(joke.backstory) { parseMemeBackstory(joke.backstory) }
+                                MemeCard(
+                                    meme = joke,
                                     onPlusOne = { viewModel.incrementJoke(joke.id) },
                                     onShare = {
                                         CrewShareHelper.shareText(
                                             context,
                                             joke.title,
-                                            "😂 Inside Joke: ${joke.title}\n${joke.backstory}\n(Said ${joke.useCount}x • started by ${joke.startedBy})"
+                                            "😂 ${joke.title}\n${parsedMeme.caption.ifBlank { parsedMeme.stickerTag }}\n(${joke.useCount}x laughs • by ${joke.startedBy})"
                                         )
                                     },
                                     onDelete = { viewModel.deleteJoke(joke.id) }
@@ -444,24 +448,35 @@ fun VaultScreen(
     }
 
     if (showNoteDialog) {
-        PostNoteRantDialog(
+        InstagramNoteComposerDialog(
+            authorName = uiState.settings.myName,
+            authorEmoji = uiState.settings.myEmoji,
+            authorPhotoUri = uiState.settings.profilePhotoUri,
+            initialText = "",
+            initialCategory = "Life",
+            currentStatus = uiState.settings.presenceStatus,
             members = uiState.memberNames,
-            defaultAuthor = uiState.settings.myName,
             onDismiss = { showNoteDialog = false },
-            onPost = { category, content, author ->
-                viewModel.postCrewNote(category, content, author)
+            onShareNote = { text, category, author, status ->
+                viewModel.updatePresenceStatus(status, text)
+                viewModel.postCrewNote(category, text, author)
                 showNoteDialog = false
             }
         )
     }
 
     if (showStatusDialog) {
-        UpdateStatusDialog(
+        InstagramNoteComposerDialog(
+            authorName = uiState.settings.myName,
+            authorEmoji = uiState.settings.myEmoji,
+            authorPhotoUri = uiState.settings.profilePhotoUri,
+            initialText = uiState.settings.noteBubble,
+            initialCategory = "Doing",
             currentStatus = uiState.settings.presenceStatus,
-            currentThought = uiState.settings.noteBubble,
+            members = uiState.memberNames,
             onDismiss = { showStatusDialog = false },
-            onSave = { status, thought ->
-                viewModel.updatePresenceStatus(status, thought)
+            onShareNote = { text, _, _, status ->
+                viewModel.updatePresenceStatus(status, text)
                 showStatusDialog = false
             }
         )
@@ -490,11 +505,11 @@ fun VaultScreen(
     }
 
     if (showJokeDialog) {
-        AddJokeDialog(
+        AddMemeDialog(
             members = uiState.memberNames,
             onDismiss = { showJokeDialog = false },
-            onSave = { title, backstory, startedBy ->
-                viewModel.addJoke(title, backstory, startedBy)
+            onSave = { title, encodedBackstory, startedBy ->
+                viewModel.addJoke(title, encodedBackstory, startedBy)
                 showJokeDialog = false
             }
         )

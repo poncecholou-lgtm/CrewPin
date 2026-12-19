@@ -19,12 +19,14 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -61,9 +63,11 @@ import com.example.ui.screens.CrewChatScreen
 import com.example.ui.screens.CrewScreen
 import com.example.ui.screens.HangoutScreen
 import com.example.ui.screens.MapScreen
+import com.example.ui.screens.NavTabDescriptor
 import com.example.ui.screens.PersistentMiniPlayerBar
 import com.example.ui.screens.ProfileAndSettingsOverlay
 import com.example.ui.screens.ProfileAvatarTrigger
+import com.example.ui.screens.QuickJumpDialog
 import com.example.ui.screens.VaultScreen
 
 const val ROUTE_MAP = "crew_map"
@@ -81,12 +85,15 @@ private data class CrewNavTab(
 )
 
 private val CREW_TABS = listOf(
-    CrewNavTab(ROUTE_MAP, "Map", Icons.Filled.Place, Icons.Outlined.Place, "nav_map"),
-    CrewNavTab(ROUTE_VAULT, "Vault", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_vault"),
-    CrewNavTab(ROUTE_HANGOUT, "Music", Icons.Filled.MusicNote, Icons.Outlined.MusicNote, "nav_hangout"),
     CrewNavTab(ROUTE_CHAT, "Chat", Icons.AutoMirrored.Filled.Chat, Icons.AutoMirrored.Outlined.Chat, "nav_chat"),
+    CrewNavTab(ROUTE_MAP, "Map", Icons.Filled.Place, Icons.Outlined.Place, "nav_map"),
+    CrewNavTab(ROUTE_HANGOUT, "Music", Icons.Filled.MusicNote, Icons.Outlined.MusicNote, "nav_hangout"),
+    CrewNavTab(ROUTE_VAULT, "Vault", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_vault"),
     CrewNavTab(ROUTE_CREW, "Crew", Icons.Filled.Groups, Icons.Outlined.Groups, "nav_crew")
 )
+
+fun crewNavTabDescriptors(): List<NavTabDescriptor> =
+    CREW_TABS.map { NavTabDescriptor(it.route, it.label, it.selectedIcon) }
 
 @Composable
 fun CrewPinApp(
@@ -102,6 +109,7 @@ fun CrewPinApp(
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
     var showProfileOverlay by remember { mutableStateOf(false) }
+    var showQuickJump by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
@@ -119,9 +127,23 @@ fun CrewPinApp(
         }
     }
 
+    val settings = uiState.settings
+    val tabByRoute = remember { CREW_TABS.associateBy { it.route } }
+    val resolvedStartRoute = remember(settings.startRoute) {
+        if (settings.startRoute in tabByRoute) settings.startRoute else ROUTE_CHAT
+    }
+    val activeTabs = remember(settings.navOrderCsv, settings.hiddenNavRoutesCsv, resolvedStartRoute) {
+        val orderedRoutes = settings.navOrderCsv.split(",").map { it.trim() }.filter { it in tabByRoute }
+        val missingRoutes = CREW_TABS.map { it.route }.filterNot { it in orderedRoutes }
+        val fullOrdered = (orderedRoutes + missingRoutes).distinct().mapNotNull { tabByRoute[it] }
+        val hiddenSet = settings.hiddenNavRoutesCsv.split(",").map { it.trim() }.filter { it != resolvedStartRoute }.toSet()
+        val visible = fullOrdered.filterNot { it.route in hiddenSet }
+        if (visible.size >= 3) visible else fullOrdered
+    }
+
     val backStack by navController.currentBackStackEntryAsState()
     val currentDest = backStack?.destination
-    val activeRoute = currentDest?.route ?: ROUTE_MAP
+    val activeRoute = currentDest?.route ?: resolvedStartRoute
     val topBarTitle = when (activeRoute) {
         ROUTE_MAP -> uiState.settings.crewName
         ROUTE_VAULT -> "Vault"
@@ -176,7 +198,7 @@ fun CrewPinApp(
                             containerColor = MaterialTheme.colorScheme.surfaceContainer,
                             tonalElevation = 0.dp
                         ) {
-                            CREW_TABS.forEach { tab ->
+                            activeTabs.forEach { tab ->
                                 val selected = currentDest?.hierarchy?.any { it.route == tab.route } == true
                                 NavigationBarItem(
                                     selected = selected,
@@ -187,13 +209,16 @@ fun CrewPinApp(
                                             contentDescription = tab.label
                                         )
                                     },
-                                    label = {
-                                        Text(
-                                            text = tab.label,
-                                            maxLines = 1,
-                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                        )
-                                    },
+                                    label = if (settings.showNavLabels) {
+                                        {
+                                            Text(
+                                                text = tab.label,
+                                                maxLines = 1,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                        }
+                                    } else null,
+                                    alwaysShowLabel = settings.showNavLabels,
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = MaterialTheme.colorScheme.onPrimary,
                                         selectedTextColor = MaterialTheme.colorScheme.onBackground,
@@ -256,16 +281,28 @@ fun CrewPinApp(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    ProfileAvatarTrigger(
-                        uiState = uiState,
-                        onClick = { showProfileOverlay = true }
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = { showQuickJump = true },
+                            modifier = Modifier.testTag("quick_jump_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Quick jump",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        ProfileAvatarTrigger(
+                            uiState = uiState,
+                            onClick = { showProfileOverlay = true }
+                        )
+                    }
                 }
 
                 Row(modifier = Modifier.weight(1f)) {
                     if (useRail) {
                         NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                            CREW_TABS.forEach { tab ->
+                            activeTabs.forEach { tab ->
                                 val selected = currentDest?.hierarchy?.any { it.route == tab.route } == true
                                 NavigationRailItem(
                                     selected = selected,
@@ -276,7 +313,10 @@ fun CrewPinApp(
                                             contentDescription = tab.label
                                         )
                                     },
-                                    label = { Text(tab.label, maxLines = 1) },
+                                    label = if (settings.showNavLabels) {
+                                        { Text(tab.label, maxLines = 1) }
+                                    } else null,
+                                    alwaysShowLabel = settings.showNavLabels,
                                     modifier = Modifier.testTag(tab.testTag)
                                 )
                             }
@@ -285,7 +325,7 @@ fun CrewPinApp(
 
                     NavHost(
                         navController = navController,
-                        startDestination = ROUTE_MAP,
+                        startDestination = resolvedStartRoute,
                         modifier = Modifier.weight(1f)
                     ) {
                         composable(ROUTE_MAP) {
@@ -323,6 +363,16 @@ fun CrewPinApp(
             viewModel = viewModel,
             onExitGuestMode = onExitGuestMode,
             onClose = { showProfileOverlay = false }
+        )
+    }
+
+    if (showQuickJump) {
+        QuickJumpDialog(
+            uiState = uiState,
+            viewModel = viewModel,
+            onNavigateRoute = { route -> goToTab(route) },
+            onOpenSettings = { showProfileOverlay = true },
+            onDismiss = { showQuickJump = false }
         )
     }
 }

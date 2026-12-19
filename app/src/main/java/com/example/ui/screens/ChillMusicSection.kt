@@ -59,12 +59,12 @@ data class ChillStation(
 )
 
 val CHILL_STATIONS = listOf(
+    ChillStation("citypop", "City Pop", "Midnight drive glow", "japanese city pop chill", Color(0xFF364B5E)),
+    ChillStation("opm", "OPM Chill", "Relaxed local hits", "opm acoustic chill", Color(0xFF5A4248)),
     ChillStation("lofi", "Lo-Fi Beats", "Soft study grooves", "lofi chill beats", Color(0xFF2D5A47)),
     ChillStation("rnb", "Late Night R&B", "Smooth & warm", "chill r&b soul", Color(0xFF4A3D5C)),
     ChillStation("acoustic", "Acoustic Sunset", "Easy guitar vibes", "acoustic indie chill", Color(0xFF6B4E37)),
-    ChillStation("study", "Study Rain", "Calm piano focus", "calm piano ambient study", Color(0xFF2C4859)),
-    ChillStation("opm", "OPM Chill", "Relaxed local hits", "opm acoustic chill", Color(0xFF5A4248)),
-    ChillStation("citypop", "City Pop", "Midnight drive glow", "japanese city pop chill", Color(0xFF364B5E))
+    ChillStation("study", "Study Rain", "Calm piano focus", "calm piano ambient study", Color(0xFF2C4859))
 )
 
 @Composable

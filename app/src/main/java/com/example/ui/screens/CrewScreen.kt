@@ -112,10 +112,7 @@ fun CrewScreen(
                 val activeCrew = uiState.activeCrew
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    border = BorderStroke(
-                        1.dp,
-                        Brush.horizontalGradient(listOf(SunsetCoral.copy(alpha = 0.45f), LavenderPop.copy(alpha = 0.45f)))
-                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     shape = MaterialTheme.shapes.large
                 ) {
                     Column(
@@ -268,6 +265,14 @@ fun CrewScreen(
                 }
             }
 
+            // Crew Rituals: daily check-in streak, 3x3 hangout bingo, and weekly recap
+            item {
+                CrewRitualsCard(
+                    uiState = uiState,
+                    viewModel = viewModel
+                )
+            }
+
             // Personal Account Card (Profile Picture, Status Vibe, Bio & Music Links)
             item {
                 AccountProfileCard(
@@ -275,15 +280,6 @@ fun CrewScreen(
                     onEditAccount = { showProfileDialog = true },
                     onEditMusicProfile = { showMusicConnectDialog = true },
                     onChangeStatus = { showStatusDialog = true }
-                )
-            }
-
-            // Cute Animated Crew Pet Mascot Picker (Cat, Dog, Bunny, Bear)
-            item {
-                CrewPetCompanionBar(
-                    petKind = uiState.settings.petKind,
-                    isVibing = uiState.nowPlaying != null || uiState.activeLiveOut != null,
-                    onPetSelect = { viewModel.setPetKind(it) }
                 )
             }
 

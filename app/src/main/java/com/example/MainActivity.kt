@@ -66,7 +66,8 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalDensity provides scaledDensity) {
             CrewPinTheme(
                 darkTheme = useDarkTheme,
-                backgroundStyle = appSettings.backgroundStyle
+                backgroundStyle = appSettings.backgroundStyle,
+                accentColorIndex = appSettings.accentColorIndex
             ) {
                 val firebaseAuth = remember(this) {
                     if (FirebaseApp.getApps(this).isNotEmpty()) {

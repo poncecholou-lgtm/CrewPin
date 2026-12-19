@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,8 +30,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddReaction
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -43,12 +52,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.CrewMessageEntity
 import com.example.data.prefs.PresenceStatus
 import com.example.ui.CrewMemberPresence
+import com.example.ui.theme.DiscordBlurple
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
 import com.example.ui.theme.LavenderPop
@@ -63,13 +76,18 @@ import com.example.ui.theme.MintPulse
 import com.example.ui.theme.SunsetCoral
 
 val NOTE_CATEGORIES = listOf("Rant", "Life", "Doing", "Vent", "Win")
-private val NOTE_REACTIONS = listOf("🫂", "❤️", "😭", "🔥", "😂")
+private val QUICK_NOTE_REACTIONS = listOf("🔥", "❤️", "🫂", "😭", "😂")
+private val VAULT_REACTION_SECTIONS = listOf(
+    "Popular" to listOf("🔥", "👀", "❤️", "😭", "😂", "🫂", "💀", "🫶", "✨", "👏", "🙏", "💯", "🥹", "😡", "🫡", "😴"),
+    "Crew & Vibes" to listOf("👍", "👎", "🎉", "🚀", "🤩", "🤝", "☕", "🍜", "🎵", "🏆", "⚡", "🫧", "🌱", "💔", "🤯", "🫠"),
+    "Flags & Badges" to listOf("🇵🇭", "🇺🇸", "🇯🇵", "🇰🇷", "🇬🇧", "🇨🇦", "🇲🇽", "🇫🇷", "🇩🇪", "🇵", "🅰️", "🅾️", "🅱️", "🆕", "🆗", "✅")
+)
 private val QUICK_THOUGHTS = listOf(
-    "Need coffee ☕",
-    "Cramming 📚",
-    "Free to hang!",
-    "Taking a nap 😴",
-    "Stressed rn 😭",
+    "Need coffee",
+    "Cramming",
+    "Free to hang",
+    "Taking a nap",
+    "Busy right now",
     "Offline for a bit"
 )
 
@@ -95,12 +113,12 @@ fun noteCategoryAccent(category: String): Color = when (category.lowercase()) {
 }
 
 fun noteCategoryDisplay(category: String): String = when (category.lowercase()) {
-    "rant" -> "💢 Rant"
-    "life" -> "🌱 Life Update"
-    "doing" -> "⚡ Doing Now"
-    "vent" -> "🫧 Vent"
-    "win" -> "🏆 Small Win"
-    else -> "📝 $category"
+    "rant" -> "Rant"
+    "life" -> "Life Update"
+    "doing" -> "Doing Now"
+    "vent" -> "Vent"
+    "win" -> "Small Win"
+    else -> category.ifBlank { "Note" }
 }
 
 @Composable
@@ -108,113 +126,208 @@ fun ActiveStatusRowBar(
     presences: List<CrewMemberPresence>,
     myName: String,
     onUpdateMyStatus: () -> Unit,
+    onReplyToFriendNote: ((friendName: String, replyText: String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    var replyingFriend by remember { mutableStateOf<CrewMemberPresence?>(null) }
+    var isExpanded by rememberSaveable { mutableStateOf(true) }
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 0f else 180f,
+        animationSpec = spring(),
+        label = "notes_toggle_arrow"
+    )
     val ordered = remember(presences, myName) {
         val mine = presences.filter { it.name == myName }
         val others = presences.filterNot { it.name == myName }
         mine + others
     }
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
+    val activeCount = remember(ordered) {
+        ordered.count { it.thoughtBubble.isNotBlank() }
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { isExpanded = !isExpanded }
+                .padding(horizontal = 4.dp, vertical = 2.dp)
+                .testTag("notes_toggle_row"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "Crew Active Statuses",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = if (activeCount > 0) "NOTES · $activeCount" else "NOTES",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 1.sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.Medium
             )
-            TextButton(
-                onClick = onUpdateMyStatus,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Set Status", style = MaterialTheme.typography.labelMedium)
+                Text(
+                    text = if (isExpanded) "Hide" else "Show",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowUp,
+                    contentDescription = if (isExpanded) "Hide notes" else "Show notes",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .rotate(arrowRotation)
+                )
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        AnimatedVisibility(
+            visible = isExpanded,
+            enter = expandVertically(animationSpec = spring()) + fadeIn(),
+            exit = shrinkVertically(animationSpec = spring()) + fadeOut()
         ) {
-            ordered.forEachIndexed { idx, presence ->
-                val isMe = presence.name == myName
-                val accent = statusAccentColor(presence.status)
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = if (isMe) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(
-                        width = if (isMe) 1.4.dp else 1.dp,
-                        color = accent.copy(alpha = if (isMe) 0.65f else 0.35f)
-                    ),
-                    modifier = Modifier
-                        .width(146.dp)
-                        .minimumInteractiveComponentSize()
-                        .then(if (isMe) Modifier.testTag("my_active_status_chip") else Modifier)
-                        .clickable(enabled = isMe) { onUpdateMyStatus() }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(top = 2.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Bottom
+            ) {
+        ordered.forEachIndexed { idx, presence ->
+            val isMe = presence.name == myName
+            val accent = statusAccentColor(presence.status)
+            val bubbleText = when {
+                presence.thoughtBubble.isNotBlank() -> presence.thoughtBubble
+                isMe -> "Ready for…"
+                else -> presence.status.hint
+            }
+            val isPlaceholder = isMe && presence.thoughtBubble.isBlank()
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .width(68.dp)
+                    .minimumInteractiveComponentSize()
+                    .then(if (isMe) Modifier.testTag("my_active_status_chip") else Modifier)
+                    .clickable {
+                        if (isMe) {
+                            onUpdateMyStatus()
+                        } else if (onReplyToFriendNote != null) {
+                            replyingFriend = presence
+                        }
+                    }
+            ) {
+                // Compact floating rounded thought bubble stacked over avatar
+                Box(
+                    contentAlignment = Alignment.BottomCenter,
+                    modifier = Modifier.height(78.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    // Circular avatar anchored at bottom
+                    Box(
+                        contentAlignment = Alignment.BottomEnd,
+                        modifier = Modifier.padding(bottom = 1.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        EmojiAvatar(
+                            emoji = presence.emoji,
+                            colorIndex = idx % 6,
+                            size = 46.dp,
+                            photoUri = presence.photoUri
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(accent)
+                                .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(contentAlignment = Alignment.BottomEnd) {
-                                EmojiAvatar(
-                                    emoji = presence.emoji,
-                                    colorIndex = idx % 6,
-                                    size = 38.dp,
-                                    photoUri = presence.photoUri
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(12.dp)
-                                        .clip(CircleShape)
-                                        .background(accent)
-                                        .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
+                            if (isMe) {
                                 Text(
-                                    text = if (isMe) "${presence.name} (You)" else presence.name,
-                                    style = MaterialTheme.typography.labelLarge,
+                                    text = "+",
+                                    color = Color.White,
+                                    fontSize = 9.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${presence.status.emoji} ${presence.status.label}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = accent,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    lineHeight = 9.5.sp
                                 )
                             }
                         }
+                    }
+
+                    // Thought-bubble tail dot
+                    Box(
+                        modifier = Modifier
+                            .padding(bottom = 41.dp, end = 16.dp)
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    )
+
+                    // Rounded thought bubble overlapping top of avatar
+                    Surface(
+                        shape = RoundedCornerShape(11.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(
+                            width = if (isMe && !isPlaceholder) 1.dp else 0.75.dp,
+                            color = if (isMe && !isPlaceholder) accent.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(horizontal = 1.dp)
+                            .width(66.dp)
+                    ) {
                         Text(
-                            text = presence.thoughtBubble.ifBlank { presence.status.hint },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = bubbleText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.5.sp,
+                                lineHeight = 11.sp
+                            ),
+                            color = if (isPlaceholder) {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            fontWeight = if (isPlaceholder) FontWeight.Normal else FontWeight.Medium,
                             maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp)
                         )
                     }
                 }
+
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (isMe) "Your note" else presence.name.substringBefore(" "),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    fontWeight = if (isMe) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (isMe) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             }
         }
+    }
+    }
+
+    val friendToReply = replyingFriend
+    if (friendToReply != null && onReplyToFriendNote != null) {
+        FriendNoteReplyDialog(
+            friend = friendToReply,
+            onSendReply = { replyText ->
+                onReplyToFriendNote(friendToReply.name, replyText)
+                replyingFriend = null
+            },
+            onDismiss = { replyingFriend = null }
+        )
     }
 }
 
@@ -312,22 +425,22 @@ fun NoteRantCard(
     Card(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
-        shape = MaterialTheme.shapes.large
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)),
+        shape = MaterialTheme.shapes.medium
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 EmojiAvatar(
                     emoji = note.senderEmoji,
                     colorIndex = if (isMe) 0 else 2,
-                    size = 42.dp,
+                    size = 32.dp,
                     photoUri = authorPresence?.photoUri
                 )
                 Column(modifier = Modifier.weight(1f)) {
@@ -337,17 +450,17 @@ fun NoteRantCard(
                     ) {
                         Text(
                             text = if (isMe) "${note.senderName} (You)" else note.senderName,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        TagPill("${status.emoji} ${status.label}", statusAccent)
+                        TagPill(status.label, statusAccent)
                     }
                     Text(
                         text = formatDateTimeShort(note.createdAtMs),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -356,61 +469,235 @@ fun NoteRantCard(
 
             Text(
                 text = note.content,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
                 color = MaterialTheme.colorScheme.onSurface
             )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    NOTE_REACTIONS.forEach { emoji ->
-                        val active = emoji in note.reactions
-                        Box(
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    if (active) accent.copy(alpha = 0.22f)
-                                    else MaterialTheme.colorScheme.surfaceContainerHigh
-                                )
-                                .border(
-                                    width = if (active) 1.dp else 0.dp,
-                                    color = if (active) accent else Color.Transparent,
-                                    shape = RoundedCornerShape(50)
-                                )
-                                .clickable { onReact(emoji) }
-                                .padding(horizontal = 9.dp, vertical = 5.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(emoji, fontSize = if (active) 15.sp else 13.sp)
-                        }
-                    }
+                DiscordReactionBar(
+                    reactions = note.reactions,
+                    onReact = onReact,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onShare) {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = "Share note",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(17.dp)
+                    )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onShare) {
-                        Icon(
-                            imageVector = Icons.Default.Share,
-                            contentDescription = "Share note",
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                    IconButton(onClick = onDelete) {
-                        Icon(
-                            imageVector = Icons.Default.DeleteOutline,
-                            contentDescription = "Delete note",
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = "Delete note",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(17.dp)
+                    )
                 }
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DiscordReactionBar(
+    reactions: List<String>,
+    onReact: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var showPicker by remember { mutableStateOf(false) }
+    val reactionCounts = remember(reactions) {
+        val counts = LinkedHashMap<String, Int>()
+        reactions.forEach { emoji ->
+            counts[emoji] = (counts[emoji] ?: 0) + 1
+        }
+        counts
+    }
+
+    FlowRow(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("vault_reaction_bar"),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (reactionCounts.isEmpty()) {
+            QUICK_NOTE_REACTIONS.take(3).forEach { emoji ->
+                DiscordReactionChip(
+                    emoji = emoji,
+                    count = null,
+                    active = false,
+                    onClick = { onReact(emoji) }
+                )
+            }
+        } else {
+            reactionCounts.forEach { (emoji, count) ->
+                DiscordReactionChip(
+                    emoji = emoji,
+                    count = count,
+                    active = true,
+                    onClick = { onReact(emoji) },
+                    modifier = Modifier.testTag("vault_reaction_chip_$emoji")
+                )
+            }
+        }
+
+        // Trailing Discord-style Add Reaction button
+        Surface(
+            onClick = { showPicker = true },
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("vault_add_reaction_button")
+        ) {
+            Box(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.AddReaction,
+                    contentDescription = "Add reaction",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+
+    if (showPicker) {
+        VaultReactionPickerDialog(
+            activeReactions = reactionCounts.keys,
+            onToggleReaction = onReact,
+            onDismiss = { showPicker = false }
+        )
+    }
+}
+
+@Composable
+private fun DiscordReactionChip(
+    emoji: String,
+    count: Int?,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bgColor = if (active) {
+        DiscordBlurple.copy(alpha = 0.22f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val borderColor = if (active) {
+        DiscordBlurple
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
+    val countColor = if (active) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = bgColor,
+        border = BorderStroke(if (active) 1.25.dp else 1.dp, borderColor),
+        modifier = modifier.minimumInteractiveComponentSize()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(text = emoji, fontSize = 13.5.sp)
+            if (count != null) {
+                Text(
+                    text = count.toString(),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = countColor,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VaultReactionPickerDialog(
+    activeReactions: Set<String>,
+    onToggleReaction: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("vault_reaction_picker_dialog"),
+        title = { Text("Add Reaction") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                VAULT_REACTION_SECTIONS.forEach { (sectionTitle, emojis) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = sectionTitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            emojis.forEach { emoji ->
+                                val isActive = emoji in activeReactions
+                                Surface(
+                                    onClick = { onToggleReaction(emoji) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (isActive) {
+                                        DiscordBlurple.copy(alpha = 0.24f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    },
+                                    border = BorderStroke(
+                                        width = if (isActive) 1.25.dp else 1.dp,
+                                        color = if (isActive) DiscordBlurple else MaterialTheme.colorScheme.outlineVariant
+                                    ),
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(text = emoji, fontSize = 18.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("vault_reaction_picker_done")
+            ) {
+                Text("Done")
+            }
+        }
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
