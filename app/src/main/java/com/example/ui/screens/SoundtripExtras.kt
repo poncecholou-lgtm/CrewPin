@@ -87,8 +87,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.example.data.local.JamTrackEntity
+import com.example.ui.components.CrewAsyncImage
 import com.example.data.music.ChartHitTrack
 import com.example.data.music.MusicLinkMetadata
 import com.example.data.music.MusicSearchResult
@@ -792,10 +792,14 @@ fun SongHitsSectionCard(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (!hit.track.artworkUrl.isNullOrBlank()) {
-                                    AsyncImage(
+                                    CrewAsyncImage(
                                         model = hit.track.artworkUrl,
                                         contentDescription = "${hit.track.title} cover",
                                         contentScale = ContentScale.Crop,
+                                        aspectRatio = 1f,
+                                        shape = RoundedCornerShape(8.dp),
+                                        showRetryText = false,
+                                        compactFallback = true,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 } else {
@@ -1228,13 +1232,15 @@ fun UploadSongDialog(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             if (!meta.thumbnailUrl.isNullOrBlank()) {
-                                AsyncImage(
+                                CrewAsyncImage(
                                     model = meta.thumbnailUrl,
                                     contentDescription = meta.title,
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(8.dp))
+                                    aspectRatio = 1f,
+                                    shape = RoundedCornerShape(8.dp),
+                                    showRetryText = false,
+                                    compactFallback = true,
+                                    modifier = Modifier.size(44.dp)
                                 )
                             } else {
                                 Icon(Icons.Default.MusicNote, contentDescription = null, tint = MintPulse)

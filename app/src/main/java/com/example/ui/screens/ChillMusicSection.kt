@@ -44,10 +44,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.example.data.music.MusicSearchResult
 import com.example.data.music.PreviewPlayerState
 import com.example.ui.ChillMusicUiState
+import com.example.ui.components.CrewAsyncImage
 import com.example.ui.theme.SpotifyGreen
 
 data class ChillStation(
@@ -229,13 +229,15 @@ fun ChillMusicSection(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 if (!track.artworkUrl.isNullOrBlank()) {
-                                    AsyncImage(
+                                    CrewAsyncImage(
                                         model = track.artworkUrl,
                                         contentDescription = track.title,
                                         contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(42.dp)
-                                            .clip(RoundedCornerShape(6.dp))
+                                        aspectRatio = 1f,
+                                        shape = RoundedCornerShape(6.dp),
+                                        showRetryText = false,
+                                        compactFallback = true,
+                                        modifier = Modifier.size(42.dp)
                                     )
                                 } else {
                                     Box(
@@ -325,13 +327,15 @@ fun PersistentMiniPlayerBar(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (!artworkUrl.isNullOrBlank()) {
-                    AsyncImage(
+                    CrewAsyncImage(
                         model = artworkUrl,
                         contentDescription = title,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(6.dp))
+                        aspectRatio = 1f,
+                        shape = RoundedCornerShape(6.dp),
+                        showRetryText = false,
+                        compactFallback = true,
+                        modifier = Modifier.size(40.dp)
                     )
                 } else {
                     Box(

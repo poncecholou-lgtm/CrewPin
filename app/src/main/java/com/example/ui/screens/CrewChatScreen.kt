@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -69,6 +70,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -114,7 +116,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
 import com.example.data.local.ChatKind
 import com.example.data.local.MemberProfileTarget as ProfileViewTarget
 import com.example.data.local.CrewDoc
@@ -122,9 +123,11 @@ import com.example.data.local.CrewMessageEntity
 import com.example.data.media.ChatAttachment
 import com.example.data.media.ChatMediaHelper
 import com.example.data.media.ChatMediaType
+import com.example.data.media.PendingChatUpload
 import com.example.data.media.VoiceMessagePlayer
 import com.example.data.media.VoiceMessageRecorder
 import com.example.data.media.parseChatAttachment
+import com.example.ui.components.CrewAsyncImage
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
@@ -191,6 +194,7 @@ fun CrewChatScreen(
     val noteMusicPickerState by viewModel.noteMusicPickerState.collectAsStateWithLifecycle()
     val noteAudioState by viewModel.audioPlayerState.collectAsStateWithLifecycle()
     val draftChatMention by viewModel.draftChatMention.collectAsStateWithLifecycle()
+    val pendingUploads by viewModel.pendingChatUploads.collectAsStateWithLifecycle()
 
     LaunchedEffect(draftChatMention) {
         val mention = draftChatMention?.trim().orEmpty()
@@ -223,9 +227,10 @@ fun CrewChatScreen(
         }
     }
 
-    LaunchedEffect(shownMessages.size) {
-        if (shownMessages.isNotEmpty()) {
-            listState.animateScrollToItem(shownMessages.lastIndex)
+    LaunchedEffect(shownMessages.size, pendingUploads.size) {
+        val total = shownMessages.size + pendingUploads.size
+        if (total > 0) {
+            listState.animateScrollToItem(total - 1)
         }
     }
 
@@ -234,13 +239,18 @@ fun CrewChatScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
-                ChatMediaHelper.copyUriToInternalMedia(context, uri, "img", "jpg")
+                val mime = context.contentResolver.getType(uri).orEmpty()
+                val extHint = if (mime.contains("gif", ignoreCase = true)) "gif" else "jpg"
+                ChatMediaHelper.copyUriToInternalMedia(context, uri, "img", extHint)
                     .onSuccess { copied ->
-                        viewModel.sendChatMedia(
+                        viewModel.sendChatMediaFromUri(
+                            context = context.applicationContext,
                             type = ChatMediaType.IMAGE,
                             label = copied.displayName,
-                            uriString = copied.internalUriString,
+                            sourceUriString = copied.internalUriString,
                             senderName = activeSender,
+                            extensionHint = extHint,
+                            mimeTypeHint = mime.ifBlank { "image/jpeg" },
                             sizeBytes = copied.sizeBytes
                         )
                     }
@@ -256,13 +266,17 @@ fun CrewChatScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
+                val mime = context.contentResolver.getType(uri).orEmpty()
                 ChatMediaHelper.copyUriToInternalMedia(context, uri, "file", "bin")
                     .onSuccess { copied ->
-                        viewModel.sendChatMedia(
+                        viewModel.sendChatMediaFromUri(
+                            context = context.applicationContext,
                             type = ChatMediaType.FILE,
                             label = copied.displayName,
-                            uriString = copied.internalUriString,
+                            sourceUriString = copied.internalUriString,
                             senderName = activeSender,
+                            extensionHint = copied.displayName.substringAfterLast('.', "bin"),
+                            mimeTypeHint = mime.ifBlank { "application/octet-stream" },
                             sizeBytes = copied.sizeBytes
                         )
                     }
@@ -279,11 +293,14 @@ fun CrewChatScreen(
         val file = pendingCameraFile
         pendingCameraFile = null
         if (saved && file != null && file.exists()) {
-            viewModel.sendChatMedia(
+            viewModel.sendChatMediaFromUri(
+                context = context.applicationContext,
                 type = ChatMediaType.CAMERA,
                 label = "Camera Photo",
-                uriString = Uri.fromFile(file).toString(),
+                sourceUriString = Uri.fromFile(file).toString(),
                 senderName = activeSender,
+                extensionHint = "jpg",
+                mimeTypeHint = "image/jpeg",
                 sizeBytes = file.length()
             )
         } else {
@@ -470,7 +487,7 @@ fun CrewChatScreen(
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
 
-            if (shownMessages.isEmpty()) {
+            if (shownMessages.isEmpty() && pendingUploads.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -514,7 +531,7 @@ fun CrewChatScreen(
                                 else -> formatDateFull(msg.createdAtMs)
                             }
                         }
-                        val attachment = remember(msg.refLabel, msg.content) { parseChatAttachment(msg) }
+                        val attachment = remember(msg.refLabel, msg.content, msg.thumbUri) { parseChatAttachment(msg) }
                         val isMe = msg.senderName == uiState.settings.myName
                         val isAdminSender = msg.userId == uiState.activeCrew?.ownerId ||
                             uiState.activeCrew?.adminUids?.contains(msg.userId) == true ||
@@ -601,6 +618,21 @@ fun CrewChatScreen(
                                 }
                             )
                         }
+                    }
+
+                    items(pendingUploads, key = { it.id }) { pending ->
+                        PendingChatUploadRow(
+                            pending = pending,
+                            senderEmoji = uiState.settings.myEmoji,
+                            avatarPhotoUri = uiState.settings.profilePhotoUri,
+                            avatarDefaultChoice = uiState.settings.defaultAvatarChoice,
+                            onRetry = {
+                                viewModel.retryPendingChatUpload(context.applicationContext, pending.id)
+                            },
+                            onDismiss = {
+                                viewModel.dismissPendingChatUpload(pending.id)
+                            }
+                        )
                     }
                 }
             }
@@ -724,11 +756,14 @@ fun CrewChatScreen(
                                 onClick = {
                                     val saved = voiceRecorder.stopAndSave()
                                     if (saved != null) {
-                                        viewModel.sendChatMedia(
+                                        viewModel.sendChatMediaFromUri(
+                                            context = context.applicationContext,
                                             type = ChatMediaType.VOICE,
                                             label = "Voice Message",
-                                            uriString = saved.first,
+                                            sourceUriString = saved.first,
                                             senderName = activeSender,
+                                            extensionHint = "m4a",
+                                            mimeTypeHint = "audio/mp4",
                                             durationSec = saved.second
                                         )
                                     } else {
@@ -828,10 +863,12 @@ fun CrewChatScreen(
                     .background(Color.Black)
                     .clickable { lightboxImageUri = null }
             ) {
-                AsyncImage(
+                CrewAsyncImage(
                     model = lightboxImageUri,
                     contentDescription = "Full screen image preview",
                     contentScale = ContentScale.Fit,
+                    shape = RoundedCornerShape(0.dp),
+                    showRetryText = true,
                     modifier = Modifier.fillMaxSize()
                 )
                 IconButton(
@@ -1153,6 +1190,152 @@ private fun CrewSwitcherBottomSheet(
                     .testTag("crew_switcher_add_button")
             ) {
                 Text("Create or Join Crew")
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingChatUploadRow(
+    pending: PendingChatUpload,
+    senderEmoji: String,
+    avatarPhotoUri: String?,
+    avatarDefaultChoice: String,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val isFailed = !pending.errorMessage.isNullOrBlank()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .testTag("pending_chat_upload_${pending.id}"),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        EmojiAvatar(
+            emoji = senderEmoji,
+            colorIndex = (pending.senderName.hashCode() and 0x7fffffff) % CrewPalette.size,
+            size = 34.dp,
+            photoUri = avatarPhotoUri,
+            displayName = pending.senderName,
+            defaultAvatarChoice = avatarDefaultChoice
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = pending.senderName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!isFailed) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(12.dp),
+                        strokeWidth = 1.8.dp
+                    )
+                }
+                Text(
+                    text = if (isFailed) "Failed to send" else pending.statusText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                )
+            }
+
+            if (pending.type == ChatMediaType.IMAGE || pending.type == ChatMediaType.CAMERA) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 260.dp)
+                ) {
+                    CrewAsyncImage(
+                        model = pending.localPreviewUri,
+                        contentDescription = pending.label,
+                        aspectRatio = 4f / 3f,
+                        shape = RoundedCornerShape(10.dp),
+                        showRetryText = false,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (!isFailed) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(12.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color.White
+                                )
+                            }
+                            Text(
+                                text = if (isFailed) "Upload failed" else "Sending...",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.widthIn(max = 280.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (!isFailed) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        }
+                        Text(
+                            text = "${pending.label} • ${pending.statusText}",
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            if (isFailed) {
+                Text(
+                    text = pending.errorMessage ?: "Upload failed",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onRetry,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Text("Retry")
+                    }
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Text("Dismiss")
+                    }
+                }
             }
         }
     }
@@ -1555,16 +1738,20 @@ private fun DiscordMessageRow(
 
             when (attachment?.type) {
                 ChatMediaType.IMAGE, ChatMediaType.CAMERA -> {
-                    AsyncImage(
+                    CrewAsyncImage(
                         model = attachment.uriString,
+                        thumbnailModel = attachment.thumbUriString,
+                        useThumbnailForDisplay = !attachment.uriString.lowercase().contains(".gif"),
                         contentDescription = attachment.label,
                         contentScale = ContentScale.Crop,
+                        aspectRatio = 4f / 3f,
+                        shape = RoundedCornerShape(10.dp),
+                        showRetryText = true,
+                        onClickLoaded = { onImageClick(attachment.uriString) },
+                        errorTag = "chat_image_error_${message.id}",
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 260.dp)
-                            .heightIn(min = 120.dp, max = 230.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onImageClick(attachment.uriString) }
                     )
                 }
 

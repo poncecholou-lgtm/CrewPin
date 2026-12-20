@@ -830,6 +830,7 @@ class CrewPinRepository(
         title: String,
         story: String,
         photoUri: String?,
+        thumbUri: String? = null,
         locationLabel: String,
         tag: String,
         addedBy: String,
@@ -847,7 +848,8 @@ class CrewPinRepository(
             mapOf(
                 "title" to cleanTitle,
                 "story" to story.trim().take(1000),
-                "photoUri" to photoUri?.trim()?.takeIf { it.isNotBlank() }?.take(500),
+                "photoUri" to photoUri?.trim()?.takeIf { it.isNotBlank() }?.take(800),
+                "thumbUri" to thumbUri?.trim()?.takeIf { it.isNotBlank() }?.take(800),
                 "locationLabel" to cleanLoc,
                 "tag" to cleanTag,
                 "addedBy" to addedBy.trim().ifBlank { "You" }.take(50),
@@ -893,12 +895,14 @@ class CrewPinRepository(
         crewId: String,
         title: String,
         backstory: String,
-        startedBy: String
+        startedBy: String,
+        thumbUri: String? = null
     ): Result<String> = createDoc(
         crewId, "jokes",
         mapOf(
             "title" to title.trim().take(80),
-            "backstory" to backstory.trim().take(600),
+            "backstory" to backstory.trim().take(1200),
+            "thumbUri" to thumbUri?.trim()?.takeIf { it.isNotBlank() }?.take(800),
             "startedBy" to startedBy.trim().ifBlank { "Crew" }.take(50),
             "useCount" to 1
         )
@@ -915,6 +919,7 @@ class CrewPinRepository(
         title: String,
         message: String,
         photoUri: String?,
+        thumbUri: String? = null,
         createdBy: String,
         unlockAtMs: Long
     ): Result<String> = createDoc(
@@ -922,7 +927,8 @@ class CrewPinRepository(
         mapOf(
             "title" to title.trim().take(80),
             "message" to message.trim().take(1000),
-            "photoUri" to photoUri?.trim()?.takeIf { it.isNotBlank() }?.take(500),
+            "photoUri" to photoUri?.trim()?.takeIf { it.isNotBlank() }?.take(800),
+            "thumbUri" to thumbUri?.trim()?.takeIf { it.isNotBlank() }?.take(800),
             "createdBy" to createdBy.trim().ifBlank { "You" }.take(50),
             "unlockAtMs" to unlockAtMs,
             "opened" to false
@@ -1122,13 +1128,15 @@ class CrewPinRepository(
         senderEmoji: String,
         content: String,
         kind: ChatKind = ChatKind.TEXT,
-        refLabel: String = ""
+        refLabel: String = "",
+        thumbUri: String? = null
     ): Result<String> = createDoc(
         crewId, "messages",
         mapOf(
             "senderName" to senderName.trim().ifBlank { "You" }.take(50),
             "senderEmoji" to senderEmoji.trim().ifBlank { "😄" }.take(12),
-            "content" to content.trim().take(1000),
+            "content" to content.trim().take(1500),
+            "thumbUri" to thumbUri?.trim()?.takeIf { it.isNotBlank() }?.take(800),
             "kind" to kind.name,
             "refLabel" to refLabel.trim().take(60),
             "reactions" to emptyList<String>()

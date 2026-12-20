@@ -677,4 +677,71 @@ test("Reports are write-only and mutual block signals stay scoped", async () => 
   await assertFails(alice.collection("userBlocks").doc(BOB_UID).collection("by").get());
 });
 
+test("Crew media docs accept Firebase Storage download URLs and thumbUri across chat, memories, jokes, and capsules", async () => {
+  await seedCrewWithAlice();
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const now = pastDate(5000);
+  const fullUrl = "https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0568653952.firebasestorage.app/o/crews%2Fcrew_weekend_1%2Fchat%2Fphoto_123456.jpg?alt=media&token=11111111-2222-3333-4444-555555555555";
+  const thumbUrl = "https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0568653952.firebasestorage.app/o/crews%2Fcrew_weekend_1%2Fchat%2Fphoto_123456_thumb.jpg?alt=media&token=66666666-7777-8888-9999-aaaaaaaaaaaa";
+
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("memories").doc("mem_media").set({
+      userId: ALICE_UID,
+      title: "Beach Sunset",
+      story: "Golden hour",
+      photoUri: fullUrl,
+      thumbUri: thumbUrl,
+      locationLabel: "Pier",
+      tag: "#CoreMemory",
+      addedBy: "Alice",
+      mapX: 0.4,
+      mapY: 0.6,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("jokes").doc("joke_media").set({
+      userId: ALICE_UID,
+      title: "Dancing Cat GIF",
+      backstory: `[MEME_GIF:${fullUrl}|classic]`,
+      thumbUri: thumbUrl,
+      startedBy: "Alice",
+      useCount: 1,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("messages").doc("msg_media").set({
+      userId: ALICE_UID,
+      senderName: "Alice",
+      senderEmoji: "😎",
+      content: `Photo|${fullUrl}`,
+      thumbUri: thumbUrl,
+      kind: "TEXT",
+      refLabel: "MEDIA:IMG",
+      reactions: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("capsules").doc("cap_media").set({
+      userId: ALICE_UID,
+      title: "Graduation",
+      message: "Open in 2027",
+      photoUri: fullUrl,
+      thumbUri: thumbUrl,
+      createdBy: "Alice",
+      opened: false,
+      unlockAtMs: Date.now() + 86400000,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+});
 

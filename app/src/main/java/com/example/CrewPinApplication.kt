@@ -1,11 +1,20 @@
 package com.example
 
 import android.app.Application
+import android.os.Build
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import com.example.data.repository.CrewPinRepository
 import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
-class CrewPinApplication : Application() {
+class CrewPinApplication : Application(), ImageLoaderFactory {
     val firestore: FirebaseFirestore? by lazy {
         if (FirebaseApp.getApps(this).isNotEmpty()) {
             runCatching {
@@ -18,5 +27,43 @@ class CrewPinApplication : Application() {
 
     val repository: CrewPinRepository? by lazy {
         firestore?.let { CrewPinRepository(it) }
+    }
+
+    override fun newImageLoader(): ImageLoader {
+        val okHttpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .addInterceptor { chain ->
+                val req = chain.request().newBuilder()
+                    .header("Accept", "image/webp,image/apng,image/gif,image/*,*/*;q=0.8")
+                    .header("User-Agent", "CrewPinAndroid/1.0")
+                    .build()
+                chain.proceed(req)
+            }
+            .build()
+
+        return ImageLoader.Builder(this)
+            .okHttpClient(okHttpClient)
+            .components {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    add(ImageDecoderDecoder.Factory())
+                } else {
+                    add(GifDecoder.Factory())
+                }
+            }
+            .memoryCache {
+                MemoryCache.Builder(this)
+                    .maxSizePercent(0.20)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(cacheDir.resolve("coil_image_cache"))
+                    .maxSizeBytes(64L * 1024 * 1024)
+                    .build()
+            }
+            .crossfade(true)
+            .build()
     }
 }

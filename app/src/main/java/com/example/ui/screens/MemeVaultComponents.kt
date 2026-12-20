@@ -2,11 +2,7 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.graphics.ImageDecoder
-import android.graphics.drawable.AnimatedImageDrawable
 import android.net.Uri
-import android.os.Build
-import android.widget.ImageView
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -22,10 +18,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,10 +36,10 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TagFaces
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -54,9 +50,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -74,13 +69,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
-import coil.compose.AsyncImage
 import com.example.data.local.InsideJokeEntity
 import com.example.data.media.ChatMediaHelper
+import com.example.data.media.normalizeDirectGifOrMediaUrl
+import com.example.ui.components.CrewAsyncImage
 import com.example.ui.theme.DiscordBlurple
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
@@ -88,9 +83,7 @@ import com.example.ui.theme.LavenderPop
 import com.example.ui.theme.MintPulse
 import com.example.ui.theme.SoftRose
 import com.example.ui.theme.SunsetCoral
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 
 enum class MemeMediaKind { PLAIN, STICKER, PHOTO, GIF }
@@ -292,37 +285,40 @@ fun MemeCard(
                 }
 
                 MemeMediaKind.PHOTO, MemeMediaKind.GIF -> {
-                    if (parsed.mediaValue.isNotBlank()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 160.dp, max = 280.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .clickable { previewMediaUri = parsed.mediaValue }
-                        ) {
-                            MemeMediaImage(
-                                uriString = parsed.mediaValue,
-                                isGif = parsed.kind == MemeMediaKind.GIF || parsed.mediaValue.lowercase().contains(".gif"),
-                                contentDescription = meme.title,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            if (parsed.kind == MemeMediaKind.GIF) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = Color.Black.copy(alpha = 0.72f),
-                                    modifier = Modifier
-                                        .align(Alignment.BottomStart)
-                                        .padding(8.dp)
-                                ) {
-                                    Text(
-                                        text = "GIF",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                    )
-                                }
+                    val isGif = parsed.kind == MemeMediaKind.GIF || parsed.mediaValue.lowercase().contains(".gif")
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(4f / 3f)
+                            .clip(RoundedCornerShape(14.dp))
+                    ) {
+                        MemeMediaImage(
+                            uriString = parsed.mediaValue,
+                            thumbnailModel = meme.thumbUri,
+                            useThumbnailForDisplay = !isGif,
+                            isGif = isGif,
+                            contentDescription = meme.title,
+                            aspectRatio = 4f / 3f,
+                            shape = RoundedCornerShape(14.dp),
+                            onClickLoaded = { previewMediaUri = parsed.mediaValue },
+                            errorTag = "meme_media_error_${meme.id}",
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (parsed.kind == MemeMediaKind.GIF) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color.Black.copy(alpha = 0.72f),
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(8.dp)
+                            ) {
+                                Text(
+                                    text = "GIF",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
                             }
                         }
                     }
@@ -430,8 +426,8 @@ fun MemeCard(
 }
 
 /**
- * Renders photos via Coil AsyncImage and animates local GIF files natively on Android 9+
- * using ImageDecoder + AnimatedImageDrawable without requiring extra Gradle dependencies.
+ * Renders photos and animated GIFs (both local and remote HTTPS) through CrewAsyncImage
+ * with animated loading skeleton and tap-to-retry error UI.
  */
 @Composable
 fun MemeMediaImage(
@@ -439,56 +435,27 @@ fun MemeMediaImage(
     isGif: Boolean,
     contentDescription: String,
     modifier: Modifier = Modifier,
+    thumbnailModel: String? = null,
+    useThumbnailForDisplay: Boolean = false,
+    aspectRatio: Float? = null,
+    shape: Shape = RoundedCornerShape(14.dp),
+    onClickLoaded: (() -> Unit)? = null,
+    errorTag: String? = null,
     contentScale: ContentScale = ContentScale.Crop
 ) {
-    val context = LocalContext.current
-    val isLocalFile = uriString.startsWith("file://") || uriString.startsWith("content://")
-    var decodedDrawable by remember(uriString, isGif) { mutableStateOf<AnimatedImageDrawable?>(null) }
-
-    if (isGif && isLocalFile && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        LaunchedEffect(uriString) {
-            val drawable = withContext(Dispatchers.IO) {
-                runCatching {
-                    val uri = Uri.parse(uriString)
-                    val source = if (uri.scheme == "file" && uri.path != null) {
-                        ImageDecoder.createSource(File(uri.path!!))
-                    } else {
-                        ImageDecoder.createSource(context.contentResolver, uri)
-                    }
-                    ImageDecoder.decodeDrawable(source) as? AnimatedImageDrawable
-                }.getOrNull()
-            }
-            decodedDrawable = drawable
-        }
-    }
-
-    val anim = decodedDrawable
-    if (anim != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        AndroidView(
-            factory = { ctx ->
-                ImageView(ctx).apply {
-                    scaleType = if (contentScale == ContentScale.Fit) {
-                        ImageView.ScaleType.FIT_CENTER
-                    } else {
-                        ImageView.ScaleType.CENTER_CROP
-                    }
-                    this.contentDescription = contentDescription
-                }
-            },
-            update = { view ->
-                view.setImageDrawable(anim)
-                anim.start()
-            },
-            modifier = modifier
-        )
-    } else {
-        AsyncImage(
-            model = uriString,
-            contentDescription = contentDescription,
-            contentScale = contentScale,
-            modifier = modifier
-        )
-    }
+    CrewAsyncImage(
+        model = uriString,
+        thumbnailModel = thumbnailModel,
+        useThumbnailForDisplay = useThumbnailForDisplay && !isGif,
+        contentDescription = contentDescription,
+        contentScale = contentScale,
+        aspectRatio = aspectRatio,
+        shape = shape,
+        showRetryText = true,
+        onClickLoaded = onClickLoaded,
+        errorTag = errorTag,
+        modifier = modifier
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -496,7 +463,16 @@ fun MemeMediaImage(
 fun AddMemeDialog(
     members: List<String>,
     onDismiss: () -> Unit,
-    onSave: (title: String, encodedBackstory: String, startedBy: String) -> Unit
+    onSave: suspend (
+        title: String,
+        modeKind: String,
+        localMediaUri: String?,
+        externalGifUrl: String?,
+        stickerEmoji: String,
+        stickerTag: String,
+        caption: String,
+        startedBy: String
+    ) -> Result<Unit>
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -509,6 +485,8 @@ fun AddMemeDialog(
     var pickedMediaUri by remember { mutableStateOf<String?>(null) }
     var gifUrlInput by remember { mutableStateOf("") }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    var isUploading by remember { mutableStateOf(false) }
+    var uploadError by remember { mutableStateOf<String?>(null) }
 
     val galleryPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -524,6 +502,7 @@ fun AddMemeDialog(
                 )
                 val targetUri = copied.getOrNull()?.internalUriString ?: uri.toString()
                 pickedMediaUri = targetUri
+                uploadError = null
                 if (isGifMime) modeIndex = 2
             }
         }
@@ -536,6 +515,7 @@ fun AddMemeDialog(
         pendingCameraFile = null
         if (success && file != null && file.exists() && file.length() > 0L) {
             pickedMediaUri = Uri.fromFile(file).toString()
+            uploadError = null
             modeIndex = 1
         }
     }
@@ -562,14 +542,14 @@ fun AddMemeDialog(
         else -> if (pickedMediaUri != null || gifUrlInput.isNotBlank()) MemeMediaKind.GIF else MemeMediaKind.PLAIN
     }
 
-    val canSave = title.isNotBlank() && when (modeIndex) {
+    val canSave = !isUploading && title.isNotBlank() && when (modeIndex) {
         0 -> true
         1 -> pickedMediaUri != null || caption.isNotBlank()
         else -> pickedMediaUri != null || gifUrlInput.isNotBlank() || caption.isNotBlank()
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isUploading) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
@@ -597,7 +577,7 @@ fun AddMemeDialog(
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
-                    IconButton(onClick = onDismiss) {
+                    IconButton(onClick = onDismiss, enabled = !isUploading) {
                         Icon(Icons.Default.Close, contentDescription = "Close")
                     }
                 }
@@ -614,7 +594,12 @@ fun AddMemeDialog(
                     ).forEach { (idx, label, icon) ->
                         val selected = modeIndex == idx
                         Surface(
-                            onClick = { modeIndex = idx },
+                            onClick = {
+                                if (!isUploading) {
+                                    modeIndex = idx
+                                    uploadError = null
+                                }
+                            },
                             shape = RoundedCornerShape(10.dp),
                             color = if (selected) MaterialTheme.colorScheme.primaryContainer
                             else MaterialTheme.colorScheme.surfaceContainerLow,
@@ -658,6 +643,7 @@ fun AddMemeDialog(
                     label = { Text("Title") },
                     placeholder = { Text("e.g., Me after 1 lecture") },
                     singleLine = true,
+                    enabled = !isUploading,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("meme_title_input")
@@ -679,7 +665,7 @@ fun AddMemeDialog(
                                     rowItems.forEach { option ->
                                         val selected = selectedSticker == option
                                         Surface(
-                                            onClick = { selectedSticker = option },
+                                            onClick = { if (!isUploading) selectedSticker = option },
                                             shape = RoundedCornerShape(12.dp),
                                             color = if (selected) option.accent.copy(alpha = 0.22f)
                                             else MaterialTheme.colorScheme.surfaceContainerLow,
@@ -721,6 +707,7 @@ fun AddMemeDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedButton(
+                                enabled = !isUploading,
                                 onClick = {
                                     galleryPicker.launch(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -733,6 +720,7 @@ fun AddMemeDialog(
                                 Text("Gallery", maxLines = 1)
                             }
                             OutlinedButton(
+                                enabled = !isUploading,
                                 onClick = {
                                     val hasPerm = ContextCompat.checkSelfPermission(
                                         context,
@@ -760,16 +748,19 @@ fun AddMemeDialog(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(140.dp)
+                                    .aspectRatio(4f / 3f)
                                     .clip(RoundedCornerShape(12.dp))
                             ) {
                                 MemeMediaImage(
                                     uriString = uri,
                                     isGif = uri.lowercase().contains(".gif"),
                                     contentDescription = "Selected meme preview",
+                                    aspectRatio = 4f / 3f,
+                                    shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxSize()
                                 )
                                 IconButton(
+                                    enabled = !isUploading,
                                     onClick = { pickedMediaUri = null },
                                     modifier = Modifier.align(Alignment.TopEnd)
                                 ) {
@@ -781,6 +772,7 @@ fun AddMemeDialog(
 
                     else -> {
                         OutlinedButton(
+                            enabled = !isUploading,
                             onClick = {
                                 galleryPicker.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -794,22 +786,28 @@ fun AddMemeDialog(
                         }
                         OutlinedTextField(
                             value = gifUrlInput,
-                            onValueChange = { gifUrlInput = it.trim() },
+                            onValueChange = {
+                                gifUrlInput = it.trim()
+                                uploadError = null
+                            },
+                            enabled = !isUploading,
                             label = { Text("Or paste GIF URL") },
-                            placeholder = { Text("https://.../funny.gif") },
+                            placeholder = { Text("https://media.giphy.com/.../giphy.gif") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        val previewUri = pickedMediaUri ?: gifUrlInput.takeIf { it.startsWith("http") }
+                        val normalizedGifPreview = remember(gifUrlInput) {
+                            normalizeDirectGifOrMediaUrl(gifUrlInput)
+                        }
+                        val previewUri = pickedMediaUri ?: normalizedGifPreview.takeIf { it.startsWith("https://") }
                         if (previewUri != null) {
                             MemeMediaImage(
                                 uriString = previewUri,
                                 isGif = true,
                                 contentDescription = "GIF preview",
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(130.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                aspectRatio = 4f / 3f,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
@@ -818,6 +816,7 @@ fun AddMemeDialog(
                 OutlinedTextField(
                     value = caption,
                     onValueChange = { caption = it.take(280) },
+                    enabled = !isUploading,
                     label = { Text("Caption (Optional)") },
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
@@ -833,6 +832,7 @@ fun AddMemeDialog(
                         members.forEach { m ->
                             FilterChip(
                                 selected = startedBy == m,
+                                enabled = !isUploading,
                                 onClick = { startedBy = m },
                                 label = { Text(m) }
                             )
@@ -840,33 +840,64 @@ fun AddMemeDialog(
                     }
                 }
 
+                if (!uploadError.isNullOrBlank()) {
+                    Text(
+                        text = uploadError.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    TextButton(onClick = onDismiss, enabled = !isUploading) { Text("Cancel") }
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
                         onClick = {
-                            val mediaVal = when (activeKind) {
-                                MemeMediaKind.STICKER -> selectedSticker.emoji
-                                MemeMediaKind.PHOTO -> pickedMediaUri.orEmpty()
-                                MemeMediaKind.GIF -> pickedMediaUri ?: gifUrlInput
-                                MemeMediaKind.PLAIN -> ""
+                            scope.launch {
+                                isUploading = true
+                                uploadError = null
+                                val modeName = when (activeKind) {
+                                    MemeMediaKind.STICKER -> "STICKER"
+                                    MemeMediaKind.PHOTO -> "PHOTO"
+                                    MemeMediaKind.GIF -> "GIF"
+                                    MemeMediaKind.PLAIN -> "PLAIN"
+                                }
+                                val res = onSave(
+                                    title,
+                                    modeName,
+                                    pickedMediaUri,
+                                    gifUrlInput.takeIf { it.isNotBlank() },
+                                    selectedSticker.emoji,
+                                    selectedSticker.tag,
+                                    caption,
+                                    startedBy
+                                )
+                                isUploading = false
+                                res.onSuccess {
+                                    onDismiss()
+                                }.onFailure { err ->
+                                    uploadError = err.message ?: "Upload failed. Try again."
+                                }
                             }
-                            val encoded = encodeMemeBackstory(
-                                kind = activeKind,
-                                mediaValue = mediaVal,
-                                stickerTag = selectedSticker.tag,
-                                caption = caption
-                            )
-                            onSave(title, encoded, startedBy)
                         },
                         enabled = canSave,
                         modifier = Modifier.testTag("submit_meme_button")
                     ) {
-                        Text("Post Meme")
+                        if (isUploading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Sending...")
+                        } else {
+                            Text("Post Meme")
+                        }
                     }
                 }
             }

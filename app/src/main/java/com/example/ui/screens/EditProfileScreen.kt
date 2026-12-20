@@ -58,8 +58,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil.compose.AsyncImage
 import com.example.data.local.AvatarChoice
+import com.example.ui.components.CrewAsyncImage
 import com.example.data.local.MAX_BIO_LENGTH
 import com.example.data.local.MAX_DISPLAY_NAME_LENGTH
 import com.example.data.local.MAX_USERNAME_LENGTH
@@ -625,11 +625,15 @@ fun EditProfileFullScreen(
                         }
                     ) {
                         if (hasGooglePhoto) {
-                            AsyncImage(
+                            CrewAsyncImage(
                                 model = googlePhotoUrl,
                                 contentDescription = "Google photo",
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(52.dp).clip(CircleShape)
+                                aspectRatio = 1f,
+                                shape = CircleShape,
+                                showRetryText = false,
+                                compactFallback = true,
+                                modifier = Modifier.size(52.dp)
                             )
                         } else {
                             Box(

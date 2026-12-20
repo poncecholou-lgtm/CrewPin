@@ -1,0 +1,49 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isCrewMember(crewId) {
+      return isSignedIn() &&
+        firestore.exists(/databases/ai-studio-android-relaykey-c90027a8-f1b4-4ff0-8b50-83dc5e9d33dc/documents/crews/$(crewId)) &&
+        request.auth.uid in firestore.get(/databases/ai-studio-android-relaykey-c90027a8-f1b4-4ff0-8b50-83dc5e9d33dc/documents/crews/$(crewId)).data.memberUids;
+    }
+
+    function isValidUpload(maxBytes) {
+      return request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= maxBytes;
+    }
+
+    function isImageUpload(maxBytes) {
+      return isValidUpload(maxBytes) &&
+        request.resource.contentType.matches('image/.*');
+    }
+
+    // Crew media (chat photos/voice/files, memes/GIFs, memories, time capsules)
+    match /crews/{crewId}/{folder}/{fileName} {
+      allow read: if isCrewMember(crewId);
+      allow create, update: if isCrewMember(crewId) && (
+        (folder in ['memories', 'capsules', 'memes'] && isImageUpload(15 * 1024 * 1024)) ||
+        (folder == 'chat' && isValidUpload(25 * 1024 * 1024))
+      );
+      allow delete: if isCrewMember(crewId);
+    }
+
+    // Profile avatars uploaded by user
+    match /users/{userId}/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() &&
+        request.auth.uid == userId &&
+        isImageUpload(10 * 1024 * 1024);
+    }
+
+    // Deny everything else
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

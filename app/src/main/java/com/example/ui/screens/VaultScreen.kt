@@ -45,6 +45,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
@@ -63,6 +64,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,19 +77,21 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
 import com.example.data.local.InsideJokeEntity
 import com.example.data.local.MemoryEntity
 import com.example.data.local.QuoteEntity
 import com.example.data.local.TimeCapsuleEntity
+import com.example.data.media.ChatMediaHelper
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
+import com.example.ui.components.CrewAsyncImage
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
 import com.example.ui.theme.LavenderPop
 import com.example.ui.theme.MintPulse
 import com.example.ui.theme.SunsetCoral
+import kotlinx.coroutines.launch
 
 private val VAULT_TAGS = listOf("#CoreMemory", "#FoodTrip", "#Roadtrip", "#LateNight", "#Chaotic")
 
@@ -599,8 +603,16 @@ fun VaultScreen(
             onDismiss = { showMemoryDialog = false },
             onSave = { title, story, photo, loc, tag ->
                 val gps = CrewShareHelper.getBestLastKnownLocation(context)
-                viewModel.addMemory(title, story, photo, loc, tag, gps?.latitude, gps?.longitude)
-                showMemoryDialog = false
+                viewModel.addMemoryWithUpload(
+                    context = context.applicationContext,
+                    title = title,
+                    story = story,
+                    photoUri = photo,
+                    locationLabel = loc,
+                    tag = tag,
+                    lat = gps?.latitude,
+                    lng = gps?.longitude
+                )
             }
         )
     }
@@ -620,9 +632,18 @@ fun VaultScreen(
         AddMemeDialog(
             members = uiState.memberNames,
             onDismiss = { showJokeDialog = false },
-            onSave = { title, encodedBackstory, startedBy ->
-                viewModel.addJoke(title, encodedBackstory, startedBy)
-                showJokeDialog = false
+            onSave = { title, modeKind, localMediaUri, externalGifUrl, stickerEmoji, stickerTag, caption, startedBy ->
+                viewModel.addMemeWithUpload(
+                    context = context.applicationContext,
+                    title = title,
+                    modeKind = modeKind,
+                    localMediaUri = localMediaUri,
+                    externalGifUrl = externalGifUrl,
+                    stickerEmoji = stickerEmoji,
+                    stickerTag = stickerTag,
+                    caption = caption,
+                    startedBy = startedBy
+                )
             }
         )
     }
@@ -631,8 +652,13 @@ fun VaultScreen(
         AddCapsuleDialog(
             onDismiss = { showCapsuleDialog = false },
             onSave = { title, message, photo, unlockMs ->
-                viewModel.addCapsule(title, message, photo, unlockMs)
-                showCapsuleDialog = false
+                viewModel.addCapsuleWithUpload(
+                    context = context.applicationContext,
+                    title = title,
+                    message = message,
+                    photoUri = photo,
+                    unlockAtMs = unlockMs
+                )
             }
         )
     }
@@ -652,14 +678,16 @@ fun VaultScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (!cap.photoUri.isNullOrBlank()) {
-                        AsyncImage(
-                            model = Uri.parse(cap.photoUri),
+                        CrewAsyncImage(
+                            model = cap.photoUri,
+                            thumbnailModel = cap.thumbUri,
+                            useThumbnailForDisplay = false,
                             contentDescription = cap.title,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(180.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                            aspectRatio = 16f / 10f,
+                            shape = RoundedCornerShape(14.dp),
+                            errorTag = "capsule_image_error_${cap.id}",
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                     Text(cap.message, style = MaterialTheme.typography.bodyLarge)
@@ -691,14 +719,16 @@ private fun MemoryCard(
     ) {
         Column {
             if (!memory.photoUri.isNullOrBlank()) {
-                AsyncImage(
-                    model = Uri.parse(memory.photoUri),
+                CrewAsyncImage(
+                    model = memory.photoUri,
+                    thumbnailModel = memory.thumbUri,
+                    useThumbnailForDisplay = true,
                     contentDescription = memory.title,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(190.dp)
-                        .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    aspectRatio = 16f / 10f,
+                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                    errorTag = "memory_image_error_${memory.id}",
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
             Column(modifier = Modifier.padding(14.dp)) {
@@ -938,31 +968,32 @@ private fun TimeCapsuleCard(
 @Composable
 private fun AddMemoryDialog(
     onDismiss: () -> Unit,
-    onSave: (String, String, String?, String, String) -> Unit
+    onSave: suspend (String, String, String?, String, String) -> Result<Unit>
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf("") }
     var story by remember { mutableStateOf("") }
     var locationLabel by remember { mutableStateOf("") }
     var tag by remember { mutableStateOf(VAULT_TAGS.first()) }
     var photoUri by remember { mutableStateOf<String?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf<String?>(null) }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
+            scope.launch {
+                val copied = ChatMediaHelper.copyUriToInternalMedia(context, uri, "mem", "jpg")
+                photoUri = copied.getOrNull()?.internalUriString ?: uri.toString()
+                saveError = null
             }
-            photoUri = uri.toString()
         }
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSaving) onDismiss() },
         title = { Text("Pin a Memory") },
         text = {
             Column(
@@ -970,6 +1001,7 @@ private fun AddMemoryDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedButton(
+                    enabled = !isSaving,
                     onClick = {
                         photoPicker.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -982,19 +1014,19 @@ private fun AddMemoryDialog(
                     Text(if (photoUri == null) "Add Photo (Optional)" else "Change Photo")
                 }
                 if (!photoUri.isNullOrBlank()) {
-                    AsyncImage(
-                        model = Uri.parse(photoUri),
+                    CrewAsyncImage(
+                        model = photoUri,
                         contentDescription = "Selected photo",
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(120.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                        aspectRatio = 16f / 10f,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
+                    enabled = !isSaving,
                     label = { Text("Title") },
                     placeholder = { Text("e.g., 2 AM Ramen Run") },
                     singleLine = true,
@@ -1003,6 +1035,7 @@ private fun AddMemoryDialog(
                 OutlinedTextField(
                     value = story,
                     onValueChange = { story = it },
+                    enabled = !isSaving,
                     label = { Text("What happened?") },
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
@@ -1010,26 +1043,60 @@ private fun AddMemoryDialog(
                 OutlinedTextField(
                     value = locationLabel,
                     onValueChange = { locationLabel = it },
+                    enabled = !isSaving,
                     label = { Text("Place (Optional)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     VAULT_TAGS.forEach { t ->
-                        FilterChip(selected = tag == t, onClick = { tag = t }, label = { Text(t) })
+                        FilterChip(
+                            selected = tag == t,
+                            enabled = !isSaving,
+                            onClick = { tag = t },
+                            label = { Text(t) }
+                        )
                     }
+                }
+                if (!saveError.isNullOrBlank()) {
+                    Text(
+                        text = saveError.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSave(title.trim(), story.trim(), photoUri, locationLabel.trim(), tag) },
-                enabled = title.isNotBlank()
+                onClick = {
+                    scope.launch {
+                        isSaving = true
+                        saveError = null
+                        val res = onSave(title.trim(), story.trim(), photoUri, locationLabel.trim(), tag)
+                        isSaving = false
+                        res.onSuccess { onDismiss() }
+                            .onFailure { err -> saveError = err.message ?: "Could not save memory." }
+                    }
+                },
+                enabled = !isSaving && title.isNotBlank()
             ) {
-                Text("Pin It")
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Sending...")
+                } else {
+                    Text("Pin It")
+                }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isSaving) { Text("Cancel") }
+        }
     )
 }
 
@@ -1158,30 +1225,31 @@ private fun AddJokeDialog(
 @Composable
 private fun AddCapsuleDialog(
     onDismiss: () -> Unit,
-    onSave: (String, String, String?, Long) -> Unit
+    onSave: suspend (String, String, String?, Long) -> Result<Unit>
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var photoUri by remember { mutableStateOf<String?>(null) }
     var offsetMs by remember { mutableLongStateOf(7L * 24 * 60 * 60_000L) }
+    var isSaving by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf<String?>(null) }
 
     val picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
+            scope.launch {
+                val copied = ChatMediaHelper.copyUriToInternalMedia(context, uri, "cap", "jpg")
+                photoUri = copied.getOrNull()?.internalUriString ?: uri.toString()
+                saveError = null
             }
-            photoUri = uri.toString()
         }
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSaving) onDismiss() },
         title = { Text("Seal a Time Capsule") },
         text = {
             Column(
@@ -1191,6 +1259,7 @@ private fun AddCapsuleDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
+                    enabled = !isSaving,
                     label = { Text("Capsule Title") },
                     placeholder = { Text("e.g., Next Year's Birthday") },
                     singleLine = true,
@@ -1199,11 +1268,13 @@ private fun AddCapsuleDialog(
                 OutlinedTextField(
                     value = message,
                     onValueChange = { message = it },
+                    enabled = !isSaving,
                     label = { Text("Secret Message for Later") },
                     maxLines = 4,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedButton(
+                    enabled = !isSaving,
                     onClick = {
                         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     },
@@ -1211,7 +1282,17 @@ private fun AddCapsuleDialog(
                 ) {
                     Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (photoUri == null) "Attach Photo (Optional)" else "Photo Attached")
+                    Text(if (photoUri == null) "Attach Photo (Optional)" else "Change Photo")
+                }
+                if (!photoUri.isNullOrBlank()) {
+                    CrewAsyncImage(
+                        model = photoUri,
+                        contentDescription = "Selected capsule photo",
+                        contentScale = ContentScale.Crop,
+                        aspectRatio = 16f / 10f,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
                 Text("Unlock in", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1224,22 +1305,51 @@ private fun AddCapsuleDialog(
                     ).forEach { (ms, label) ->
                         FilterChip(
                             selected = offsetMs == ms,
+                            enabled = !isSaving,
                             onClick = { offsetMs = ms },
                             label = { Text(label) }
                         )
                     }
                 }
+                if (!saveError.isNullOrBlank()) {
+                    Text(
+                        text = saveError.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSave(title, message, photoUri, System.currentTimeMillis() + offsetMs) },
-                enabled = title.isNotBlank() && message.isNotBlank()
+                onClick = {
+                    scope.launch {
+                        isSaving = true
+                        saveError = null
+                        val res = onSave(title.trim(), message.trim(), photoUri, System.currentTimeMillis() + offsetMs)
+                        isSaving = false
+                        res.onSuccess { onDismiss() }
+                            .onFailure { err -> saveError = err.message ?: "Could not seal capsule." }
+                    }
+                },
+                enabled = !isSaving && title.isNotBlank() && message.isNotBlank()
             ) {
-                Text("Seal It")
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Sending...")
+                } else {
+                    Text("Seal It")
+                }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isSaving) { Text("Cancel") }
+        }
     )
 }
 

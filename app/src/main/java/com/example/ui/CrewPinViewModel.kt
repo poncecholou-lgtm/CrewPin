@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.firebase.unwrapFirestoreError
 import com.example.data.local.*
 import com.example.data.media.ChatMediaType
+import com.example.data.media.CrewMediaUploader
+import com.example.data.media.PendingChatUpload
 import com.example.data.media.encodeChatMedia
 import com.example.data.music.ChartHitTrack
 import com.example.data.music.MusicLinkMetadata
@@ -380,6 +382,9 @@ class CrewPinViewModel(
 
     private val _profileSaveInProgress = MutableStateFlow(false)
     val profileSaveInProgress: StateFlow<Boolean> = _profileSaveInProgress.asStateFlow()
+
+    private val _pendingChatUploads = MutableStateFlow<List<PendingChatUpload>>(emptyList())
+    val pendingChatUploads: StateFlow<List<PendingChatUpload>> = _pendingChatUploads.asStateFlow()
 
     private val _profileSetupCompletedOnce = MutableStateFlow(false)
 
@@ -2298,6 +2303,74 @@ class CrewPinViewModel(
     }
 
     // ---- Vault ----
+    suspend fun addMemoryWithUpload(
+        context: Context,
+        title: String,
+        story: String,
+        photoUri: String?,
+        locationLabel: String,
+        tag: String,
+        lat: Double?,
+        lng: Double?
+    ): Result<Unit> {
+        if (title.isBlank()) return Result.failure(IllegalArgumentException("Enter a title."))
+        val s = uiState.value.settings
+        val (x, y) = CrewShareHelper.projectToMap(lat, lng, locationLabel.ifBlank { title })
+        var finalPhotoUrl = photoUri?.trim()?.takeIf { it.isNotBlank() }
+        var finalThumbUrl: String? = null
+
+        if (guestStore != null) {
+            if (finalPhotoUrl != null && !finalPhotoUrl.startsWith("https://")) {
+                val localRes = CrewMediaUploader.saveCompressedLocalMedia(context, finalPhotoUrl, "mem")
+                localRes.onSuccess {
+                    finalPhotoUrl = it.downloadUrl
+                    finalThumbUrl = it.thumbUrl
+                }.onFailure { return Result.failure(it) }
+            }
+            guestStore.addMemory(title, story, finalPhotoUrl, finalThumbUrl, locationLabel, tag, s.myName, s.myEmoji, x.toDouble(), y.toDouble())
+            snackbarFlow.value = "Memory pinned to vault & map"
+            return Result.success(Unit)
+        }
+
+        val crewId = activeCrewIdOrWarn()
+            ?: return Result.failure(IllegalStateException("Join or create a crew first."))
+        val repo = repository ?: return Result.failure(IllegalStateException("Repository unavailable."))
+
+        if (finalPhotoUrl != null && !finalPhotoUrl.startsWith("https://")) {
+            val uploaded = CrewMediaUploader.uploadCrewImage(
+                context = context,
+                crewId = crewId,
+                folder = "memories",
+                sourceUriString = finalPhotoUrl
+            ).getOrElse { err ->
+                return Result.failure(err)
+            }
+            finalPhotoUrl = uploaded.downloadUrl
+            finalThumbUrl = uploaded.thumbUrl
+        }
+
+        val res = repo.addMemory(
+            crewId = crewId,
+            title = title,
+            story = story,
+            photoUri = finalPhotoUrl,
+            thumbUri = finalThumbUrl,
+            locationLabel = locationLabel,
+            tag = tag,
+            addedBy = s.myName,
+            addedByEmoji = s.myEmoji,
+            latitude = lat,
+            longitude = lng,
+            mapX = x,
+            mapY = y
+        )
+        return res.map {
+            snackbarFlow.value = "Memory pinned to vault & map"
+        }.onFailure { err ->
+            errorFlow.value = err.message
+        }
+    }
+
     fun addMemory(
         title: String,
         story: String,
@@ -2311,7 +2384,7 @@ class CrewPinViewModel(
         val s = uiState.value.settings
         val (x, y) = CrewShareHelper.projectToMap(lat, lng, locationLabel.ifBlank { title })
         guestStore?.let {
-            it.addMemory(title, story, photoUri, locationLabel, tag, s.myName, s.myEmoji, x.toDouble(), y.toDouble())
+            it.addMemory(title, story, photoUri, null, locationLabel, tag, s.myName, s.myEmoji, x.toDouble(), y.toDouble())
             snackbarFlow.value = "Memory pinned to vault & map"
             return
         }
@@ -2319,7 +2392,7 @@ class CrewPinViewModel(
         val repo = repository ?: return
         viewModelScope.launch {
             reportResult(
-                repo.addMemory(crewId, title, story, photoUri, locationLabel, tag, s.myName, s.myEmoji, lat, lng, x, y),
+                repo.addMemory(crewId, title, story, photoUri, null, locationLabel, tag, s.myName, s.myEmoji, lat, lng, x, y),
                 "Memory pinned to vault & map"
             )
         }
@@ -2356,6 +2429,107 @@ class CrewPinViewModel(
         viewModelScope.launch { reportResult(repo.deleteQuote(crewId, id)) }
     }
 
+    suspend fun addMemeWithUpload(
+        context: Context,
+        title: String,
+        modeKind: String, // "STICKER", "PHOTO", "GIF", "PLAIN"
+        localMediaUri: String?,
+        externalGifUrl: String?,
+        stickerEmoji: String,
+        stickerTag: String,
+        caption: String,
+        startedBy: String
+    ): Result<Unit> {
+        if (title.isBlank()) return Result.failure(IllegalArgumentException("Enter a title."))
+        var finalBackstory = caption.trim()
+        var finalThumbUrl: String? = null
+
+        val isPhoto = modeKind == "PHOTO"
+        val isGif = modeKind == "GIF"
+
+        if (guestStore != null) {
+            when (modeKind) {
+                "STICKER" -> {
+                    finalBackstory = "[MEME_STICKER:${stickerEmoji.trim()}|${stickerTag.trim()}|${caption.trim()}]"
+                }
+                "PHOTO" -> {
+                    val src = localMediaUri?.trim().takeIf { !it.isNullOrBlank() }
+                    if (src != null) {
+                        val saved = CrewMediaUploader.saveCompressedLocalMedia(context, src, "meme", false)
+                            .getOrElse { return Result.failure(it) }
+                        finalThumbUrl = saved.thumbUrl
+                        finalBackstory = "[MEME_PHOTO:${saved.downloadUrl}|${caption.trim()}]"
+                    }
+                }
+                "GIF" -> {
+                    val src = localMediaUri?.trim().takeIf { !it.isNullOrBlank() }
+                    if (src != null) {
+                        val saved = CrewMediaUploader.saveCompressedLocalMedia(context, src, "meme", true)
+                            .getOrElse { return Result.failure(it) }
+                        finalThumbUrl = saved.thumbUrl
+                        finalBackstory = "[MEME_GIF:${saved.downloadUrl}|${caption.trim()}]"
+                    } else if (!externalGifUrl.isNullOrBlank()) {
+                        val resolved = CrewMediaUploader.resolveAndValidateExternalGifUrl(externalGifUrl)
+                            .getOrElse { return Result.failure(it) }
+                        finalBackstory = "[MEME_GIF:$resolved|${caption.trim()}]"
+                    }
+                }
+            }
+            guestStore.addJoke(title, finalBackstory, startedBy, finalThumbUrl)
+            snackbarFlow.value = "Inside joke added"
+            return Result.success(Unit)
+        }
+
+        val crewId = activeCrewIdOrWarn()
+            ?: return Result.failure(IllegalStateException("Join or create a crew first."))
+        val repo = repository ?: return Result.failure(IllegalStateException("Repository unavailable."))
+
+        when (modeKind) {
+            "STICKER" -> {
+                finalBackstory = "[MEME_STICKER:${stickerEmoji.trim()}|${stickerTag.trim()}|${caption.trim()}]"
+            }
+            "PHOTO" -> {
+                val src = localMediaUri?.trim().takeIf { !it.isNullOrBlank() }
+                if (src != null) {
+                    val uploaded = CrewMediaUploader.uploadCrewImage(
+                        context = context,
+                        crewId = crewId,
+                        folder = "memes",
+                        sourceUriString = src,
+                        isGifHint = false
+                    ).getOrElse { return Result.failure(it) }
+                    finalThumbUrl = uploaded.thumbUrl
+                    finalBackstory = "[MEME_PHOTO:${uploaded.downloadUrl}|${caption.trim()}]"
+                }
+            }
+            "GIF" -> {
+                val src = localMediaUri?.trim().takeIf { !it.isNullOrBlank() }
+                if (src != null) {
+                    val uploaded = CrewMediaUploader.uploadCrewImage(
+                        context = context,
+                        crewId = crewId,
+                        folder = "memes",
+                        sourceUriString = src,
+                        isGifHint = true
+                    ).getOrElse { return Result.failure(it) }
+                    finalThumbUrl = uploaded.thumbUrl
+                    finalBackstory = "[MEME_GIF:${uploaded.downloadUrl}|${caption.trim()}]"
+                } else if (!externalGifUrl.isNullOrBlank()) {
+                    val resolved = CrewMediaUploader.resolveAndValidateExternalGifUrl(externalGifUrl)
+                        .getOrElse { return Result.failure(it) }
+                    finalBackstory = "[MEME_GIF:$resolved|${caption.trim()}]"
+                }
+            }
+        }
+
+        val res = repo.addJoke(crewId, title, finalBackstory, startedBy, finalThumbUrl)
+        return res.map {
+            snackbarFlow.value = "Inside joke added"
+        }.onFailure { err ->
+            errorFlow.value = err.message
+        }
+    }
+
     fun addJoke(title: String, backstory: String, startedBy: String) {
         if (title.isBlank()) return
         guestStore?.let {
@@ -2384,18 +2558,67 @@ class CrewPinViewModel(
         viewModelScope.launch { reportResult(repo.deleteJoke(crewId, id)) }
     }
 
+    suspend fun addCapsuleWithUpload(
+        context: Context,
+        title: String,
+        message: String,
+        photoUri: String?,
+        unlockAtMs: Long
+    ): Result<Unit> {
+        if (title.isBlank() || message.isBlank()) {
+            return Result.failure(IllegalArgumentException("Enter a title and secret message."))
+        }
+        val s = uiState.value.settings
+        var finalPhotoUrl = photoUri?.trim()?.takeIf { it.isNotBlank() }
+        var finalThumbUrl: String? = null
+
+        if (guestStore != null) {
+            if (finalPhotoUrl != null && !finalPhotoUrl.startsWith("https://")) {
+                val saved = CrewMediaUploader.saveCompressedLocalMedia(context, finalPhotoUrl, "cap")
+                    .getOrElse { return Result.failure(it) }
+                finalPhotoUrl = saved.downloadUrl
+                finalThumbUrl = saved.thumbUrl
+            }
+            guestStore.addCapsule(title, message, finalPhotoUrl, finalThumbUrl, s.myName, unlockAtMs)
+            snackbarFlow.value = "Time capsule sealed!"
+            return Result.success(Unit)
+        }
+
+        val crewId = activeCrewIdOrWarn()
+            ?: return Result.failure(IllegalStateException("Join or create a crew first."))
+        val repo = repository ?: return Result.failure(IllegalStateException("Repository unavailable."))
+
+        if (finalPhotoUrl != null && !finalPhotoUrl.startsWith("https://")) {
+            val uploaded = CrewMediaUploader.uploadCrewImage(
+                context = context,
+                crewId = crewId,
+                folder = "capsules",
+                sourceUriString = finalPhotoUrl
+            ).getOrElse { return Result.failure(it) }
+            finalPhotoUrl = uploaded.downloadUrl
+            finalThumbUrl = uploaded.thumbUrl
+        }
+
+        val res = repo.addCapsule(crewId, title, message, finalPhotoUrl, finalThumbUrl, s.myName, unlockAtMs)
+        return res.map {
+            snackbarFlow.value = "Time capsule sealed!"
+        }.onFailure { err ->
+            errorFlow.value = err.message
+        }
+    }
+
     fun addCapsule(title: String, message: String, photoUri: String?, unlockAtMs: Long) {
         if (title.isBlank() || message.isBlank()) return
         val s = uiState.value.settings
         guestStore?.let {
-            it.addCapsule(title, message, photoUri, s.myName, unlockAtMs)
+            it.addCapsule(title, message, photoUri, null, s.myName, unlockAtMs)
             snackbarFlow.value = "Time capsule sealed!"
             return
         }
         val crewId = activeCrewIdOrWarn() ?: return
         val repo = repository ?: return
         viewModelScope.launch {
-            reportResult(repo.addCapsule(crewId, title, message, photoUri, s.myName, unlockAtMs), "Time capsule sealed!")
+            reportResult(repo.addCapsule(crewId, title, message, photoUri, null, s.myName, unlockAtMs), "Time capsule sealed!")
         }
     }
 
@@ -2581,20 +2804,173 @@ class CrewPinViewModel(
         uriString: String,
         senderName: String,
         sizeBytes: Long = 0L,
-        durationSec: Int = 0
+        durationSec: Int = 0,
+        thumbUri: String? = null
     ) {
         if (uriString.isBlank()) return
         val sender = senderName.ifBlank { uiState.value.settings.myName }
         val (refLabel, content) = encodeChatMedia(type, label, uriString, sizeBytes, durationSec)
         guestStore?.let {
-            it.postChat(sender, emojiForMember(sender), content, ChatKind.TEXT, refLabel)
+            it.postChat(sender, emojiForMember(sender), content, ChatKind.TEXT, refLabel, thumbUri)
             return
         }
         val crewId = activeCrewIdOrWarn() ?: return
         val repo = repository ?: return
         viewModelScope.launch {
-            reportResult(repo.postChatMessage(crewId, sender, emojiForMember(sender), content, ChatKind.TEXT, refLabel))
+            reportResult(repo.postChatMessage(crewId, sender, emojiForMember(sender), content, ChatKind.TEXT, refLabel, thumbUri))
         }
+    }
+
+    /**
+     * Compresses/prepares media, shows a visible "Sending..." bubble in Chat, waits for Firebase Storage
+     * upload + getDownloadURL() to finish, and only then creates the Firestore message document.
+     * On upload failure, never creates the message document and exposes Retry / Dismiss.
+     */
+    fun sendChatMediaFromUri(
+        context: Context,
+        type: ChatMediaType,
+        label: String,
+        sourceUriString: String,
+        senderName: String,
+        extensionHint: String = "jpg",
+        mimeTypeHint: String = "image/jpeg",
+        sizeBytes: Long = 0L,
+        durationSec: Int = 0
+    ) {
+        if (sourceUriString.isBlank()) return
+        val sender = senderName.ifBlank { uiState.value.settings.myName }
+        val uploadId = "up_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(6)}"
+        val isImageType = type == ChatMediaType.IMAGE || type == ChatMediaType.CAMERA
+
+        _pendingChatUploads.update {
+            it + PendingChatUpload(
+                id = uploadId,
+                type = type,
+                label = label,
+                localPreviewUri = sourceUriString,
+                senderName = sender,
+                statusText = "Sending...",
+                errorMessage = null
+            )
+        }
+
+        viewModelScope.launch {
+            if (guestStore != null) {
+                val localResult = if (isImageType) {
+                    CrewMediaUploader.saveCompressedLocalMedia(
+                        context = context,
+                        sourceUriString = sourceUriString,
+                        prefix = if (type == ChatMediaType.CAMERA) "cam" else "img"
+                    )
+                } else {
+                    com.example.data.media.ChatMediaHelper.copyUriToInternalMedia(
+                        context = context,
+                        sourceUri = Uri.parse(sourceUriString),
+                        prefix = if (type == ChatMediaType.VOICE) "voice" else "file",
+                        fallbackExt = extensionHint
+                    ).map { copied ->
+                        com.example.data.media.UploadedMediaUrls(
+                            downloadUrl = copied.internalUriString,
+                            thumbUrl = null,
+                            isGif = false,
+                            sizeBytes = copied.sizeBytes
+                        )
+                    }
+                }
+                localResult.onSuccess { media ->
+                    val (refLabel, content) = encodeChatMedia(type, label, media.downloadUrl, media.sizeBytes.coerceAtLeast(sizeBytes), durationSec)
+                    guestStore.postChat(sender, emojiForMember(sender), content, ChatKind.TEXT, refLabel, media.thumbUrl)
+                    _pendingChatUploads.update { list -> list.filterNot { it.id == uploadId } }
+                }.onFailure { err ->
+                    val msg = err.message ?: "Failed to attach media"
+                    _pendingChatUploads.update { list ->
+                        list.map { if (it.id == uploadId) it.copy(statusText = "Failed to send", errorMessage = msg) else it }
+                    }
+                    snackbarFlow.value = msg
+                }
+                return@launch
+            }
+
+            val crewId = activeCrewIdOrWarn()
+            val repo = repository
+            if (crewId == null || repo == null) {
+                val errMsg = "Join or select a crew before sending media."
+                _pendingChatUploads.update { list ->
+                    list.map { if (it.id == uploadId) it.copy(statusText = "Failed to send", errorMessage = errMsg) else it }
+                }
+                return@launch
+            }
+
+            val uploadResult = if (isImageType) {
+                CrewMediaUploader.uploadCrewImage(
+                    context = context,
+                    crewId = crewId,
+                    folder = "chat",
+                    sourceUriString = sourceUriString,
+                    isGifHint = mimeTypeHint.contains("gif", ignoreCase = true)
+                )
+            } else {
+                CrewMediaUploader.uploadCrewBinaryFile(
+                    context = context,
+                    crewId = crewId,
+                    folder = "chat",
+                    sourceUriString = sourceUriString,
+                    extension = extensionHint,
+                    mimeType = mimeTypeHint
+                )
+            }
+
+            uploadResult.onSuccess { uploaded ->
+                val (refLabel, content) = encodeChatMedia(
+                    type = type,
+                    label = label,
+                    uriString = uploaded.downloadUrl,
+                    sizeBytes = uploaded.sizeBytes.coerceAtLeast(sizeBytes),
+                    durationSec = durationSec
+                )
+                val postRes = repo.postChatMessage(
+                    crewId = crewId,
+                    senderName = sender,
+                    senderEmoji = emojiForMember(sender),
+                    content = content,
+                    kind = ChatKind.TEXT,
+                    refLabel = refLabel,
+                    thumbUri = uploaded.thumbUrl
+                )
+                postRes.onSuccess {
+                    _pendingChatUploads.update { list -> list.filterNot { it.id == uploadId } }
+                }.onFailure { err ->
+                    val msg = err.message ?: "Failed to save message"
+                    _pendingChatUploads.update { list ->
+                        list.map { if (it.id == uploadId) it.copy(statusText = "Failed to send", errorMessage = msg) else it }
+                    }
+                    errorFlow.value = msg
+                }
+            }.onFailure { err ->
+                // Upload failed: DO NOT create Firestore message!
+                val msg = err.message ?: "Upload failed"
+                _pendingChatUploads.update { list ->
+                    list.map { if (it.id == uploadId) it.copy(statusText = "Failed to send", errorMessage = msg) else it }
+                }
+                snackbarFlow.value = msg
+            }
+        }
+    }
+
+    fun retryPendingChatUpload(context: Context, uploadId: String) {
+        val pending = _pendingChatUploads.value.firstOrNull { it.id == uploadId } ?: return
+        _pendingChatUploads.update { list -> list.filterNot { it.id == uploadId } }
+        sendChatMediaFromUri(
+            context = context,
+            type = pending.type,
+            label = pending.label,
+            sourceUriString = pending.localPreviewUri,
+            senderName = pending.senderName
+        )
+    }
+
+    fun dismissPendingChatUpload(uploadId: String) {
+        _pendingChatUploads.update { list -> list.filterNot { it.id == uploadId } }
     }
 
     fun toggleReaction(message: CrewMessageEntity, emoji: String) {

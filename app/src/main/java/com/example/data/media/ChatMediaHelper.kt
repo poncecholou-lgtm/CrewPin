@@ -35,6 +35,7 @@ data class ChatAttachment(
     val type: ChatMediaType,
     val label: String,
     val uriString: String,
+    val thumbUriString: String? = null,
     val sizeBytes: Long = 0L,
     val durationSec: Int = 0
 )
@@ -60,7 +61,7 @@ fun encodeChatMedia(
             ChatMediaType.VOICE -> "Voice Message"
         }
     }
-    val payload = "$safeLabel|$uriString".take(950)
+    val payload = "$safeLabel|${uriString.trim()}".take(1450)
     return refLabel to payload
 }
 
@@ -70,31 +71,41 @@ fun parseChatAttachment(message: CrewMessageEntity): ChatAttachment? {
     val parts = message.content.split("|", limit = 2)
     val label = parts.getOrNull(0)?.trim().orEmpty()
     val uriString = parts.getOrNull(1)?.trim().orEmpty()
-    if (uriString.isBlank()) return null
+    val thumb = message.thumbUri?.trim()?.takeIf { it.isNotBlank() }
 
     return when {
         ref == "MEDIA:IMG" -> ChatAttachment(
             type = ChatMediaType.IMAGE,
             label = label.ifBlank { "Photo" },
-            uriString = uriString
+            uriString = uriString,
+            thumbUriString = thumb
         )
         ref == "MEDIA:CAM" -> ChatAttachment(
             type = ChatMediaType.CAMERA,
             label = label.ifBlank { "Camera Photo" },
-            uriString = uriString
-        )
-        ref.startsWith("MEDIA:FILE") -> ChatAttachment(
-            type = ChatMediaType.FILE,
-            label = label.ifBlank { "File" },
             uriString = uriString,
-            sizeBytes = ref.removePrefix("MEDIA:FILE:").toLongOrNull() ?: 0L
+            thumbUriString = thumb
         )
-        ref.startsWith("MEDIA:VOICE") -> ChatAttachment(
-            type = ChatMediaType.VOICE,
-            label = label.ifBlank { "Voice Message" },
-            uriString = uriString,
-            durationSec = ref.removePrefix("MEDIA:VOICE:").toIntOrNull() ?: 0
-        )
+        ref.startsWith("MEDIA:FILE") -> {
+            if (uriString.isBlank()) return null
+            ChatAttachment(
+                type = ChatMediaType.FILE,
+                label = label.ifBlank { "File" },
+                uriString = uriString,
+                thumbUriString = thumb,
+                sizeBytes = ref.removePrefix("MEDIA:FILE:").toLongOrNull() ?: 0L
+            )
+        }
+        ref.startsWith("MEDIA:VOICE") -> {
+            if (uriString.isBlank()) return null
+            ChatAttachment(
+                type = ChatMediaType.VOICE,
+                label = label.ifBlank { "Voice Message" },
+                uriString = uriString,
+                thumbUriString = thumb,
+                durationSec = ref.removePrefix("MEDIA:VOICE:").toIntOrNull() ?: 0
+            )
+        }
         else -> null
     }
 }

@@ -39,7 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
+import com.example.ui.components.CrewAsyncImage
 import com.example.ui.theme.CrewPalette
 import com.example.ui.theme.MintPulse
 import com.example.ui.theme.SunsetCoral
@@ -126,10 +126,14 @@ fun EmojiAvatar(
     ) {
         when {
             !photoUri.isNullOrBlank() -> {
-                AsyncImage(
+                CrewAsyncImage(
                     model = photoUri,
                     contentDescription = "Profile photo",
                     contentScale = ContentScale.Crop,
+                    aspectRatio = 1f,
+                    shape = shape,
+                    showRetryText = false,
+                    compactFallback = true,
                     modifier = Modifier.fillMaxSize()
                 )
             }

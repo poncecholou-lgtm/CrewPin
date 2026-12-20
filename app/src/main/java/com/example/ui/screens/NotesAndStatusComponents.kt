@@ -50,7 +50,7 @@ import androidx.compose.material.icons.rounded.Weekend
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import coil.compose.AsyncImage
+import com.example.ui.components.CrewAsyncImage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -303,13 +303,15 @@ fun ActiveStatusRowBar(
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp)
                         ) {
                             if (hasMusic && !presence.artworkUrl.isNullOrBlank()) {
-                                AsyncImage(
+                                CrewAsyncImage(
                                     model = presence.artworkUrl,
                                     contentDescription = "Album art",
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .clip(RoundedCornerShape(4.dp))
+                                    aspectRatio = 1f,
+                                    shape = RoundedCornerShape(4.dp),
+                                    showRetryText = false,
+                                    compactFallback = true,
+                                    modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(3.dp))
                             } else if (hasMusic) {

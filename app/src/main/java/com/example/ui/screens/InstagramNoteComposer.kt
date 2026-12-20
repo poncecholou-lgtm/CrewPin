@@ -79,8 +79,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil.compose.AsyncImage
 import com.example.data.music.MusicSearchResult
+import com.example.ui.components.CrewAsyncImage
 import com.example.data.music.PreviewPlayerState
 import com.example.data.prefs.PresenceStatus
 import com.example.ui.CrewMemberPresence
@@ -688,13 +688,15 @@ fun InstagramNoteComposerDialog(
                                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
                                             if (!liveSp.artworkUrl.isNullOrBlank()) {
-                                                AsyncImage(
+                                                CrewAsyncImage(
                                                     model = liveSp.artworkUrl,
                                                     contentDescription = liveSp.title,
                                                     contentScale = ContentScale.Crop,
-                                                    modifier = Modifier
-                                                        .size(40.dp)
-                                                        .clip(RoundedCornerShape(8.dp))
+                                                    aspectRatio = 1f,
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    showRetryText = false,
+                                                    compactFallback = true,
+                                                    modifier = Modifier.size(40.dp)
                                                 )
                                             } else {
                                                 Icon(
@@ -789,13 +791,15 @@ fun InstagramNoteComposerDialog(
                                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                                             ) {
                                                 if (!track.artworkUrl.isNullOrBlank()) {
-                                                    AsyncImage(
+                                                    CrewAsyncImage(
                                                         model = track.artworkUrl,
                                                         contentDescription = track.title,
                                                         contentScale = ContentScale.Crop,
-                                                        modifier = Modifier
-                                                            .size(40.dp)
-                                                            .clip(RoundedCornerShape(6.dp))
+                                                        aspectRatio = 1f,
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        showRetryText = false,
+                                                        compactFallback = true,
+                                                        modifier = Modifier.size(40.dp)
                                                     )
                                                 } else {
                                                     Surface(

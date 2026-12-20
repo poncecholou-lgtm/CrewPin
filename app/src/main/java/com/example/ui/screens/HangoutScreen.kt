@@ -96,8 +96,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
 import com.example.data.local.CountdownEntity
+import com.example.ui.components.CrewAsyncImage
 import com.example.data.local.JamTrackEntity
 import com.example.data.local.MovieNightEntity
 import com.example.data.local.PollEntity
@@ -789,10 +789,14 @@ private fun NowPlayingJamCard(
                     contentAlignment = Alignment.Center
                 ) {
                     if (!artworkUrl.isNullOrBlank()) {
-                        AsyncImage(
+                        CrewAsyncImage(
                             model = artworkUrl,
                             contentDescription = "${track.title} album art",
                             contentScale = ContentScale.Crop,
+                            aspectRatio = 1f,
+                            shape = RoundedCornerShape(14.dp),
+                            showRetryText = false,
+                            compactFallback = true,
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
@@ -959,10 +963,14 @@ private fun JamTrackCard(
                     contentAlignment = Alignment.Center
                 ) {
                     if (!artworkUrl.isNullOrBlank()) {
-                        AsyncImage(
+                        CrewAsyncImage(
                             model = artworkUrl,
                             contentDescription = "${track.title} cover",
                             contentScale = ContentScale.Crop,
+                            aspectRatio = 1f,
+                            shape = RoundedCornerShape(10.dp),
+                            showRetryText = false,
+                            compactFallback = true,
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
@@ -1359,10 +1367,14 @@ private fun AddJamTrackDialog(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (!res.artworkUrl.isNullOrBlank()) {
-                                        AsyncImage(
+                                        CrewAsyncImage(
                                             model = res.artworkUrl,
                                             contentDescription = res.title,
                                             contentScale = ContentScale.Crop,
+                                            aspectRatio = 1f,
+                                            shape = RoundedCornerShape(8.dp),
+                                            showRetryText = false,
+                                            compactFallback = true,
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     } else {

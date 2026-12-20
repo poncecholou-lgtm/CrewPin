@@ -114,8 +114,8 @@ class GuestCrewPinStore(defaultCurrency: String) {
 
     private val _memories = MutableStateFlow(
         listOf(
-            MemoryEntity("m1", GUEST_USER_ID, "Rainy Rooftop Picnic", "It poured halfway through so we ate cold fries under one giant umbrella laughing non-stop.", null, "Rooftop Pier", "#CoreMemory", "Leo", null, null, 0.52, 0.28, ts(-1440), ts(-1440)),
-            MemoryEntity("m2", GUEST_USER_ID, "2 AM Karaoke Encore", "Sam convinced the whole diner to clap along during the chorus.", null, "Midnight Ramen", "#Chaos", "Maya", null, null, 0.68, 0.60, ts(-2880), ts(-2880))
+            MemoryEntity("m1", GUEST_USER_ID, "Rainy Rooftop Picnic", "It poured halfway through so we ate cold fries under one giant umbrella laughing non-stop.", null, null, "Rooftop Pier", "#CoreMemory", "Leo", null, null, 0.52, 0.28, ts(-1440), ts(-1440)),
+            MemoryEntity("m2", GUEST_USER_ID, "2 AM Karaoke Encore", "Sam convinced the whole diner to clap along during the chorus.", null, null, "Midnight Ramen", "#Chaos", "Maya", null, null, 0.68, 0.60, ts(-2880), ts(-2880))
         )
     )
     val memories: StateFlow<List<MemoryEntity>> = _memories.asStateFlow()
@@ -130,16 +130,16 @@ class GuestCrewPinStore(defaultCurrency: String) {
 
     private val _jokes = MutableStateFlow(
         listOf(
-            InsideJokeEntity("j1", GUEST_USER_ID, "Scenic Route Activated", "[MEME_STICKER:💀|BRO??|Anytime someone misses a turn, we salute and pretend it was planned.]", "Priya", 14L, ts(-4000), ts(-20)),
-            InsideJokeEntity("j2", GUEST_USER_ID, "Emergency Dumpling Fund", "[MEME_STICKER:🍜|REAL|Whenever plans fall through, Sam pulls out a backup dumpling spot in 5 mins.]", "Sam", 9L, ts(-3000), ts(-50))
+            InsideJokeEntity("j1", GUEST_USER_ID, "Scenic Route Activated", "[MEME_STICKER:💀|BRO??|Anytime someone misses a turn, we salute and pretend it was planned.]", null, "Priya", 14L, ts(-4000), ts(-20)),
+            InsideJokeEntity("j2", GUEST_USER_ID, "Emergency Dumpling Fund", "[MEME_STICKER:🍜|REAL|Whenever plans fall through, Sam pulls out a backup dumpling spot in 5 mins.]", null, "Sam", 9L, ts(-3000), ts(-50))
         )
     )
     val jokes: StateFlow<List<InsideJokeEntity>> = _jokes.asStateFlow()
 
     private val _capsules = MutableStateFlow(
         listOf(
-            TimeCapsuleEntity("c1", GUEST_USER_ID, "End of Year Note", "Hope we finally took that weekend cabin trip and didn't forget the board games!", null, "Maya", now - TimeUnit.HOURS.toMillis(1), false, ts(-10000), ts(-10000)),
-            TimeCapsuleEntity("c2", GUEST_USER_ID, "Next Summer Predictions", "Bet Leo buys another disposable camera before June.", null, "Leo", now + TimeUnit.DAYS.toMillis(30), false, ts(-500), ts(-500))
+            TimeCapsuleEntity("c1", GUEST_USER_ID, "End of Year Note", "Hope we finally took that weekend cabin trip and didn't forget the board games!", null, null, "Maya", now - TimeUnit.HOURS.toMillis(1), false, ts(-10000), ts(-10000)),
+            TimeCapsuleEntity("c2", GUEST_USER_ID, "Next Summer Predictions", "Bet Leo buys another disposable camera before June.", null, null, "Leo", now + TimeUnit.DAYS.toMillis(30), false, ts(-500), ts(-500))
         )
     )
     val capsules: StateFlow<List<TimeCapsuleEntity>> = _capsules.asStateFlow()
@@ -191,16 +191,16 @@ class GuestCrewPinStore(defaultCurrency: String) {
 
     private val _messages = MutableStateFlow(
         listOf(
-            CrewMessageEntity("msg1", "f1", "Maya", "🎧", "Anyone free for iced coffee before 5?", ChatKind.TEXT.name, "", listOf("❤️"), ts(-35), ts(-35)),
-            CrewMessageEntity("msg2", "f2", "Sam", "🍕", "On my way! Bringing extra napkins this time.", ChatKind.TEXT.name, "", listOf("😂"), ts(-24), ts(-24)),
-            CrewMessageEntity("msg3", "f3", "Priya", "🧭", "Voted for Tacos + Rooftop in Hangout!", ChatKind.TEXT.name, "", listOf("🔥"), ts(-12), ts(-12)),
-            CrewMessageEntity("msg4", "f1", "Maya", "🎧", "Dropped a Come Through pin at Harbor Coffee", ChatKind.COME_THROUGH.name, "Harbor Coffee", emptyList(), ts(-8), ts(-8)),
-            CrewMessageEntity("st1", "f1", "Maya", "🎧", "Reviewing notes with lo-fi beats", ChatKind.TEXT.name, "STATUS:STUDYING", emptyList(), ts(-20), ts(-20)),
-            CrewMessageEntity("st2", "f2", "Sam", "🍕", "One more ranked game then sleep", ChatKind.TEXT.name, "STATUS:GAMING", emptyList(), ts(-15), ts(-15)),
-            CrewMessageEntity("st3", "f3", "Priya", "🧭", "Nap mode til dinner", ChatKind.TEXT.name, "STATUS:SLEEPING", emptyList(), ts(-10), ts(-10)),
-            CrewMessageEntity("nt1", "f1", "Maya", "🎧", "Why did my morning commute take 90 minutes today 😭 I just want iced matcha and peace.", ChatKind.TEXT.name, "NOTE:Rant", listOf("🫂", "😭"), ts(-18), ts(-18)),
-            CrewMessageEntity("nt2", "f2", "Sam", "🍕", "Finally finished my project presentation! Life feels 10x lighter tonight.", ChatKind.TEXT.name, "NOTE:Win", listOf("🔥", "❤️"), ts(-7), ts(-7)),
-            CrewMessageEntity("nt3", "f3", "Priya", "🧭", "Listening to the new Soundtrip playlist while reorganizing my room.", ChatKind.TEXT.name, "NOTE:Doing", listOf("❤️"), ts(-4), ts(-4))
+            CrewMessageEntity("msg1", "f1", "Maya", "🎧", "Anyone free for iced coffee before 5?", null, ChatKind.TEXT.name, "", listOf("❤️"), ts(-35), ts(-35)),
+            CrewMessageEntity("msg2", "f2", "Sam", "🍕", "On my way! Bringing extra napkins this time.", null, ChatKind.TEXT.name, "", listOf("😂"), ts(-24), ts(-24)),
+            CrewMessageEntity("msg3", "f3", "Priya", "🧭", "Voted for Tacos + Rooftop in Hangout!", null, ChatKind.TEXT.name, "", listOf("🔥"), ts(-12), ts(-12)),
+            CrewMessageEntity("msg4", "f1", "Maya", "🎧", "Dropped a Come Through pin at Harbor Coffee", null, ChatKind.COME_THROUGH.name, "Harbor Coffee", emptyList(), ts(-8), ts(-8)),
+            CrewMessageEntity("st1", "f1", "Maya", "🎧", "Reviewing notes with lo-fi beats", null, ChatKind.TEXT.name, "STATUS:STUDYING", emptyList(), ts(-20), ts(-20)),
+            CrewMessageEntity("st2", "f2", "Sam", "🍕", "One more ranked game then sleep", null, ChatKind.TEXT.name, "STATUS:GAMING", emptyList(), ts(-15), ts(-15)),
+            CrewMessageEntity("st3", "f3", "Priya", "🧭", "Nap mode til dinner", null, ChatKind.TEXT.name, "STATUS:SLEEPING", emptyList(), ts(-10), ts(-10)),
+            CrewMessageEntity("nt1", "f1", "Maya", "🎧", "Why did my morning commute take 90 minutes today 😭 I just want iced matcha and peace.", null, ChatKind.TEXT.name, "NOTE:Rant", listOf("🫂", "😭"), ts(-18), ts(-18)),
+            CrewMessageEntity("nt2", "f2", "Sam", "🍕", "Finally finished my project presentation! Life feels 10x lighter tonight.", null, ChatKind.TEXT.name, "NOTE:Win", listOf("🔥", "❤️"), ts(-7), ts(-7)),
+            CrewMessageEntity("nt3", "f3", "Priya", "🧭", "Listening to the new Soundtrip playlist while reorganizing my room.", null, ChatKind.TEXT.name, "NOTE:Doing", listOf("❤️"), ts(-4), ts(-4))
         )
     )
     val messages: StateFlow<List<CrewMessageEntity>> = _messages.asStateFlow()
@@ -213,9 +213,16 @@ class GuestCrewPinStore(defaultCurrency: String) {
     )
     val expenses: StateFlow<List<ExpenseEntity>> = _expenses.asStateFlow()
 
-    private fun appendChat(senderName: String, senderEmoji: String, content: String, kind: ChatKind, refLabel: String = "") {
+    private fun appendChat(
+        senderName: String,
+        senderEmoji: String,
+        content: String,
+        kind: ChatKind,
+        refLabel: String = "",
+        thumbUri: String? = null
+    ) {
         _messages.update { list ->
-            list + CrewMessageEntity(newId("msg"), GUEST_USER_ID, senderName, senderEmoji, content, kind.name, refLabel, emptyList(), ts(0), ts(0))
+            list + CrewMessageEntity(newId("msg"), GUEST_USER_ID, senderName, senderEmoji, content, thumbUri, kind.name, refLabel, emptyList(), ts(0), ts(0))
         }
     }
 
@@ -393,9 +400,9 @@ class GuestCrewPinStore(defaultCurrency: String) {
 
     fun deleteSpot(id: String) = _spots.update { list -> list.filterNot { it.id == id } }
 
-    fun addMemory(title: String, story: String, photoUri: String?, locationLabel: String, tag: String, addedBy: String, addedByEmoji: String, x: Double, y: Double) {
+    fun addMemory(title: String, story: String, photoUri: String?, thumbUri: String?, locationLabel: String, tag: String, addedBy: String, addedByEmoji: String, x: Double, y: Double) {
         _memories.update { list ->
-            listOf(MemoryEntity(newId("m"), GUEST_USER_ID, title.trim(), story.trim(), photoUri, locationLabel.trim(), tag.ifBlank { "#CoreMemory" }, addedBy, null, null, x, y, ts(0), ts(0))) + list
+            listOf(MemoryEntity(newId("m"), GUEST_USER_ID, title.trim(), story.trim(), photoUri, thumbUri, locationLabel.trim(), tag.ifBlank { "#CoreMemory" }, addedBy, null, null, x, y, ts(0), ts(0))) + list
         }
         appendChat(addedBy, addedByEmoji, "Pinned memory: ${title.trim()}", ChatKind.MEMORY, locationLabel)
     }
@@ -410,9 +417,9 @@ class GuestCrewPinStore(defaultCurrency: String) {
 
     fun deleteQuote(id: String) = _quotes.update { list -> list.filterNot { it.id == id } }
 
-    fun addJoke(title: String, backstory: String, startedBy: String) {
+    fun addJoke(title: String, backstory: String, startedBy: String, thumbUri: String? = null) {
         _jokes.update { list ->
-            listOf(InsideJokeEntity(newId("j"), GUEST_USER_ID, title.trim(), backstory.trim(), startedBy.ifBlank { "Crew" }, 1L, ts(0), ts(0))) + list
+            listOf(InsideJokeEntity(newId("j"), GUEST_USER_ID, title.trim(), backstory.trim(), thumbUri, startedBy.ifBlank { "Crew" }, 1L, ts(0), ts(0))) + list
         }
     }
 
@@ -422,9 +429,9 @@ class GuestCrewPinStore(defaultCurrency: String) {
 
     fun deleteJoke(id: String) = _jokes.update { list -> list.filterNot { it.id == id } }
 
-    fun addCapsule(title: String, message: String, photoUri: String?, createdBy: String, unlockAtMs: Long) {
+    fun addCapsule(title: String, message: String, photoUri: String?, thumbUri: String?, createdBy: String, unlockAtMs: Long) {
         _capsules.update { list ->
-            listOf(TimeCapsuleEntity(newId("c"), GUEST_USER_ID, title.trim(), message.trim(), photoUri, createdBy, unlockAtMs, false, ts(0), ts(0))) + list
+            listOf(TimeCapsuleEntity(newId("c"), GUEST_USER_ID, title.trim(), message.trim(), photoUri, thumbUri, createdBy, unlockAtMs, false, ts(0), ts(0))) + list
         }
     }
 
@@ -519,8 +526,8 @@ class GuestCrewPinStore(defaultCurrency: String) {
 
     fun deleteCountdown(id: String) = _countdowns.update { list -> list.filterNot { it.id == id } }
 
-    fun postChat(senderName: String, senderEmoji: String, content: String, kind: ChatKind = ChatKind.TEXT, refLabel: String = "") {
-        appendChat(senderName, senderEmoji, content.trim(), kind, refLabel)
+    fun postChat(senderName: String, senderEmoji: String, content: String, kind: ChatKind = ChatKind.TEXT, refLabel: String = "", thumbUri: String? = null) {
+        appendChat(senderName, senderEmoji, content.trim(), kind, refLabel, thumbUri)
     }
 
     fun toggleReaction(messageId: String, emoji: String) = _messages.update { list ->

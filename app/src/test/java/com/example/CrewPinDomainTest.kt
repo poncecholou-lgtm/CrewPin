@@ -369,4 +369,61 @@ class CrewPinDomainTest {
         assertTrue(isHiddenByBlock("uid_b", me, emptySet(), setOf("uid_b")))
         assertTrue(!isHiddenByBlock("uid_c", me, setOf("uid_a"), setOf("uid_b")))
     }
+
+    @Test
+    fun mediaPipeline_scalesDimensionsNormalizesGifUrlsAndPreservesBrokenChatMediaState() {
+        // Landscape > 1600px scales long side to 1600
+        val (w1, h1) = com.example.data.media.computeScaledDimensions(4000, 3000, 1600)
+        assertEquals(1600, w1)
+        assertEquals(1200, h1)
+
+        // Portrait thumbnail > 400px scales long side to 400
+        val (tw, th) = com.example.data.media.computeScaledDimensions(1200, 2400, 400)
+        assertEquals(200, tw)
+        assertEquals(400, th)
+
+        // Small image stays untouched
+        val (sw, sh) = com.example.data.media.computeScaledDimensions(800, 600, 1600)
+        assertEquals(800, sw)
+        assertEquals(600, sh)
+
+        // Download URL checks
+        val validStorageUrl = "https://firebasestorage.googleapis.com/v0/b/demo.firebasestorage.app/o/crews%2Fc1%2Fchat%2Fimg.jpg?alt=media&token=abc-123"
+        assertTrue(com.example.data.media.isValidFirebaseDownloadUrl(validStorageUrl))
+        assertTrue(!com.example.data.media.isValidFirebaseDownloadUrl("file:///data/user/0/crew_media/img.jpg"))
+        assertTrue(!com.example.data.media.isValidFirebaseDownloadUrl("https://firebasestorage.googleapis.com/no-token.jpg"))
+        assertTrue(com.example.data.media.isDeviceLocalUri("file:///data/user/0/img.jpg"))
+        assertTrue(com.example.data.media.isDeviceLocalUri("content://media/picker/1"))
+        assertTrue(com.example.data.media.isRemoteHttpUrl(validStorageUrl))
+
+        // Giphy webpage link normalizes to direct animated .gif
+        assertEquals(
+            "https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif",
+            com.example.data.media.normalizeDirectGifOrMediaUrl("https://giphy.com/gifs/happy-dance-l0MYt5jPR6QX5pnqM")
+        )
+        assertEquals(
+            "https://i.imgur.com/abc123.gif",
+            com.example.data.media.normalizeDirectGifOrMediaUrl("http://i.imgur.com/abc123.gifv")
+        )
+        assertTrue(com.example.data.media.isHtmlSharePageHost("https://tenor.com/view/cat-vibe-12345"))
+
+        // ChatAttachment round-trips thumbUri and keeps broken/blank MEDIA:IMG visible for retry state
+        val thumbUrl = "https://firebasestorage.googleapis.com/v0/b/demo/o/thumb.jpg?alt=media&token=t1"
+        val (imgRef, imgContent) = com.example.data.media.encodeChatMedia(
+            type = com.example.data.media.ChatMediaType.IMAGE,
+            label = "trip.jpg",
+            uriString = validStorageUrl
+        )
+        val parsed = com.example.data.media.parseChatAttachment(
+            CrewMessageEntity(id = "c_img", refLabel = imgRef, content = imgContent, thumbUri = thumbUrl)
+        )
+        assertEquals(validStorageUrl, parsed?.uriString)
+        assertEquals(thumbUrl, parsed?.thumbUriString)
+
+        val brokenParsed = com.example.data.media.parseChatAttachment(
+            CrewMessageEntity(id = "c_broken", refLabel = "MEDIA:IMG", content = "Photo|")
+        )
+        assertEquals(com.example.data.media.ChatMediaType.IMAGE, brokenParsed?.type)
+        assertEquals("", brokenParsed?.uriString)
+    }
 }
