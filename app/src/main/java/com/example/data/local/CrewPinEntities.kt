@@ -35,10 +35,19 @@ enum class ChatKind {
 data class UserProfileDoc(
     @DocumentId val id: String = "",
     val userId: String = "",
+    val username: String = "",
+    val usernameChangedAtMs: Long = 0L,
     val displayName: String = "You",
     val emoji: String = "😎",
+    val bio: String = "",
+    val gender: String? = null,
+    val showGender: Boolean = false,
+    val avatarChoice: String = "",
+    val photoUrl: String? = null,
     val email: String? = null,
     val activeCrewId: String? = null,
+    val blockedUids: List<String> = emptyList(),
+    val mutedUids: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

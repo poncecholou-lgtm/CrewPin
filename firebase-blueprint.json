@@ -6,14 +6,76 @@
       "type": "object",
       "properties": {
         "userId": { "type": "string", "description": "Authenticated Firebase Auth UID." },
+        "username": { "type": "string", "description": "Unique lowercase handle (3-20 chars)." },
+        "usernameChangedAtMs": { "type": "integer", "description": "Epoch ms of last username change (30-day cooldown)." },
         "displayName": { "type": "string", "description": "User display name in crews." },
         "emoji": { "type": "string", "description": "Avatar emoji." },
+        "bio": { "type": "string", "description": "Optional profile bio (max 80 chars)." },
+        "gender": { "type": "string", "description": "Optional in-app gender (owner-private unless showGender is true)." },
+        "showGender": { "type": "boolean", "description": "Whether gender is visible to crew members (default false)." },
+        "avatarChoice": { "type": "string", "enum": ["blue", "purple", "google"] },
+        "photoUrl": { "type": "string", "description": "Optional Google profile photo URL." },
         "email": { "type": "string", "description": "Optional owner-only email address." },
         "activeCrewId": { "type": "string", "description": "Last selected crew document ID." },
+        "blockedUids": { "type": "array", "description": "Owner-only list of blocked user UIDs." },
+        "mutedUids": { "type": "array", "description": "Owner-only list of muted user UIDs." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
       },
       "required": ["userId", "displayName", "emoji", "createdAt", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Crew-scoped profile visible only to users sharing a crew (no email; gender only when showGender is true).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "displayName": { "type": "string" },
+        "avatarChoice": { "type": "string", "enum": ["blue", "purple", "google"] },
+        "photoUrl": { "type": "string" },
+        "bio": { "type": "string" },
+        "gender": { "type": "string" },
+        "showGender": { "type": "boolean" },
+        "visibleToUids": { "type": "array" },
+        "crewIds": { "type": "array" },
+        "statusText": { "type": "string" },
+        "isOnline": { "type": "boolean" },
+        "lastSeenAtMs": { "type": "integer" },
+        "streakCount": { "type": "integer" },
+        "listeningTrack": { "type": "string" },
+        "listeningArtist": { "type": "string" },
+        "listeningArtworkUrl": { "type": "string" },
+        "listeningActive": { "type": "boolean" },
+        "sharingLocation": { "type": "boolean" },
+        "locationExpiresAtMs": { "type": "integer" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "avatarChoice", "showGender", "visibleToUids", "crewIds", "joinedAt", "updatedAt"]
+    },
+    "UsernameClaim": {
+      "title": "UsernameClaim",
+      "description": "Atomic unique handle reservation (exact lookup only).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "createdAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "Write-only user report submitted for moderation.",
+      "type": "object",
+      "properties": {
+        "reporterUid": { "type": "string" },
+        "targetUid": { "type": "string" },
+        "reason": { "type": "string" },
+        "crewId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterUid", "targetUid", "reason", "createdAt"]
     },
     "Crew": {
       "title": "Crew",
@@ -285,6 +347,9 @@
   },
   "firestore": {
     "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Owner-only account profile." },
+    "/publicProfiles/{userId}": { "schema": { "$ref": "#/entities/PublicProfile" }, "description": "Crew-scoped profile with gender privacy." },
+    "/usernames/{username}": { "schema": { "$ref": "#/entities/UsernameClaim" }, "description": "Exact-lookup unique username claim." },
+    "/reports/{reportId}": { "schema": { "$ref": "#/entities/Report" }, "description": "Write-only user reports." },
     "/crewInvites/{inviteCode}": { "schema": { "$ref": "#/entities/CrewInvite" }, "description": "Exact-code invite lookup." },
     "/crews/{crewId}": { "schema": { "$ref": "#/entities/Crew" }, "description": "Shared crew workspace." },
     "/crews/{crewId}/joinClaims/{claimUid}": { "schema": { "$ref": "#/entities/JoinClaim" }, "description": "Atomic invite-code verification record." },

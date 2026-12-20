@@ -158,6 +158,9 @@ fun ActiveStatusRowBar(
     onUpdateMyStatus: () -> Unit,
     onReplyToFriendNote: ((friendName: String, replyText: String) -> Unit)? = null,
     onLongClickMember: ((CrewMemberPresence) -> Unit)? = null,
+    onViewMemberProfile: ((CrewMemberPresence) -> Unit)? = null,
+    resolveAvatarChoice: ((CrewMemberPresence) -> String)? = null,
+    resolvePhotoUrl: ((CrewMemberPresence) -> String?)? = null,
     modifier: Modifier = Modifier
 ) {
     var replyingFriend by remember { mutableStateOf<CrewMemberPresence?>(null) }
@@ -357,7 +360,10 @@ fun ActiveStatusRowBar(
                             emoji = presence.emoji,
                             colorIndex = idx % 6,
                             size = 46.dp,
-                            photoUri = presence.photoUri
+                            photoUri = resolvePhotoUrl?.invoke(presence) ?: presence.photoUri,
+                            userId = presence.userId,
+                            displayName = presence.name,
+                            defaultAvatarChoice = resolveAvatarChoice?.invoke(presence).orEmpty()
                         )
                         Box(
                             modifier = Modifier
@@ -405,6 +411,14 @@ fun ActiveStatusRowBar(
     if (friendToReply != null && onReplyToFriendNote != null) {
         FriendNoteReplyDialog(
             friend = friendToReply,
+            avatarPhotoUri = resolvePhotoUrl?.invoke(friendToReply) ?: friendToReply.photoUri,
+            avatarDefaultChoice = resolveAvatarChoice?.invoke(friendToReply).orEmpty(),
+            onViewProfile = if (onViewMemberProfile != null) {
+                {
+                    replyingFriend = null
+                    onViewMemberProfile(friendToReply)
+                }
+            } else null,
             onSendReply = { replyText ->
                 onReplyToFriendNote(friendToReply.name, replyText)
                 replyingFriend = null
@@ -502,6 +516,9 @@ fun NoteRantCard(
     note: CrewMessageEntity,
     authorPresence: CrewMemberPresence?,
     isMe: Boolean,
+    avatarPhotoUri: String? = authorPresence?.photoUri,
+    avatarDefaultChoice: String = "",
+    onOpenAuthor: (() -> Unit)? = null,
     onReact: (String) -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit,
@@ -523,7 +540,15 @@ fun NoteRantCard(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (onOpenAuthor != null) {
+                            Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onOpenAuthor)
+                        } else Modifier
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -531,7 +556,10 @@ fun NoteRantCard(
                     emoji = note.senderEmoji,
                     colorIndex = if (isMe) 0 else 2,
                     size = 32.dp,
-                    photoUri = authorPresence?.photoUri
+                    photoUri = avatarPhotoUri,
+                    userId = note.userId,
+                    displayName = note.senderName,
+                    defaultAvatarChoice = avatarDefaultChoice
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Row(

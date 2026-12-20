@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -49,14 +50,14 @@ class CrewPinLaunchRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("crew_switcher_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("crew_switcher_add_button").assertIsDisplayed()
-        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        composeRule.onNodeWithText("1 members").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("quick_jump_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("quick_jump_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("quick_jump_search_input").assertIsDisplayed()
         composeRule.onNodeWithTag("quick_jump_dialog").assertIsDisplayed()
-        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        composeRule.onNodeWithContentDescription("Close Quick Jump").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("my_active_status_chip").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_post_note_chip").assertIsDisplayed().performClick()
@@ -86,10 +87,12 @@ class CrewPinLaunchRobolectricTest {
         composeRule.onNodeWithTag("chat_reaction_chip_msg1_🎉").assertIsDisplayed()
 
         // Holding a member's message opens the action sheet with emoji reactions + admin moderation + delete
-        composeRule.mainClock.advanceTimeBy(200L)
+        composeRule.mainClock.advanceTimeBy(400L)
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Anyone free for iced coffee before 5?", useUnmergedTree = true)
-            .performTouchInput { longClick(durationMillis = 800L) }
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_message_row_msg1")
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("message_action_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("message_action_more_reactions").assertIsDisplayed()
@@ -164,6 +167,15 @@ class CrewPinLaunchRobolectricTest {
         composeRule.onNodeWithTag("nav_crew").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("guest_sign_in_button").assertIsDisplayed()
+        composeRule.onAllNodes(androidx.compose.ui.test.hasText("Maya"), useUnmergedTree = true)
+            .onFirst()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("member_profile_message_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("member_profile_plan_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("member_profile_share_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("member_profile_back_button").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("crew_lazy_column").performScrollToNode(hasTestTag("crew_rituals_card"))
         composeRule.onNodeWithTag("crew_rituals_card").assertIsDisplayed()
         composeRule.onNodeWithTag("streak_check_in_button").assertIsDisplayed()
@@ -181,7 +193,14 @@ class CrewPinLaunchRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("profile_hub_sheet").assertIsDisplayed()
         composeRule.onNodeWithText("Update status…").assertIsDisplayed()
-        composeRule.onNodeWithTag("hub_edit_profile_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("hub_edit_profile_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("edit_display_name_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("edit_bio_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("edit_save_changes_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("edit_delete_account_row").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("edit_profile_back_button").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("admin_controls_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("crew_admin_dialog").assertIsDisplayed()

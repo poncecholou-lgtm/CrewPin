@@ -37,6 +37,17 @@ import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.credentials.CredentialManager
+import com.example.data.firebase.signOut
+import com.example.ui.screens.ProfileSetupScreen
 import kotlinx.coroutines.flow.flowOf
 import java.util.Currency
 import java.util.Locale
@@ -119,18 +130,57 @@ class MainActivity : ComponentActivity() {
                                             currentUserId = user.uid,
                                             initialDisplayName = user.displayName ?: "You",
                                             initialEmail = user.email,
+                                            initialGooglePhotoUrl = user.photoUrl?.toString(),
                                             prefsRepo = CrewPreferencesRepository(app),
                                             spotifyTokenVault = com.example.data.music.SpotifyTokenVault(app)
                                         )
                                     }
                                 }
                             )
+                            val signedInUiState by crewViewModel.uiState.collectAsStateWithLifecycle()
+                            val isSavingProfile by crewViewModel.profileSaveInProgress.collectAsStateWithLifecycle()
+                            val signOutScope = rememberCoroutineScope()
+                            val credManager = remember(this) { CredentialManager.create(this) }
                             LaunchedEffect(pendingSpotifyCallbackUri) {
                                 val uri = pendingSpotifyCallbackUri ?: return@LaunchedEffect
                                 pendingSpotifyCallbackUri = null
                                 crewViewModel.handleSpotifyAuthCallback(uri)
                             }
-                            CrewPinApp(viewModel = crewViewModel)
+                            when {
+                                signedInUiState.isLoading -> {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(MaterialTheme.colorScheme.background),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                                signedInUiState.needsProfileSetup -> {
+                                    ProfileSetupScreen(
+                                        initialDisplayName = user.displayName ?: "",
+                                        googlePhotoUrl = user.photoUrl?.toString(),
+                                        isSaving = isSavingProfile,
+                                        errorMessage = signedInUiState.errorMessage,
+                                        onCheckUsername = { crewViewModel.checkUsernameAvailability(it) },
+                                        onContinue = { username, displayName, gender, avatarChoice ->
+                                            crewViewModel.completeProfileSetup(
+                                                username = username,
+                                                displayName = displayName,
+                                                gender = gender,
+                                                avatarChoice = avatarChoice
+                                            )
+                                        },
+                                        onSignOut = {
+                                            signOut(credManager, signOutScope)
+                                        }
+                                    )
+                                }
+                                else -> {
+                                    CrewPinApp(viewModel = crewViewModel)
+                                }
+                            }
                         }
                     }
 

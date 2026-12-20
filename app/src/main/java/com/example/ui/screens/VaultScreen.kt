@@ -7,6 +7,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -253,6 +254,22 @@ fun VaultScreen(
                                     note = note,
                                     authorPresence = presenceByName[note.senderName],
                                     isMe = note.senderName == uiState.settings.myName,
+                                    avatarPhotoUri = uiState.resolveMemberPhotoUrl(note.userId, note.senderName),
+                                    avatarDefaultChoice = uiState.resolveMemberAvatarChoice(note.userId, note.senderName),
+                                    onOpenAuthor = {
+                                        viewModel.openMemberProfile(
+                                            com.example.data.local.MemberProfileTarget(
+                                                userId = note.userId.ifBlank {
+                                                    uiState.publicProfileFor("", note.senderName)?.userId.orEmpty()
+                                                },
+                                                fallbackName = note.senderName,
+                                                fallbackEmoji = note.senderEmoji,
+                                                fallbackAvatarChoice = uiState.resolveMemberAvatarChoice(note.userId, note.senderName),
+                                                fallbackPhotoUrl = uiState.resolveMemberPhotoUrl(note.userId, note.senderName),
+                                                originScreen = "vault"
+                                            )
+                                        )
+                                    },
                                     onReact = { emoji -> viewModel.toggleReaction(note, emoji) },
                                     onShare = {
                                         CrewShareHelper.shareText(
@@ -337,6 +354,17 @@ fun VaultScreen(
                             items(shownMemories, key = { it.id }) { mem ->
                                 MemoryCard(
                                     memory = mem,
+                                    onOpenAuthor = {
+                                        viewModel.openMemberProfile(
+                                            com.example.data.local.MemberProfileTarget(
+                                                userId = uiState.publicProfileFor("", mem.addedBy)?.userId.orEmpty(),
+                                                fallbackName = mem.addedBy,
+                                                fallbackAvatarChoice = uiState.resolveMemberAvatarChoice("", mem.addedBy),
+                                                fallbackPhotoUrl = uiState.resolveMemberPhotoUrl("", mem.addedBy),
+                                                originScreen = "vault"
+                                            )
+                                        )
+                                    },
                                     onShare = {
                                         CrewShareHelper.shareText(
                                             context,
@@ -379,6 +407,17 @@ fun VaultScreen(
                             items(uiState.quotes, key = { it.id }) { quote ->
                                 QuoteCard(
                                     quote = quote,
+                                    onOpenAuthor = {
+                                        viewModel.openMemberProfile(
+                                            com.example.data.local.MemberProfileTarget(
+                                                userId = uiState.publicProfileFor("", quote.speakerName)?.userId.orEmpty(),
+                                                fallbackName = quote.speakerName,
+                                                fallbackAvatarChoice = uiState.resolveMemberAvatarChoice("", quote.speakerName),
+                                                fallbackPhotoUrl = uiState.resolveMemberPhotoUrl("", quote.speakerName),
+                                                originScreen = "vault"
+                                            )
+                                        )
+                                    },
                                     onShare = {
                                         CrewShareHelper.shareText(
                                             context,
@@ -410,6 +449,17 @@ fun VaultScreen(
                                 MemeCard(
                                     meme = joke,
                                     onPlusOne = { viewModel.incrementJoke(joke.id) },
+                                    onOpenAuthor = {
+                                        viewModel.openMemberProfile(
+                                            com.example.data.local.MemberProfileTarget(
+                                                userId = uiState.publicProfileFor("", joke.startedBy)?.userId.orEmpty(),
+                                                fallbackName = joke.startedBy,
+                                                fallbackAvatarChoice = uiState.resolveMemberAvatarChoice("", joke.startedBy),
+                                                fallbackPhotoUrl = uiState.resolveMemberPhotoUrl("", joke.startedBy),
+                                                originScreen = "vault"
+                                            )
+                                        )
+                                    },
                                     onShare = {
                                         CrewShareHelper.shareText(
                                             context,
@@ -438,6 +488,17 @@ fun VaultScreen(
                             items(uiState.capsules, key = { it.id }) { cap ->
                                 TimeCapsuleCard(
                                     capsule = cap,
+                                    onOpenAuthor = {
+                                        viewModel.openMemberProfile(
+                                            com.example.data.local.MemberProfileTarget(
+                                                userId = uiState.publicProfileFor("", cap.createdBy)?.userId.orEmpty(),
+                                                fallbackName = cap.createdBy,
+                                                fallbackAvatarChoice = uiState.resolveMemberAvatarChoice("", cap.createdBy),
+                                                fallbackPhotoUrl = uiState.resolveMemberPhotoUrl("", cap.createdBy),
+                                                originScreen = "vault"
+                                            )
+                                        )
+                                    },
                                     onOpen = {
                                         viewModel.openCapsule(cap)
                                         revealCapsule = cap.copy(opened = true)
@@ -619,6 +680,7 @@ fun VaultScreen(
 @Composable
 private fun MemoryCard(
     memory: MemoryEntity,
+    onOpenAuthor: (() -> Unit)? = null,
     onShare: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -675,7 +737,15 @@ private fun MemoryCard(
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(
+                                if (onOpenAuthor != null && memory.addedBy.isNotBlank()) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(onClick = onOpenAuthor)
+                                } else Modifier
+                            )
                     )
                     Row {
                         IconButton(onClick = onShare) {
@@ -694,6 +764,7 @@ private fun MemoryCard(
 @Composable
 private fun QuoteCard(
     quote: QuoteEntity,
+    onOpenAuthor: (() -> Unit)? = null,
     onShare: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -718,7 +789,12 @@ private fun QuoteCard(
                     Text(
                         text = "— ${quote.speakerName}",
                         style = MaterialTheme.typography.titleSmall,
-                        color = SunsetCoral
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = if (onOpenAuthor != null && quote.speakerName.isNotBlank()) {
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onOpenAuthor)
+                        } else Modifier
                     )
                     val meta = listOf(quote.contextNote, quote.locationLabel, formatDateShort(quote.createdAtMs))
                         .filter { it.isNotBlank() }
@@ -794,6 +870,7 @@ private fun InsideJokeCard(
 @Composable
 private fun TimeCapsuleCard(
     capsule: TimeCapsuleEntity,
+    onOpenAuthor: (() -> Unit)? = null,
     onOpen: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -837,7 +914,12 @@ private fun TimeCapsuleCard(
                         else -> "Unlocks ${formatDateTimeShort(capsule.unlockAtMs)}"
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = accent
+                    color = accent,
+                    modifier = if (onOpenAuthor != null && capsule.createdBy.isNotBlank()) {
+                        Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onOpenAuthor)
+                    } else Modifier
                 )
             }
             if (canUnlock || capsule.opened) {

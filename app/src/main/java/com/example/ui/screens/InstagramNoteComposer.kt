@@ -1199,6 +1199,9 @@ private fun ComposerTabChip(
 @Composable
 fun FriendNoteReplyDialog(
     friend: CrewMemberPresence,
+    avatarPhotoUri: String? = friend.photoUri,
+    avatarDefaultChoice: String = "",
+    onViewProfile: (() -> Unit)? = null,
     onSendReply: (replyText: String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1210,6 +1213,7 @@ fun FriendNoteReplyDialog(
         modifier = Modifier.testTag("friend_note_reply_dialog"),
         title = {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1218,7 +1222,10 @@ fun FriendNoteReplyDialog(
                         emoji = friend.emoji,
                         colorIndex = (friend.name.hashCode() and 0x7fffffff) % 6,
                         size = 44.dp,
-                        photoUri = friend.photoUri
+                        photoUri = avatarPhotoUri,
+                        userId = friend.userId,
+                        displayName = friend.name,
+                        defaultAvatarChoice = avatarDefaultChoice
                     )
                     Box(
                         modifier = Modifier
@@ -1232,7 +1239,9 @@ fun FriendNoteReplyDialog(
                     Text(
                         text = friend.name,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1248,7 +1257,22 @@ fun FriendNoteReplyDialog(
                             text = friend.status.label,
                             style = MaterialTheme.typography.labelSmall,
                             color = statusAccent,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (onViewProfile != null) {
+                    TextButton(
+                        onClick = onViewProfile,
+                        modifier = Modifier.testTag("note_reply_view_profile_button")
+                    ) {
+                        Text(
+                            text = "Profile",
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }

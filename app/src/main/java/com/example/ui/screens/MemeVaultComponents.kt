@@ -201,6 +201,7 @@ fun parseMemeBackstory(raw: String): ParsedMeme {
 fun MemeCard(
     meme: InsideJokeEntity,
     onPlusOne: () -> Unit,
+    onOpenAuthor: (() -> Unit)? = null,
     onShare: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -350,11 +351,30 @@ fun MemeCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                FilledTonalButton(
-                    onClick = onPlusOne,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("+1 Laugh • ${meme.startedBy}", maxLines = 1)
+                    FilledTonalButton(
+                        onClick = onPlusOne,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text("+1 Laugh", maxLines = 1)
+                    }
+                    if (meme.startedBy.isNotBlank()) {
+                        Text(
+                            text = "by ${meme.startedBy}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = if (onOpenAuthor != null) {
+                                Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(onClick = onOpenAuthor)
+                                    .padding(horizontal = 4.dp, vertical = 8.dp)
+                            } else Modifier
+                        )
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onShare) {

@@ -13,6 +13,7 @@ import com.example.data.local.MemoryEntity
 import com.example.data.local.MovieNightEntity
 import com.example.data.local.PingKind
 import com.example.data.local.PollEntity
+import com.example.data.local.PublicProfileDoc
 import com.example.data.local.QuoteEntity
 import com.example.data.local.SpotCategory
 import com.example.data.local.SpotEntity
@@ -559,4 +560,86 @@ class GuestCrewPinStore(defaultCurrency: String) {
     }
 
     fun deleteExpense(id: String) = _expenses.update { list -> list.filterNot { it.id == id } }
+
+    private val _publicProfiles = MutableStateFlow(
+        listOf(
+            PublicProfileDoc(
+                id = "f1", userId = "f1", username = "maya_dj", displayName = "Maya",
+                avatarChoice = "purple", bio = "Night shift, day dreamer. Always bringing iced matcha.",
+                gender = "FEMALE", showGender = true, visibleToUids = listOf(GUEST_USER_ID),
+                crewIds = listOf(GUEST_CREW_ID), statusText = "online now", isOnline = true,
+                lastSeenAtMs = now, streakCount = 4L,
+                listeningTrack = "Levitating", listeningArtist = "Dua Lipa", listeningActive = true,
+                sharingLocation = true, locationExpiresAtMs = now + TimeUnit.MINUTES.toMillis(54),
+                joinedAt = ts(-40000), updatedAt = ts(-2)
+            ),
+            PublicProfileDoc(
+                id = "f2", userId = "f2", username = "sam_snacks", displayName = "Sam",
+                avatarChoice = "blue", bio = "Backup dumpling fund manager.",
+                gender = "MALE", showGender = false, visibleToUids = listOf(GUEST_USER_ID),
+                crewIds = listOf(GUEST_CREW_ID), statusText = "last seen 12m ago", isOnline = false,
+                lastSeenAtMs = now - TimeUnit.MINUTES.toMillis(12), streakCount = 2L,
+                sharingLocation = true, locationExpiresAtMs = now + TimeUnit.HOURS.toMillis(1),
+                joinedAt = ts(-35000), updatedAt = ts(-12)
+            ),
+            PublicProfileDoc(
+                id = "f3", userId = "f3", username = "priya_maps", displayName = "Priya",
+                avatarChoice = "purple", bio = "Shortcuts are just scenic character development.",
+                gender = "FEMALE", showGender = true, visibleToUids = listOf(GUEST_USER_ID),
+                crewIds = listOf(GUEST_CREW_ID), statusText = "last seen 45m ago", isOnline = false,
+                lastSeenAtMs = now - TimeUnit.MINUTES.toMillis(45), streakCount = 5L,
+                joinedAt = ts(-30000), updatedAt = ts(-45)
+            ),
+            PublicProfileDoc(
+                id = "f4", userId = "f4", username = "leo_quotes", displayName = "Leo",
+                avatarChoice = "blue", bio = "Disposable camera enthusiast.",
+                gender = null, showGender = false, visibleToUids = listOf(GUEST_USER_ID),
+                crewIds = listOf(GUEST_CREW_ID), statusText = "last seen 2h ago", isOnline = false,
+                lastSeenAtMs = now - TimeUnit.HOURS.toMillis(2), streakCount = 1L,
+                joinedAt = ts(-25000), updatedAt = ts(-120)
+            )
+        )
+    )
+    val publicProfiles: StateFlow<List<PublicProfileDoc>> = _publicProfiles.asStateFlow()
+
+    fun updateFullProfile(
+        username: String,
+        displayName: String,
+        bio: String,
+        gender: String?,
+        showGender: Boolean,
+        avatarChoice: String,
+        photoUrl: String?
+    ) {
+        val nowMs = System.currentTimeMillis()
+        _profile.update { current ->
+            val usernameChanged = username != current.username
+            current.copy(
+                username = username,
+                usernameChangedAtMs = if (usernameChanged) nowMs else current.usernameChangedAtMs,
+                displayName = displayName,
+                bio = bio,
+                gender = gender,
+                showGender = showGender,
+                avatarChoice = avatarChoice,
+                photoUrl = photoUrl,
+                updatedAt = ts(0)
+            )
+        }
+    }
+
+    fun setBlocked(targetUid: String, block: Boolean) {
+        _profile.update { cur ->
+            val updated = if (block) (cur.blockedUids + targetUid).distinct() else cur.blockedUids - targetUid
+            cur.copy(blockedUids = updated, updatedAt = ts(0))
+        }
+    }
+
+    fun setMuted(targetUid: String, mute: Boolean) {
+        _profile.update { cur ->
+            val updated = if (mute) (cur.mutedUids + targetUid).distinct() else cur.mutedUids - targetUid
+            cur.copy(mutedUids = updated, updatedAt = ts(0))
+        }
+    }
 }
+

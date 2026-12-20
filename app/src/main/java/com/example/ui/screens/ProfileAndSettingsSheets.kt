@@ -109,6 +109,7 @@ import com.example.data.firebase.signOut
 import com.example.data.prefs.AppBackgroundStyle
 import com.example.data.prefs.AppThemeMode
 import com.example.data.prefs.PresenceStatus
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
@@ -259,29 +260,35 @@ fun ProfileAndSettingsOverlay(
     }
 
     if (showEditProfile) {
-        var pendingDefaultAvatar by remember(uiState.settings.defaultAvatarChoice) {
-            mutableStateOf(uiState.settings.defaultAvatarChoice)
-        }
-        EditAccountAndProfileDialog(
-            settings = uiState.settings,
-            canEditCrew = uiState.activeCrew != null && uiState.isCrewAdmin,
-            userId = uiState.currentUserId,
-            onDismiss = { showEditProfile = false },
-            onSave = { crewName, myName, myEmoji, cur, bio, statusLine, pickedPhotoUri, clearPhoto ->
-                viewModel.saveAccountProfile(
-                    crewName = crewName,
-                    myName = myName,
-                    myEmoji = myEmoji,
-                    currency = cur,
-                    bio = bio,
-                    statusLine = statusLine,
-                    pickedPhotoUri = pickedPhotoUri,
-                    clearPhoto = clearPhoto,
-                    defaultAvatarChoice = pendingDefaultAvatar
-                )
+        val editContext = LocalContext.current
+        val editScope = rememberCoroutineScope()
+        val editCredManager = remember(editContext) { CredentialManager.create(editContext) }
+        val spotifyAuthState by viewModel.spotifyAuthState.collectAsStateWithLifecycle()
+        val isSavingProfile by viewModel.profileSaveInProgress.collectAsStateWithLifecycle()
+        EditProfileFullScreen(
+            uiState = uiState,
+            viewModel = viewModel,
+            spotifyConnected = spotifyAuthState.isConnected,
+            isSaving = isSavingProfile,
+            onConnectSpotify = { viewModel.connectSpotifyWithAuth(editContext) },
+            onDisconnectSpotify = { viewModel.disconnectSpotifyAuth() },
+            onSignOut = {
                 showEditProfile = false
+                onClose()
+                if (uiState.isGuestMode) {
+                    onExitGuestMode()
+                } else {
+                    signOut(editCredManager, editScope)
+                }
             },
-            onSaveDefaultAvatarChoice = { pendingDefaultAvatar = it }
+            onAccountDeleted = {
+                showEditProfile = false
+                onClose()
+                if (uiState.isGuestMode) {
+                    onExitGuestMode()
+                }
+            },
+            onBack = { showEditProfile = false }
         )
     }
 

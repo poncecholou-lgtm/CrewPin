@@ -108,6 +108,11 @@ import com.example.ui.screens.PersistentMiniPlayerBar
 import com.example.ui.screens.ProfileAndSettingsOverlay
 import com.example.ui.screens.ProfileAvatarTrigger
 import com.example.ui.screens.QuickJumpDialog
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.credentials.CredentialManager
+import com.example.data.firebase.signOut
+import com.example.ui.screens.EditProfileFullScreen
+import com.example.ui.screens.MemberProfileScreen
 import com.example.ui.screens.VaultScreen
 
 const val ROUTE_MAP = "crew_map"
@@ -159,12 +164,22 @@ fun CrewPinApp(
     val isOnline by NetworkConnectivityObserver.observeIsOnline(context)
         .collectAsStateWithLifecycle(initialValue = true)
     val spotifyAuthState by viewModel.spotifyAuthState.collectAsStateWithLifecycle()
+    val memberProfileTarget by viewModel.memberProfileTarget.collectAsStateWithLifecycle()
+    val profileSaveInProgress by viewModel.profileSaveInProgress.collectAsStateWithLifecycle()
+    val appScope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> viewModel.setAppForeground(true)
-                Lifecycle.Event.ON_STOP -> viewModel.setAppForeground(false)
+                Lifecycle.Event.ON_START -> {
+                    viewModel.setAppForeground(true)
+                    viewModel.syncPublicProfileSnapshot(isOnline = true)
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    viewModel.setAppForeground(false)
+                    viewModel.syncPublicProfileSnapshot(isOnline = false)
+                }
                 else -> Unit
             }
         }
@@ -174,6 +189,7 @@ fun CrewPinApp(
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
     var showProfileOverlay by remember { mutableStateOf(false) }
+    var showEditProfileDirect by remember { mutableStateOf(false) }
     var showQuickJump by remember { mutableStateOf(false) }
     var showNewNoteFromStopped by remember { mutableStateOf(false) }
 
@@ -476,6 +492,61 @@ fun CrewPinApp(
             viewModel = viewModel,
             onExitGuestMode = onExitGuestMode,
             onClose = { showProfileOverlay = false }
+        )
+    }
+
+    val activeMemberTarget = memberProfileTarget
+    if (activeMemberTarget != null) {
+        MemberProfileScreen(
+            target = activeMemberTarget,
+            uiState = uiState,
+            viewModel = viewModel,
+            reduceMotion = reduceMotion,
+            onDismiss = { viewModel.closeMemberProfile() },
+            onEditOwnProfile = {
+                viewModel.closeMemberProfile()
+                showEditProfileDirect = true
+            },
+            onMessageMember = { displayName ->
+                viewModel.closeMemberProfile()
+                viewModel.requestDraftChatMention(displayName)
+                goToTab(ROUTE_CHAT)
+            },
+            onPlanWithMember = {
+                viewModel.closeMemberProfile()
+                goToTab(ROUTE_CREW)
+            },
+            onViewOnMap = { userId ->
+                viewModel.closeMemberProfile()
+                viewModel.requestFocusMemberOnMap(userId)
+                goToTab(ROUTE_MAP)
+            }
+        )
+    }
+
+    if (showEditProfileDirect) {
+        EditProfileFullScreen(
+            uiState = uiState,
+            viewModel = viewModel,
+            spotifyConnected = spotifyAuthState.isConnected,
+            isSaving = profileSaveInProgress,
+            onConnectSpotify = { viewModel.connectSpotifyWithAuth(context) },
+            onDisconnectSpotify = { viewModel.disconnectSpotifyAuth() },
+            onSignOut = {
+                showEditProfileDirect = false
+                if (uiState.isGuestMode) {
+                    onExitGuestMode()
+                } else {
+                    signOut(credentialManager, appScope)
+                }
+            },
+            onAccountDeleted = {
+                showEditProfileDirect = false
+                if (uiState.isGuestMode) {
+                    onExitGuestMode()
+                }
+            },
+            onBack = { showEditProfileDirect = false }
         )
     }
 

@@ -76,6 +76,9 @@ enum class PresenceStatus(
 data class CrewSettings(
     val crewName: String = "My Crew",
     val myName: String = "You",
+    val myUsername: String = "",
+    val myGender: String = "",
+    val myShowGender: Boolean = false,
     val myEmoji: String = "😎",
     val profilePhotoUri: String = "",
     val defaultAvatarChoice: String = "",
@@ -119,6 +122,9 @@ class CrewPreferencesRepository(private val context: Context) {
     private object Keys {
         val CREW_NAME = stringPreferencesKey("crew_name")
         val MY_NAME = stringPreferencesKey("my_name")
+        val MY_USERNAME = stringPreferencesKey("my_username")
+        val MY_GENDER = stringPreferencesKey("my_gender")
+        val MY_SHOW_GENDER = booleanPreferencesKey("my_show_gender")
         val MY_EMOJI = stringPreferencesKey("my_emoji")
         val PROFILE_PHOTO_URI = stringPreferencesKey("profile_photo_uri")
         val DEFAULT_AVATAR_CHOICE = stringPreferencesKey("default_avatar_choice")
@@ -171,6 +177,9 @@ class CrewPreferencesRepository(private val context: Context) {
         CrewSettings(
             crewName = prefs[Keys.CREW_NAME] ?: "My Crew",
             myName = prefs[Keys.MY_NAME] ?: "You",
+            myUsername = prefs[Keys.MY_USERNAME] ?: "",
+            myGender = prefs[Keys.MY_GENDER] ?: "",
+            myShowGender = prefs[Keys.MY_SHOW_GENDER] ?: false,
             myEmoji = prefs[Keys.MY_EMOJI] ?: "😎",
             profilePhotoUri = prefs[Keys.PROFILE_PHOTO_URI] ?: "",
             defaultAvatarChoice = prefs[Keys.DEFAULT_AVATAR_CHOICE] ?: "",
@@ -295,6 +304,35 @@ class CrewPreferencesRepository(private val context: Context) {
 
     suspend fun setDefaultAvatarChoice(choice: String) {
         context.crewDataStore.edit { it[Keys.DEFAULT_AVATAR_CHOICE] = choice.trim().lowercase() }
+    }
+
+    suspend fun syncProfileExtras(
+        username: String,
+        displayName: String,
+        bio: String,
+        gender: String?,
+        showGender: Boolean,
+        avatarChoice: String,
+        photoUrl: String?
+    ) {
+        context.crewDataStore.edit { prefs ->
+            prefs[Keys.MY_USERNAME] = username.trim().lowercase()
+            prefs[Keys.MY_NAME] = displayName.trim().ifBlank { "You" }.take(30)
+            prefs[Keys.BIO] = bio.trim().take(80)
+            prefs[Keys.MY_GENDER] = gender.orEmpty()
+            prefs[Keys.MY_SHOW_GENDER] = showGender
+            prefs[Keys.DEFAULT_AVATAR_CHOICE] = avatarChoice.trim().lowercase()
+            if (avatarChoice.equals("google", ignoreCase = true) && !photoUrl.isNullOrBlank()) {
+                prefs[Keys.PROFILE_PHOTO_URI] = photoUrl
+            } else if (avatarChoice.equals("blue", ignoreCase = true) || avatarChoice.equals("purple", ignoreCase = true)) {
+                prefs[Keys.PROFILE_PHOTO_URI] = ""
+            }
+        }
+    }
+
+    suspend fun clearAllUserData() = withContext(Dispatchers.IO) {
+        runCatching { File(context.filesDir, "crewpin_profile_avatar.jpg").delete() }
+        context.crewDataStore.edit { it.clear() }
     }
 
     suspend fun setPresenceStatus(status: PresenceStatus, noteBubble: String) {

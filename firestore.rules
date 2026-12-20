@@ -54,14 +54,80 @@ service cloud.firestore {
     }
 
     // ---- Validation Blueprints ----
+    function isValidUsername(name) {
+      return name is string && name.size() >= 3 && name.size() <= 20 && name.matches('^[a-z0-9_]{3,20}$');
+    }
+
+    function isValidGender(g) {
+      return g in ['MALE', 'FEMALE', 'OTHER', 'PREFER_NOT_TO_SAY'];
+    }
+
+    function isValidAvatarChoice(c) {
+      return c in ['blue', 'purple', 'google'];
+    }
+
     function isValidUserProfile(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        (!('username' in data) || (data.username is string && (data.username == '' || isValidUsername(data.username)))) &&
+        (!('usernameChangedAtMs' in data) || (data.usernameChangedAtMs is int && data.usernameChangedAtMs >= 0)) &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
         data.emoji is string && data.emoji.size() >= 1 && data.emoji.size() <= 12 &&
+        (!('bio' in data) || (data.bio is string && data.bio.size() <= 80)) &&
+        (!('gender' in data) || data.gender == null || isValidGender(data.gender)) &&
+        (!('showGender' in data) || data.showGender is bool) &&
+        (!('avatarChoice' in data) || (data.avatarChoice is string && (data.avatarChoice == '' || isValidAvatarChoice(data.avatarChoice)))) &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
         (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
         (!('activeCrewId' in data) || (data.activeCrewId is string && data.activeCrewId.size() <= 128)) &&
+        (!('blockedUids' in data) || (data.blockedUids is list && data.blockedUids.size() <= 200)) &&
+        (!('mutedUids' in data) || (data.mutedUids is list && data.mutedUids.size() <= 200)) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPublicProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        (!('username' in data) || (data.username is string && (data.username == '' || isValidUsername(data.username)))) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
+        data.avatarChoice is string && isValidAvatarChoice(data.avatarChoice) &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        (!('bio' in data) || (data.bio is string && data.bio.size() <= 80)) &&
+        data.showGender is bool &&
+        // Enforce privacy in rules: gender can ONLY be stored on publicProfiles when showGender == true!
+        (!('gender' in data) || data.gender == null || (data.showGender == true && isValidGender(data.gender))) &&
+        data.visibleToUids is list && data.visibleToUids.size() <= 200 &&
+        data.crewIds is list && data.crewIds.size() <= 50 &&
+        (!('statusText' in data) || (data.statusText is string && data.statusText.size() <= 120)) &&
+        (!('isOnline' in data) || data.isOnline is bool) &&
+        (!('lastSeenAtMs' in data) || (data.lastSeenAtMs is int && data.lastSeenAtMs >= 0)) &&
+        (!('streakCount' in data) || (data.streakCount is int && data.streakCount >= 0 && data.streakCount <= 100000)) &&
+        (!('listeningTrack' in data) || (data.listeningTrack is string && data.listeningTrack.size() <= 120)) &&
+        (!('listeningArtist' in data) || (data.listeningArtist is string && data.listeningArtist.size() <= 120)) &&
+        (!('listeningArtworkUrl' in data) || (data.listeningArtworkUrl is string && data.listeningArtworkUrl.size() <= 500)) &&
+        (!('listeningActive' in data) || data.listeningActive is bool) &&
+        (!('sharingLocation' in data) || data.sharingLocation is bool) &&
+        (!('locationExpiresAtMs' in data) || data.locationExpiresAtMs is int) &&
+        // Never allow email on publicProfiles
+        !('email' in data) &&
+        isValidTimestamp(data.joinedAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidReport(data) {
+      return data.reporterUid == request.auth.uid &&
+        data.targetUid is string && data.targetUid.size() >= 1 && data.targetUid.size() <= 128 &&
+        data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 300 &&
+        (!('crewId' in data) || (data.crewId is string && data.crewId.size() <= 128)) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function canChangeUsername(oldData, newData) {
+      return !('username' in newData) ||
+        newData.username == oldData.get('username', '') ||
+        oldData.get('username', '') == '' ||
+        (oldData.get('usernameChangedAtMs', 0) == 0) ||
+        // 30-day cooldown: request.time.toMillis() must be >= last change + 30 days
+        (request.time.toMillis() >= oldData.get('usernameChangedAtMs', 0) + 2592000000);
     }
 
     function isValidCrew(data) {
@@ -258,7 +324,7 @@ service cloud.firestore {
         isValidTimestamp(data.updatedAt);
     }
 
-    // ---- /users/{userId} (strictly owner-isolated PII) ----
+    // ---- /users/{userId} (strictly owner-isolated private profile & PII) ----
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
       allow list: if isSignedIn() && request.auth.uid == userId;
@@ -268,7 +334,7 @@ service cloud.firestore {
         request.auth.uid == userId &&
         incoming().userId == request.auth.uid &&
         incoming().keys().hasAll(['userId', 'displayName', 'emoji', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['userId', 'displayName', 'emoji', 'email', 'activeCrewId', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'username', 'usernameChangedAtMs', 'displayName', 'emoji', 'bio', 'gender', 'showGender', 'avatarChoice', 'photoUrl', 'email', 'activeCrewId', 'blockedUids', 'mutedUids', 'createdAt', 'updatedAt']) &&
         isValidUserProfile(incoming());
 
       allow update: if isSignedIn() &&
@@ -277,9 +343,88 @@ service cloud.firestore {
         request.auth.uid == userId &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'emoji', 'email', 'activeCrewId', 'updatedAt']);
+        canChangeUsername(existing(), incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['username', 'usernameChangedAtMs', 'displayName', 'emoji', 'bio', 'gender', 'showGender', 'avatarChoice', 'photoUrl', 'email', 'activeCrewId', 'blockedUids', 'mutedUids', 'updatedAt']);
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      // Owner-only private mute & block records
+      match /blocks/{targetUid} {
+        allow read, write: if isSignedIn() && isValidId(userId) && isValidId(targetUid) && request.auth.uid == userId;
+      }
+      match /mutes/{targetUid} {
+        allow read, write: if isSignedIn() && isValidId(userId) && isValidId(targetUid) && request.auth.uid == userId;
+      }
+    }
+
+    // ---- /userBlocks/{targetUid}/by/{blockerUid} (mutual block hiding signal) ----
+    match /userBlocks/{targetUid}/by/{blockerUid} {
+      // Only the blocked user can list/read who blocked them (to hide notes/location mutually)
+      allow get, list: if isSignedIn() && isValidId(targetUid) && request.auth.uid == targetUid;
+      allow create, update: if isSignedIn() &&
+        isValidId(targetUid) &&
+        isValidId(blockerUid) &&
+        request.auth.uid == blockerUid &&
+        incoming().blockerUid == request.auth.uid &&
+        incoming().keys().hasOnly(['blockerUid', 'createdAt']) &&
+        isValidTimestamp(incoming().createdAt);
+      allow delete: if isSignedIn() &&
+        isValidId(targetUid) &&
+        isValidId(blockerUid) &&
+        (request.auth.uid == blockerUid || request.auth.uid == targetUid);
+    }
+
+    // ---- /usernames/{username} (atomic unique handle registry, exact-lookup only) ----
+    match /usernames/{username} {
+      allow get: if isSignedIn() && isValidUsername(username);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidUsername(username) &&
+        incoming().uid == request.auth.uid &&
+        incoming().keys().hasAll(['uid', 'createdAt']) &&
+        incoming().keys().hasOnly(['uid', 'createdAt']) &&
+        isValidTimestamp(incoming().createdAt);
+
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidUsername(username) && existing().uid == request.auth.uid;
+    }
+
+    // ---- /publicProfiles/{userId} (crew-scoped profile with strict gender privacy) ----
+    match /publicProfiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (
+        request.auth.uid == userId ||
+        (existing().visibleToUids is list && request.auth.uid in existing().visibleToUids)
+      );
+      allow list: if isSignedIn() && request.auth.uid in existing().visibleToUids;
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'displayName', 'avatarChoice', 'showGender', 'visibleToUids', 'crewIds', 'joinedAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'username', 'displayName', 'avatarChoice', 'photoUrl', 'bio', 'gender', 'showGender', 'visibleToUids', 'crewIds', 'statusText', 'isOnline', 'lastSeenAtMs', 'streakCount', 'listeningTrack', 'listeningArtist', 'listeningArtworkUrl', 'listeningActive', 'sharingLocation', 'locationExpiresAtMs', 'joinedAt', 'updatedAt']) &&
+        isValidPublicProfile(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().userId == existing().userId &&
+        incoming().joinedAt == existing().joinedAt &&
+        isValidPublicProfile(incoming()) &&
+        incoming().keys().hasOnly(['userId', 'username', 'displayName', 'avatarChoice', 'photoUrl', 'bio', 'gender', 'showGender', 'visibleToUids', 'crewIds', 'statusText', 'isOnline', 'lastSeenAtMs', 'streakCount', 'listeningTrack', 'listeningArtist', 'listeningArtworkUrl', 'listeningActive', 'sharingLocation', 'locationExpiresAtMs', 'joinedAt', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // ---- /reports/{reportId} (write-only moderation reports) ----
+    match /reports/{reportId} {
+      allow read, update, delete: if false;
+      allow create: if isSignedIn() &&
+        isValidId(reportId) &&
+        isValidReport(incoming()) &&
+        incoming().keys().hasAll(['reporterUid', 'targetUid', 'reason', 'createdAt']) &&
+        incoming().keys().hasOnly(['reporterUid', 'targetUid', 'reason', 'crewId', 'createdAt']);
     }
 
     // ---- /crewInvites/{inviteCode} (exact-code lookup only, list forbidden) ----

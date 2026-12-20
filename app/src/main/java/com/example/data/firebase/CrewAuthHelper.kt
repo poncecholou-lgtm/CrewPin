@@ -210,3 +210,36 @@ fun signOut(
         }
     }
 }
+
+suspend fun reauthenticateWithGoogle(
+    context: Context,
+    credentialManager: CredentialManager
+): Result<Unit> {
+    val activity = context.findActivity()
+        ?: return Result.failure(IllegalStateException("Unable to re-authenticate without an Activity context."))
+    val user = Firebase.auth.currentUser
+        ?: return Result.failure(IllegalStateException("You are not signed in."))
+    val clientId = resolveWebClientId(context)
+        ?: return Result.failure(IllegalStateException("Missing Google OAuth client ID."))
+    return try {
+        val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(signInOption)
+            .build()
+        val cred = credentialManager.getCredential(activity, request).credential
+        if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+            user.reauthenticate(GoogleAuthProvider.getCredential(token, null)).await()
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalStateException("Unexpected credential returned during re-authentication."))
+        }
+    } catch (e: GetCredentialCancellationException) {
+        Result.failure(IllegalStateException("Re-authentication cancelled."))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(IllegalStateException(formatAuthError(e)))
+    }
+}
+

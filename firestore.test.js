@@ -491,3 +491,190 @@ test("Crew creator and co-admins can moderate members, rotate invites, and only 
   await assertSucceeds(alice.collection("crews").doc(CREW_ID).delete());
 });
 
+test("Username registry enforces exact lookup, uniqueness, owner-only delete, and rejects list/overwrite", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = pastDate(5000);
+
+  // Alice claims a valid username
+  await assertSucceeds(
+    alice.collection("usernames").doc("hotsauzzz").set({
+      uid: ALICE_UID,
+      createdAt: now,
+    })
+  );
+
+  // Invalid format rejected
+  await assertFails(
+    alice.collection("usernames").doc("Bad Name!").set({
+      uid: ALICE_UID,
+      createdAt: now,
+    })
+  );
+
+  // Exact lookup succeeds; list is forbidden
+  await assertSucceeds(bob.collection("usernames").doc("hotsauzzz").get());
+  await assertFails(bob.collection("usernames").get());
+
+  // Bob cannot overwrite or delete Alice's username
+  await assertFails(
+    bob.collection("usernames").doc("hotsauzzz").set({
+      uid: BOB_UID,
+      createdAt: now,
+    })
+  );
+  await assertFails(bob.collection("usernames").doc("hotsauzzz").delete());
+
+  // Alice can release her own username
+  await assertSucceeds(alice.collection("usernames").doc("hotsauzzz").delete());
+});
+
+test("Username rename enforces 30-day cooldown on user profile", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const recentMs = Date.now() - 10 * 24 * 60 * 60 * 1000; // 10 days ago
+  const oldMs = Date.now() - 31 * 24 * 60 * 60 * 1000;    // 31 days ago
+  const now = pastDate(5000);
+
+  await assertSucceeds(
+    alice.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      username: "alice_one",
+      usernameChangedAtMs: recentMs,
+      displayName: "Alice",
+      emoji: "😎",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Changing username after only 10 days fails
+  await assertFails(
+    alice.collection("users").doc(ALICE_UID).update({
+      username: "alice_two",
+      usernameChangedAtMs: Date.now(),
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Non-username updates still succeed during cooldown
+  await assertSucceeds(
+    alice.collection("users").doc(ALICE_UID).update({
+      bio: "Updated bio while handle is locked",
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // After 30+ days, rename succeeds (seed older timestamp)
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("users").doc(ALICE_UID).update({
+      usernameChangedAtMs: oldMs,
+    });
+  });
+  await assertSucceeds(
+    alice.collection("users").doc(ALICE_UID).update({
+      username: "alice_two",
+      usernameChangedAtMs: Date.now() - 2000,
+      updatedAt: pastDate(500),
+    })
+  );
+});
+
+test("Public profiles enforce crew-only visibility, no email leak, and gender privacy toggle", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const eve = testEnv.authenticatedContext(EVE_UID).firestore();
+  const now = pastDate(5000);
+
+  // Cannot write gender onto publicProfiles while showGender is false
+  await assertFails(
+    alice.collection("publicProfiles").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      username: "alice_ok",
+      displayName: "Alice",
+      avatarChoice: "purple",
+      showGender: false,
+      gender: "FEMALE",
+      visibleToUids: [BOB_UID],
+      crewIds: [CREW_ID],
+      joinedAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Cannot leak email onto publicProfiles
+  await assertFails(
+    alice.collection("publicProfiles").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      username: "alice_ok",
+      displayName: "Alice",
+      avatarChoice: "purple",
+      showGender: false,
+      email: "alice@example.com",
+      visibleToUids: [BOB_UID],
+      crewIds: [CREW_ID],
+      joinedAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Valid private-gender public profile (gender omitted)
+  await assertSucceeds(
+    alice.collection("publicProfiles").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      username: "alice_ok",
+      displayName: "Alice",
+      avatarChoice: "purple",
+      showGender: false,
+      visibleToUids: [BOB_UID],
+      crewIds: [CREW_ID],
+      joinedAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Crewmate Bob can read; outsider Eve cannot read or list
+  await assertSucceeds(bob.collection("publicProfiles").doc(ALICE_UID).get());
+  await assertFails(eve.collection("publicProfiles").doc(ALICE_UID).get());
+  await assertFails(eve.collection("publicProfiles").get());
+
+  // Turning showGender ON allows writing gender for crew peers only
+  await assertSucceeds(
+    alice.collection("publicProfiles").doc(ALICE_UID).update({
+      showGender: true,
+      gender: "FEMALE",
+      updatedAt: pastDate(1000),
+    })
+  );
+  await assertSucceeds(bob.collection("publicProfiles").doc(ALICE_UID).get());
+  await assertFails(eve.collection("publicProfiles").doc(ALICE_UID).get());
+});
+
+test("Reports are write-only and mutual block signals stay scoped", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = pastDate(5000);
+
+  await assertSucceeds(
+    alice.collection("reports").doc("rep_1").set({
+      reporterUid: ALICE_UID,
+      targetUid: BOB_UID,
+      reason: "Spam",
+      crewId: CREW_ID,
+      createdAt: now,
+    })
+  );
+  await assertFails(alice.collection("reports").doc("rep_1").get());
+  await assertFails(bob.collection("reports").doc("rep_1").get());
+
+  // Alice signals she blocked Bob; Bob can read his own incoming block signal to hide mutually
+  await assertSucceeds(
+    alice.collection("userBlocks").doc(BOB_UID).collection("by").doc(ALICE_UID).set({
+      blockerUid: ALICE_UID,
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(bob.collection("userBlocks").doc(BOB_UID).collection("by").get());
+  await assertFails(alice.collection("userBlocks").doc(BOB_UID).collection("by").get());
+});
+
+

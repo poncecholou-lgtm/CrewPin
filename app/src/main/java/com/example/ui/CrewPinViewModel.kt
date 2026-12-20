@@ -48,6 +48,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import com.google.firebase.auth.auth
 import java.util.Currency
 import java.util.Locale
 
@@ -58,7 +60,11 @@ data class CrewPinUiState(
     val isGuestMode: Boolean = false,
     val currentUserId: String = "",
     val currentUserEmail: String? = null,
+    val googlePhotoUrl: String? = null,
     val profile: UserProfileDoc? = null,
+    val needsProfileSetup: Boolean = false,
+    val publicProfiles: List<PublicProfileDoc> = emptyList(),
+    val blockedByUids: Set<String> = emptySet(),
     val crews: List<CrewDoc> = emptyList(),
     val activeCrew: CrewDoc? = null,
     val settings: CrewSettings = CrewSettings(),
@@ -78,6 +84,37 @@ data class CrewPinUiState(
     val snackbarMessage: String? = null,
     val errorMessage: String? = null
 ) {
+    val myBlockedUids: Set<String>
+        get() = profile?.blockedUids?.toSet().orEmpty()
+
+    val myMutedUids: Set<String>
+        get() = profile?.mutedUids?.toSet().orEmpty()
+
+    fun isHiddenMember(userId: String): Boolean =
+        isHiddenByBlock(userId, currentUserId, myBlockedUids, blockedByUids)
+
+    fun publicProfileFor(userId: String, fallbackName: String = ""): PublicProfileDoc? =
+        publicProfiles.firstOrNull { userId.isNotBlank() && it.userId == userId }
+            ?: if (fallbackName.isNotBlank()) publicProfiles.firstOrNull {
+                it.displayName.equals(fallbackName, ignoreCase = true)
+            } else null
+
+    fun resolveMemberAvatarChoice(userId: String, fallbackName: String = ""): String {
+        if (userId == currentUserId || (fallbackName.isNotBlank() && fallbackName == settings.myName)) {
+            return profile?.avatarChoice?.takeIf { it.isNotBlank() } ?: settings.defaultAvatarChoice
+        }
+        return publicProfileFor(userId, fallbackName)?.avatarChoice.orEmpty()
+    }
+
+    fun resolveMemberPhotoUrl(userId: String, fallbackName: String = ""): String? {
+        if (userId == currentUserId || (fallbackName.isNotBlank() && fallbackName == settings.myName)) {
+            val choice = profile?.avatarChoice?.lowercase().orEmpty()
+            return if (choice == "blue" || choice == "purple") null
+            else settings.profilePhotoUri.takeIf { it.isNotBlank() } ?: profile?.photoUrl
+        }
+        val pub = publicProfileFor(userId, fallbackName)
+        return if (pub?.avatarChoice.equals("google", ignoreCase = true)) pub?.photoUrl else null
+    }
     val activeLiveOut: LocationPingEntity?
         get() = pings.firstOrNull {
             it.active && it.pingKind == PingKind.LIVE_OUT &&
@@ -88,7 +125,8 @@ data class CrewPinUiState(
     val activeComeThroughs: List<LocationPingEntity>
         get() = pings.filter {
             it.active && (it.pingKind == PingKind.COME_THROUGH || it.pingKind == PingKind.LIVE_OUT) &&
-                (it.expiresAtMs == null || it.expiresAtMs > System.currentTimeMillis())
+                (it.expiresAtMs == null || it.expiresAtMs > System.currentTimeMillis()) &&
+                !isHiddenMember(it.userId)
         }
 
     val recentHomeSafe: List<LocationPingEntity>
@@ -122,7 +160,11 @@ data class CrewPinUiState(
         get() {
             val cutoff = System.currentTimeMillis() - NOTES_TTL_MS
             return chatMessages
-                .filter { it.refLabel.startsWith("NOTE:") && it.createdAtMs >= cutoff }
+                .filter {
+                    it.refLabel.startsWith("NOTE:") &&
+                        it.createdAtMs >= cutoff &&
+                        !isHiddenMember(it.userId)
+                }
                 .sortedByDescending { it.createdAtMs }
         }
 
@@ -137,7 +179,7 @@ data class CrewPinUiState(
                 .groupBy { it.senderName }
                 .mapValues { (_, msgs) -> msgs.maxByOrNull { it.createdAtMs } }
 
-            return memberNames.map { name ->
+            return memberNames.mapNotNull { name ->
                 val isMe = name == settings.myName
                 val latestStatusMsg = latestByMember[name]
                 val rawStatusKey = latestStatusMsg?.refLabel
@@ -164,7 +206,7 @@ data class CrewPinUiState(
                         userId = currentUserId,
                         name = name,
                         emoji = settings.myEmoji,
-                        photoUri = settings.profilePhotoUri.takeIf { it.isNotBlank() },
+                        photoUri = resolveMemberPhotoUrl(currentUserId, name),
                         status = settings.presenceStatus,
                         thoughtBubble = myBubble,
                         updatedAtMs = latestStatusMsg?.createdAtMs ?: 0L,
@@ -175,8 +217,10 @@ data class CrewPinUiState(
                     val resolvedStatus = parsedFromMsg ?: PresenceStatus.ONLINE
                     val resolvedUid = latestStatusMsg?.userId?.takeIf { it.isNotBlank() }
                         ?: chatMessages.lastOrNull { it.senderName == name && it.userId.isNotBlank() }?.userId
+                        ?: publicProfileFor("", name)?.userId?.takeIf { it.isNotBlank() }
                         ?: friend?.id
                         ?: ""
+                    if (isHiddenMember(resolvedUid)) return@mapNotNull null
                     val resolvedBubble = latestStatusMsg?.content?.takeIf { it.isNotBlank() }
                         ?: friend?.roleTag?.takeIf { it.isNotBlank() }
                         ?: resolvedStatus.hint
@@ -185,7 +229,7 @@ data class CrewPinUiState(
                         userId = resolvedUid,
                         name = name,
                         emoji = friend?.emoji ?: latestStatusMsg?.senderEmoji ?: "😄",
-                        photoUri = null,
+                        photoUri = resolveMemberPhotoUrl(resolvedUid, name),
                         status = resolvedStatus,
                         thoughtBubble = resolvedBubble,
                         updatedAtMs = latestStatusMsg?.createdAtMs ?: 0L,
@@ -278,6 +322,7 @@ class CrewPinViewModel(
     private val currentUserId: String,
     initialDisplayName: String,
     initialEmail: String?,
+    private val initialGooglePhotoUrl: String? = null,
     private val guestStore: GuestCrewPinStore? = null,
     private val prefsRepo: CrewPreferencesRepository? = null,
     private val musicRepository: MusicSearchRepository = MusicSearchRepository(),
@@ -323,6 +368,20 @@ class CrewPinViewModel(
 
     private val _noteMusicPickerState = MutableStateFlow(NoteMusicPickerUiState())
     val noteMusicPickerState: StateFlow<NoteMusicPickerUiState> = _noteMusicPickerState.asStateFlow()
+
+    private val _memberProfileTarget = MutableStateFlow<MemberProfileTarget?>(null)
+    val memberProfileTarget: StateFlow<MemberProfileTarget?> = _memberProfileTarget.asStateFlow()
+
+    private val _focusedMapMemberUid = MutableStateFlow<String?>(null)
+    val focusedMapMemberUid: StateFlow<String?> = _focusedMapMemberUid.asStateFlow()
+
+    private val _draftChatMention = MutableStateFlow<String?>(null)
+    val draftChatMention: StateFlow<String?> = _draftChatMention.asStateFlow()
+
+    private val _profileSaveInProgress = MutableStateFlow(false)
+    val profileSaveInProgress: StateFlow<Boolean> = _profileSaveInProgress.asStateFlow()
+
+    private val _profileSetupCompletedOnce = MutableStateFlow(false)
 
     private var spotifyTokenSession: SpotifyTokenSession = SpotifyTokenSession("", "", 0L)
     private var inMemoryPkceVerifier: String = ""
@@ -373,6 +432,15 @@ class CrewPinViewModel(
         guestStore?.crews
             ?: requireNotNull(repository).observeMyCrews(currentUserId)
                 .catchFirestore("Failed to load crews")
+
+    private val publicProfilesFlow: Flow<List<PublicProfileDoc>> =
+        guestStore?.publicProfiles
+            ?: requireNotNull(repository).observeCrewPublicProfiles(currentUserId)
+                .catchFirestore("Failed to load profiles")
+
+    private val blockedByUidsFlow: Flow<Set<String>> =
+        if (guestStore != null) flowOf(emptySet())
+        else requireNotNull(repository).observeBlockedByUids(currentUserId)
 
     private val activeCrewFlow: Flow<CrewDoc?> = combine(
         profileFlow,
@@ -448,6 +516,10 @@ class CrewPinViewModel(
         CommSlice(msg, exp, snack, err)
     }
 
+    private val directoryFlow = combine(publicProfilesFlow, blockedByUidsFlow, _profileSetupCompletedOnce) { pubs, blockedBy, setupDone ->
+        DirectorySlice(pubs, blockedBy, setupDone)
+    }
+
     private val userEmail: String? = initialEmail
 
     val uiState: StateFlow<CrewPinUiState> = combine(
@@ -455,19 +527,35 @@ class CrewPinViewModel(
         socialFlow,
         vaultFlow,
         hangoutFlow,
-        commFlow
-    ) { meta, social, vault, hangout, comm ->
+        commFlow,
+        directoryFlow
+    ) { values ->
+        val meta = values[0] as MetaSlice
+        val social = values[1] as SocialSlice
+        val vault = values[2] as VaultSlice
+        val hangout = values[3] as HangoutSlice
+        val comm = values[4] as CommSlice
+        val dir = values[5] as DirectorySlice
         val crew = meta.activeCrew
         val profile = meta.profile
         val mp = meta.musicProfile
         val ax = meta.appExtra
+        val resolvedAvatarChoice = profile?.avatarChoice?.takeIf { it.isNotBlank() } ?: ax.defaultAvatarChoice
+        val resolvedPhotoUri = when (resolvedAvatarChoice.lowercase()) {
+            "blue", "purple" -> ""
+            "google" -> profile?.photoUrl?.takeIf { it.isNotBlank() } ?: initialGooglePhotoUrl.orEmpty()
+            else -> ax.profilePhotoUri.ifBlank { initialGooglePhotoUrl.orEmpty() }
+        }
         val derivedSettings = CrewSettings(
             crewName = crew?.name ?: "My Crew",
             myName = profile?.displayName ?: initialDisplayName.ifBlank { "You" },
+            myUsername = profile?.username?.ifBlank { ax.myUsername } ?: ax.myUsername,
+            myGender = profile?.gender ?: ax.myGender,
+            myShowGender = profile?.showGender ?: ax.myShowGender,
             myEmoji = profile?.emoji ?: "😎",
-            profilePhotoUri = ax.profilePhotoUri,
-            defaultAvatarChoice = ax.defaultAvatarChoice,
-            bio = ax.bio,
+            profilePhotoUri = resolvedPhotoUri,
+            defaultAvatarChoice = resolvedAvatarChoice,
+            bio = profile?.bio?.ifBlank { ax.bio } ?: ax.bio,
             statusLine = ax.statusLine,
             presenceStatus = ax.presenceStatus,
             noteBubble = ax.noteBubble,
@@ -496,12 +584,18 @@ class CrewPinViewModel(
             lastCheckInDay = ax.lastCheckInDay,
             bingoCheckedCsv = ax.bingoCheckedCsv
         )
+        val requiresSetup = !isGuestMode && !meta.bootstrapping && !dir.setupDone &&
+            (profile == null || profile.username.isBlank())
         CrewPinUiState(
             isLoading = meta.bootstrapping,
             isGuestMode = isGuestMode,
             currentUserId = currentUserId,
             currentUserEmail = userEmail ?: profile?.email?.takeIf { it.isNotBlank() },
+            googlePhotoUrl = initialGooglePhotoUrl ?: profile?.photoUrl,
             profile = profile,
+            needsProfileSetup = requiresSetup,
+            publicProfiles = dir.publicProfiles,
+            blockedByUids = dir.blockedByUids,
             crews = meta.crews,
             activeCrew = crew,
             settings = derivedSettings,
@@ -569,6 +663,9 @@ class CrewPinViewModel(
                         signatureAnthem = prefs.signatureAnthem
                     )
                     appSettingsFlow.value = AppSettingsSlice(
+                        myUsername = prefs.myUsername,
+                        myGender = prefs.myGender,
+                        myShowGender = prefs.myShowGender,
                         profilePhotoUri = prefs.profilePhotoUri,
                         defaultAvatarChoice = prefs.defaultAvatarChoice,
                         bio = prefs.bio,
@@ -620,12 +717,8 @@ class CrewPinViewModel(
         }
         if (repository != null) {
             viewModelScope.launch {
-                val res = repository.ensureUserProfile(
-                    displayName = initialDisplayName,
-                    email = initialEmail,
-                    defaultCurrency = defaultCurrency
-                )
-                res.onFailure { errorFlow.value = it.localizedMessage ?: "Couldn't load profile" }
+                // Wait briefly for the first Firestore profile snapshot without auto-creating an incomplete profile doc.
+                delay(450L)
                 isBootstrappingFlow.value = false
             }
         }
@@ -2622,7 +2715,326 @@ class CrewPinViewModel(
         val signatureAnthem: String = ""
     )
 
+    fun openMemberProfile(target: MemberProfileTarget) {
+        _memberProfileTarget.value = target
+    }
+
+    fun closeMemberProfile() {
+        _memberProfileTarget.value = null
+    }
+
+    fun requestFocusMemberOnMap(userId: String) {
+        _focusedMapMemberUid.value = userId
+    }
+
+    fun consumeFocusedMapMember() {
+        _focusedMapMemberUid.value = null
+    }
+
+    fun requestDraftChatMention(displayName: String) {
+        _draftChatMention.value = displayName
+    }
+
+    fun consumeDraftChatMention() {
+        _draftChatMention.value = null
+    }
+
+    suspend fun checkUsernameAvailability(rawUsername: String, myCurrentUsername: String = ""): Result<Boolean> {
+        val clean = normalizeUsernameInput(rawUsername)
+        if (!isValidUsername(clean)) return Result.success(false)
+        if (guestStore != null) {
+            val takenByOther = guestStore.publicProfiles.value.any {
+                it.username.equals(clean, ignoreCase = true) && !clean.equals(myCurrentUsername, ignoreCase = true)
+            }
+            return Result.success(!takenByOther)
+        }
+        val repo = repository ?: return Result.success(true)
+        return repo.checkUsernameAvailable(clean, myCurrentUsername)
+    }
+
+    fun completeProfileSetup(
+        username: String,
+        displayName: String,
+        gender: UserGender?,
+        avatarChoice: AvatarChoice,
+        onComplete: () -> Unit = {}
+    ) {
+        if (_profileSaveInProgress.value) return
+        val cleanHandle = normalizeUsernameInput(username)
+        val cleanName = displayName.trim().take(MAX_DISPLAY_NAME_LENGTH)
+        val state = uiState.value
+        val visiblePeers = state.crews.flatMap { it.memberUids }.filter { it != currentUserId }.distinct()
+        val crewIds = state.crews.map { it.id }.distinct()
+        _profileSaveInProgress.value = true
+        viewModelScope.launch {
+            if (guestStore != null) {
+                guestStore.updateFullProfile(
+                    username = cleanHandle,
+                    displayName = cleanName,
+                    bio = state.settings.bio,
+                    gender = gender?.storageKey,
+                    showGender = false,
+                    avatarChoice = avatarChoice.key,
+                    photoUrl = initialGooglePhotoUrl
+                )
+                prefsRepo?.syncProfileExtras(cleanHandle, cleanName, state.settings.bio, gender?.storageKey, false, avatarChoice.key, initialGooglePhotoUrl)
+                _profileSetupCompletedOnce.value = true
+                _profileSaveInProgress.value = false
+                onComplete()
+                return@launch
+            }
+            val repo = repository ?: run {
+                _profileSaveInProgress.value = false
+                return@launch
+            }
+            val res = repo.completeProfileSetup(
+                rawUsername = cleanHandle,
+                displayName = cleanName,
+                gender = gender,
+                avatarChoice = avatarChoice,
+                googlePhotoUrl = initialGooglePhotoUrl,
+                email = userEmail,
+                visibleToUids = visiblePeers,
+                crewIds = crewIds
+            )
+            _profileSaveInProgress.value = false
+            res.onSuccess {
+                prefsRepo?.syncProfileExtras(cleanHandle, cleanName, "", gender?.storageKey, false, avatarChoice.key, initialGooglePhotoUrl)
+                _profileSetupCompletedOnce.value = true
+                snackbarFlow.value = "Welcome, @$cleanHandle!"
+                onComplete()
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Couldn't finish profile setup."
+            }
+        }
+    }
+
+    fun saveProfileChanges(
+        username: String,
+        displayName: String,
+        bio: String,
+        gender: UserGender?,
+        showGender: Boolean,
+        avatarChoice: AvatarChoice,
+        onSaved: () -> Unit = {}
+    ) {
+        if (_profileSaveInProgress.value) return
+        val state = uiState.value
+        val oldUsername = state.profile?.username?.ifBlank { state.settings.myUsername } ?: state.settings.myUsername
+        val visiblePeers = state.crews.flatMap { it.memberUids }.filter { it != currentUserId }.distinct()
+        val crewIds = state.crews.map { it.id }.distinct()
+        val resolvedPhoto = initialGooglePhotoUrl ?: state.profile?.photoUrl
+        _profileSaveInProgress.value = true
+        viewModelScope.launch {
+            if (guestStore != null) {
+                guestStore.updateFullProfile(
+                    username = normalizeUsernameInput(username),
+                    displayName = displayName.trim().take(MAX_DISPLAY_NAME_LENGTH),
+                    bio = bio.trim().take(MAX_BIO_LENGTH),
+                    gender = gender?.storageKey,
+                    showGender = showGender,
+                    avatarChoice = avatarChoice.key,
+                    photoUrl = if (avatarChoice == AvatarChoice.GOOGLE) resolvedPhoto else null
+                )
+                prefsRepo?.syncProfileExtras(
+                    normalizeUsernameInput(username),
+                    displayName.trim(),
+                    bio.trim(),
+                    gender?.storageKey,
+                    showGender,
+                    avatarChoice.key,
+                    resolvedPhoto
+                )
+                _profileSaveInProgress.value = false
+                snackbarFlow.value = "Profile saved"
+                onSaved()
+                return@launch
+            }
+            val repo = repository ?: run {
+                _profileSaveInProgress.value = false
+                return@launch
+            }
+            val res = repo.saveProfileChanges(
+                oldUsername = oldUsername,
+                newUsernameRaw = username,
+                displayName = displayName,
+                bio = bio,
+                gender = gender,
+                showGender = showGender,
+                avatarChoice = avatarChoice,
+                googlePhotoUrl = resolvedPhoto,
+                visibleToUids = visiblePeers,
+                crewIds = crewIds,
+                streakCount = state.settings.streakCount.toLong()
+            )
+            _profileSaveInProgress.value = false
+            res.onSuccess {
+                prefsRepo?.syncProfileExtras(
+                    normalizeUsernameInput(username),
+                    displayName.trim(),
+                    bio.trim(),
+                    gender?.storageKey,
+                    showGender,
+                    avatarChoice.key,
+                    resolvedPhoto
+                )
+                snackbarFlow.value = "Profile saved"
+                onSaved()
+            }.onFailure { err ->
+                errorFlow.value = err.message ?: "Couldn't save profile changes."
+            }
+        }
+    }
+
+    fun syncPublicProfileSnapshot(isOnline: Boolean = true) {
+        val repo = repository ?: return
+        val state = uiState.value
+        val profile = state.profile ?: return
+        if (profile.username.isBlank()) return
+        val visiblePeers = state.crews.flatMap { it.memberUids }.filter { it != currentUserId }.distinct()
+        val crewIds = state.crews.map { it.id }.distinct()
+        val livePin = state.activeLiveOut
+        val spotify = _spotifyAuthState.value
+        val activeTrack = spotify.currentlyPlaying?.takeIf { spotify.autoStreamSync && !spotify.isLastPlayedDimmed }
+        viewModelScope.launch {
+            repo.syncPublicProfilePresence(
+                profile = profile,
+                visibleToUids = visiblePeers,
+                crewIds = crewIds,
+                isOnline = isOnline,
+                statusText = if (isOnline) "online now" else "offline",
+                streakCount = state.settings.streakCount.toLong(),
+                listeningTrack = activeTrack?.title,
+                listeningArtist = activeTrack?.artist,
+                listeningArtworkUrl = activeTrack?.artworkUrl,
+                listeningActive = activeTrack != null,
+                sharingLocation = livePin != null,
+                locationExpiresAtMs = livePin?.expiresAtMs
+            )
+        }
+    }
+
+    fun toggleBlockMember(targetUid: String, displayName: String) {
+        if (targetUid.isBlank() || targetUid == currentUserId) return
+        val currentlyBlocked = targetUid in uiState.value.myBlockedUids
+        val nextBlock = !currentlyBlocked
+        guestStore?.let {
+            it.setBlocked(targetUid, nextBlock)
+            snackbarFlow.value = if (nextBlock) "Blocked $displayName" else "Unblocked $displayName"
+            return
+        }
+        val repo = repository ?: return
+        viewModelScope.launch {
+            reportResult(
+                repo.setUserBlocked(targetUid, nextBlock),
+                if (nextBlock) "Blocked $displayName" else "Unblocked $displayName"
+            )
+        }
+    }
+
+    fun toggleMuteMember(targetUid: String, displayName: String) {
+        if (targetUid.isBlank() || targetUid == currentUserId) return
+        val currentlyMuted = targetUid in uiState.value.myMutedUids
+        val nextMute = !currentlyMuted
+        guestStore?.let {
+            it.setMuted(targetUid, nextMute)
+            snackbarFlow.value = if (nextMute) "Muted notifications from $displayName" else "Unmuted $displayName"
+            return
+        }
+        val repo = repository ?: return
+        viewModelScope.launch {
+            reportResult(
+                repo.setUserMuted(targetUid, nextMute),
+                if (nextMute) "Muted notifications from $displayName" else "Unmuted $displayName"
+            )
+        }
+    }
+
+    fun reportMember(targetUid: String, displayName: String, reason: String) {
+        if (targetUid.isBlank() || reason.isBlank()) return
+        if (guestStore != null) {
+            snackbarFlow.value = "Report submitted for $displayName"
+            return
+        }
+        val repo = repository ?: return
+        viewModelScope.launch {
+            reportResult(
+                repo.submitReport(targetUid, reason, uiState.value.activeCrew?.id),
+                "Report submitted. Thank you."
+            )
+        }
+    }
+
+    fun deleteAccount(
+        context: Context,
+        onReauthRequired: () -> Unit = {},
+        onDeleted: () -> Unit = {}
+    ) {
+        val state = uiState.value
+        val username = state.profile?.username?.ifBlank { state.settings.myUsername } ?: state.settings.myUsername
+        val crewIds = state.crews.map { it.id }.distinct()
+        viewModelScope.launch {
+            if (guestStore != null) {
+                prefsRepo?.clearAllUserData()
+                spotifyTokenVault?.clearSession()
+                snackbarFlow.value = "Preview data cleared"
+                onDeleted()
+                return@launch
+            }
+            val authUser = com.google.firebase.Firebase.auth.currentUser
+            if (authUser == null) {
+                errorFlow.value = "You are not signed in."
+                return@launch
+            }
+            val repo = repository
+            // Delete Firestore profile/username/notes/location first while auth token is valid
+            if (repo != null) {
+                repo.deleteUserAccountData(username, crewIds)
+            }
+            val deleteRes = runCatching { authUser.delete().await() }
+            if (deleteRes.isSuccess) {
+                runCatching { prefsRepo?.clearAllUserData() }
+                runCatching { spotifyTokenVault?.clearSession() }
+                runCatching {
+                    androidx.credentials.CredentialManager.create(context)
+                        .clearCredentialState(androidx.credentials.ClearCredentialStateRequest())
+                }
+                onDeleted()
+            } else {
+                val err = deleteRes.exceptionOrNull()
+                if (err is com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException) {
+                    val credManager = androidx.credentials.CredentialManager.create(context)
+                    val reauth = com.example.data.firebase.reauthenticateWithGoogle(context, credManager)
+                    if (reauth.isSuccess) {
+                        val retry = runCatching { authUser.delete().await() }
+                        if (retry.isSuccess) {
+                            runCatching { prefsRepo?.clearAllUserData() }
+                            runCatching { spotifyTokenVault?.clearSession() }
+                            onDeleted()
+                        } else {
+                            errorFlow.value = retry.exceptionOrNull()?.localizedMessage ?: "Couldn't delete account."
+                        }
+                    } else {
+                        onReauthRequired()
+                        errorFlow.value = reauth.exceptionOrNull()?.message ?: "Please sign in again to delete your account."
+                    }
+                } else {
+                    errorFlow.value = err?.localizedMessage ?: "Couldn't delete account."
+                }
+            }
+        }
+    }
+
+    private data class DirectorySlice(
+        val publicProfiles: List<PublicProfileDoc> = emptyList(),
+        val blockedByUids: Set<String> = emptySet(),
+        val setupDone: Boolean = false
+    )
+
     private data class AppSettingsSlice(
+        val myUsername: String = "",
+        val myGender: String = "",
+        val myShowGender: Boolean = false,
         val profilePhotoUri: String = "",
         val defaultAvatarChoice: String = "",
         val bio: String = "",

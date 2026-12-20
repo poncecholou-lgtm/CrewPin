@@ -10,6 +10,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -120,7 +121,12 @@ private data class MapPinNode(
     val lat: Double?,
     val lng: Double?,
     val badge: String,
-    val isPulsing: Boolean = false
+    val isPulsing: Boolean = false,
+    val isMemberPin: Boolean = false,
+    val memberUserId: String = "",
+    val memberName: String = "",
+    val memberAvatarChoice: String = "",
+    val memberPhotoUrl: String? = null
 )
 
 @Composable
@@ -167,7 +173,17 @@ fun MapScreen(
         }
     }
 
-    val pinNodes = remember(uiState.activeLiveOut, uiState.activeComeThroughs, uiState.memories, uiState.spots) {
+    val focusedMapMemberUid by viewModel.focusedMapMemberUid.collectAsStateWithLifecycle()
+
+    val pinNodes = remember(
+        uiState.activeLiveOut,
+        uiState.activeComeThroughs,
+        uiState.memories,
+        uiState.spots,
+        uiState.publicProfiles,
+        uiState.settings.defaultAvatarChoice,
+        uiState.settings.profilePhotoUri
+    ) {
         buildList {
             uiState.activeLiveOut?.let { live ->
                 add(
@@ -182,7 +198,12 @@ fun MapScreen(
                         lat = live.latitude,
                         lng = live.longitude,
                         badge = live.expiresAtMs?.let { formatRemaining(it) } ?: "LIVE",
-                        isPulsing = true
+                        isPulsing = true,
+                        isMemberPin = true,
+                        memberUserId = live.userId.ifBlank { uiState.currentUserId },
+                        memberName = live.friendName,
+                        memberAvatarChoice = uiState.resolveMemberAvatarChoice(live.userId, live.friendName),
+                        memberPhotoUrl = uiState.resolveMemberPhotoUrl(live.userId, live.friendName)
                     )
                 )
             }
@@ -192,14 +213,19 @@ fun MapScreen(
                         id = "ct_${ct.id}",
                         title = "Come Through • ${ct.friendName}",
                         subtitle = ct.statusText,
-                        emoji = "📣",
+                        emoji = ct.emoji.ifBlank { "📣" },
                         accent = ElectricSky,
                         mapX = ct.mapX.toFloat(),
                         mapY = ct.mapY.toFloat(),
                         lat = ct.latitude,
                         lng = ct.longitude,
                         badge = ct.expiresAtMs?.let { formatRemaining(it) } ?: "NOW",
-                        isPulsing = true
+                        isPulsing = true,
+                        isMemberPin = true,
+                        memberUserId = ct.userId,
+                        memberName = ct.friendName,
+                        memberAvatarChoice = uiState.resolveMemberAvatarChoice(ct.userId, ct.friendName),
+                        memberPhotoUrl = uiState.resolveMemberPhotoUrl(ct.userId, ct.friendName)
                     )
                 )
             }
@@ -236,6 +262,17 @@ fun MapScreen(
                 )
             }
         }
+    }
+
+    LaunchedEffect(focusedMapMemberUid, pinNodes) {
+        val targetUid = focusedMapMemberUid ?: return@LaunchedEffect
+        val match = pinNodes.firstOrNull {
+            it.isMemberPin && it.memberUserId.isNotBlank() && it.memberUserId == targetUid
+        }
+        if (match != null) {
+            selectedPin = match
+        }
+        viewModel.consumeFocusedMapMember()
     }
 
     val isOnline by com.example.data.network.NetworkConnectivityObserver.observeIsOnline(context)
@@ -425,10 +462,38 @@ fun MapScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .then(
+                                                if (pin.isMemberPin) {
+                                                    Modifier.clickable {
+                                                        viewModel.openMemberProfile(
+                                                            com.example.data.local.MemberProfileTarget(
+                                                                userId = pin.memberUserId,
+                                                                fallbackName = pin.memberName,
+                                                                fallbackEmoji = pin.emoji,
+                                                                fallbackAvatarChoice = pin.memberAvatarChoice,
+                                                                fallbackPhotoUrl = pin.memberPhotoUrl,
+                                                                originScreen = "map"
+                                                            )
+                                                        )
+                                                    }
+                                                } else Modifier
+                                            )
                                             .padding(10.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(pin.emoji, fontSize = 22.sp)
+                                        if (pin.isMemberPin) {
+                                            EmojiAvatar(
+                                                emoji = pin.emoji,
+                                                colorIndex = (pin.memberName.hashCode() and 0x7fffffff) % 6,
+                                                size = 38.dp,
+                                                photoUri = pin.memberPhotoUrl,
+                                                userId = pin.memberUserId,
+                                                displayName = pin.memberName,
+                                                defaultAvatarChoice = pin.memberAvatarChoice
+                                            )
+                                        } else {
+                                            Text(pin.emoji, fontSize = 22.sp)
+                                        }
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
@@ -438,7 +503,7 @@ fun MapScreen(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = pin.subtitle,
+                                                text = if (pin.isMemberPin) "${pin.subtitle} • Tap for profile" else pin.subtitle,
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 2,
@@ -827,19 +892,43 @@ private fun InteractiveCrewMap(
                         .clickable { onSelectPin(pin) },
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(if (isSelected) 38.dp else 32.dp)
-                            .clip(CircleShape)
-                            .background(pin.accent.copy(alpha = if (isSelected) 0.95f else 0.85f))
-                            .border(
-                                width = if (isSelected) 2.5.dp else 1.5.dp,
-                                color = Color.White,
-                                shape = CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(pin.emoji, fontSize = 15.sp)
+                    if (pin.isMemberPin) {
+                        Box(
+                            modifier = Modifier
+                                .size(if (isSelected) 40.dp else 34.dp)
+                                .clip(CircleShape)
+                                .border(
+                                    width = if (isSelected) 2.5.dp else 1.5.dp,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.White,
+                                    shape = CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            EmojiAvatar(
+                                emoji = pin.emoji,
+                                colorIndex = (pin.memberName.hashCode() and 0x7fffffff) % 6,
+                                size = if (isSelected) 36.dp else 30.dp,
+                                photoUri = pin.memberPhotoUrl,
+                                userId = pin.memberUserId,
+                                displayName = pin.memberName,
+                                defaultAvatarChoice = pin.memberAvatarChoice
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(if (isSelected) 38.dp else 32.dp)
+                                .clip(CircleShape)
+                                .background(pin.accent.copy(alpha = if (isSelected) 0.95f else 0.85f))
+                                .border(
+                                    width = if (isSelected) 2.5.dp else 1.5.dp,
+                                    color = Color.White,
+                                    shape = CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(pin.emoji, fontSize = 15.sp)
+                        }
                     }
                 }
             }

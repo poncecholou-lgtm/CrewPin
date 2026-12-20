@@ -116,6 +116,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.data.local.ChatKind
+import com.example.data.local.MemberProfileTarget as ProfileViewTarget
 import com.example.data.local.CrewDoc
 import com.example.data.local.CrewMessageEntity
 import com.example.data.media.ChatAttachment
@@ -189,6 +190,18 @@ fun CrewChatScreen(
     val spotifyAuthState by viewModel.spotifyAuthState.collectAsStateWithLifecycle()
     val noteMusicPickerState by viewModel.noteMusicPickerState.collectAsStateWithLifecycle()
     val noteAudioState by viewModel.audioPlayerState.collectAsStateWithLifecycle()
+    val draftChatMention by viewModel.draftChatMention.collectAsStateWithLifecycle()
+
+    LaunchedEffect(draftChatMention) {
+        val mention = draftChatMention?.trim().orEmpty()
+        if (mention.isNotEmpty()) {
+            val prefix = "@$mention "
+            if (!draft.contains(prefix)) {
+                draft = if (draft.isBlank()) prefix else "${draft.trimEnd()} $prefix"
+            }
+            viewModel.consumeDraftChatMention()
+        }
+    }
 
     val listState = rememberLazyListState()
     val shownMessages = uiState.visibleChatMessages
@@ -435,6 +448,24 @@ fun CrewChatScreen(
                         )?.let { heldMemberTarget = it }
                     }
                 } else null,
+                onViewMemberProfile = { presence ->
+                    viewModel.openMemberProfile(
+                        ProfileViewTarget(
+                            userId = presence.userId,
+                            fallbackName = presence.name,
+                            fallbackEmoji = presence.emoji,
+                            fallbackAvatarChoice = uiState.resolveMemberAvatarChoice(presence.userId, presence.name),
+                            fallbackPhotoUrl = uiState.resolveMemberPhotoUrl(presence.userId, presence.name),
+                            originScreen = "notes"
+                        )
+                    )
+                },
+                resolveAvatarChoice = { presence ->
+                    uiState.resolveMemberAvatarChoice(presence.userId, presence.name)
+                },
+                resolvePhotoUrl = { presence ->
+                    uiState.resolveMemberPhotoUrl(presence.userId, presence.name) ?: presence.photoUri
+                },
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
@@ -512,8 +543,8 @@ fun CrewChatScreen(
                             DiscordMessageRow(
                                 message = msg,
                                 attachment = attachment,
-                                avatarPhotoUri = if (isMe) uiState.settings.profilePhotoUri else null,
-                                avatarDefaultChoice = if (isMe) uiState.settings.defaultAvatarChoice else "",
+                                avatarPhotoUri = uiState.resolveMemberPhotoUrl(msg.userId, msg.senderName),
+                                avatarDefaultChoice = uiState.resolveMemberAvatarChoice(msg.userId, msg.senderName),
                                 isAdminSender = isAdminSender,
                                 showDate = showFullDate,
                                 showReactionPicker = expandedReactionMsgId == msg.id,
@@ -524,6 +555,20 @@ fun CrewChatScreen(
                                     focusManager.clearFocus()
                                     expandedReactionMsgId = null
                                     heldMessage = msg
+                                },
+                                onOpenProfile = {
+                                    focusManager.clearFocus()
+                                    expandedReactionMsgId = null
+                                    viewModel.openMemberProfile(
+                                        ProfileViewTarget(
+                                            userId = msg.userId,
+                                            fallbackName = msg.senderName,
+                                            fallbackEmoji = msg.senderEmoji,
+                                            fallbackAvatarChoice = uiState.resolveMemberAvatarChoice(msg.userId, msg.senderName),
+                                            fallbackPhotoUrl = uiState.resolveMemberPhotoUrl(msg.userId, msg.senderName),
+                                            originScreen = "chat"
+                                        )
+                                    )
                                 },
                                 onLongClickProfile = if (senderTarget != null) {
                                     {
@@ -1335,6 +1380,7 @@ private fun DiscordMessageRow(
     showReactionPicker: Boolean,
     onToggleReactionPicker: () -> Unit,
     onLongClickMessage: () -> Unit,
+    onOpenProfile: (() -> Unit)? = null,
     onLongClickProfile: (() -> Unit)?,
     isVoiceActive: Boolean,
     voiceProgress: Float,
@@ -1440,7 +1486,7 @@ private fun DiscordMessageRow(
                     .minimumInteractiveComponentSize()
                     .clip(CircleShape)
                     .combinedClickable(
-                        onClick = { onToggleReactionPicker() },
+                        onClick = { (onOpenProfile ?: onToggleReactionPicker)() },
                         onLongClick = onLongClickProfile ?: onLongClickMessage
                     ),
                 contentAlignment = Alignment.Center
@@ -1470,7 +1516,12 @@ private fun DiscordMessageRow(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (onOpenProfile != null) {
+                        Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable(onClick = onOpenProfile)
+                    } else Modifier
                 )
                 if (isAdminSender) {
                     Surface(

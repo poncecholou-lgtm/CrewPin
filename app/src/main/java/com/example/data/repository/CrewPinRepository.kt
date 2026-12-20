@@ -1189,6 +1189,514 @@ class CrewPinRepository(
 
     suspend fun deleteExpense(crewId: String, id: String): Result<Unit> = deleteDoc(crewId, "expenses", id)
 
+    // ---- Usernames, Public Profiles, Privacy & Moderation ----
+
+    suspend fun checkUsernameAvailable(rawUsername: String, myCurrentUsername: String = ""): Result<Boolean> {
+        val clean = normalizeUsernameInput(rawUsername)
+        if (clean.isEmpty()) return Result.success(false)
+        if (clean == normalizeUsernameInput(myCurrentUsername)) return Result.success(true)
+        if (!isValidUsername(clean)) return Result.success(false)
+        return try {
+            requireUserId()
+            val snap = db.collection("usernames").document(clean).get().await()
+            if (!snap.exists()) {
+                Result.success(true)
+            } else {
+                val ownerUid = snap.getString("uid").orEmpty()
+                Result.success(ownerUid == auth.currentUser?.uid)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun completeProfileSetup(
+        rawUsername: String,
+        displayName: String,
+        gender: UserGender?,
+        avatarChoice: AvatarChoice,
+        googlePhotoUrl: String?,
+        email: String?,
+        visibleToUids: List<String> = emptyList(),
+        crewIds: List<String> = emptyList()
+    ): Result<UserProfileDoc> {
+        val cleanUsername = normalizeUsernameInput(rawUsername)
+        val validation = validateUsername(cleanUsername)
+        if (validation is UsernameValidationResult.Invalid) {
+            return Result.failure(IllegalArgumentException(validation.message))
+        }
+        val cleanName = displayName.trim().take(MAX_DISPLAY_NAME_LENGTH)
+        validateDisplayName(cleanName)?.let { return Result.failure(IllegalArgumentException(it)) }
+
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val userRef = db.collection("users").document(uid)
+            val publicRef = db.collection("publicProfiles").document(uid)
+            val usernameRef = db.collection("usernames").document(cleanUsername)
+            docPath = userRef.path
+            val nowMs = System.currentTimeMillis()
+            val resolvedPhotoUrl = googlePhotoUrl?.trim()?.takeIf {
+                it.startsWith("https://", ignoreCase = true)
+            }?.take(500)
+            val resolvedAvatar = if (avatarChoice == AvatarChoice.GOOGLE && resolvedPhotoUrl == null) {
+                suggestAvatarForGender(gender)
+            } else {
+                avatarChoice
+            }
+
+            db.runTransaction { tx ->
+                val takenSnap = tx.get(usernameRef)
+                if (takenSnap.exists() && takenSnap.getString("uid") != uid) {
+                    throw IllegalStateException("Already taken.")
+                }
+                val existingUserSnap = tx.get(userRef)
+                val existingPublicSnap = tx.get(publicRef)
+
+                if (!takenSnap.exists()) {
+                    tx.set(
+                        usernameRef,
+                        mapOf(
+                            "uid" to uid,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+
+                val userPayload = mutableMapOf<String, Any?>(
+                    "userId" to uid,
+                    "username" to cleanUsername,
+                    "usernameChangedAtMs" to nowMs,
+                    "displayName" to cleanName,
+                    "emoji" to (existingUserSnap.getString("emoji") ?: "😎"),
+                    "bio" to (existingUserSnap.getString("bio") ?: ""),
+                    "gender" to gender?.storageKey,
+                    "showGender" to false,
+                    "avatarChoice" to resolvedAvatar.key,
+                    "photoUrl" to resolvedPhotoUrl,
+                    "email" to email?.trim()?.takeIf { it.isNotBlank() }?.take(160),
+                    "blockedUids" to emptyList<String>(),
+                    "mutedUids" to emptyList<String>(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                userPayload["createdAt"] = if (existingUserSnap.exists()) {
+                    existingUserSnap.getTimestamp("createdAt") ?: FieldValue.serverTimestamp()
+                } else {
+                    FieldValue.serverTimestamp()
+                }
+                tx.set(userRef, userPayload.filterValues { it != null })
+
+                // Gender is NEVER written to publicProfiles during setup because showGender defaults to false
+                val publicPayload = mutableMapOf<String, Any?>(
+                    "userId" to uid,
+                    "username" to cleanUsername,
+                    "displayName" to cleanName,
+                    "avatarChoice" to resolvedAvatar.key,
+                    "photoUrl" to if (resolvedAvatar == AvatarChoice.GOOGLE) resolvedPhotoUrl else null,
+                    "bio" to (existingUserSnap.getString("bio") ?: ""),
+                    "showGender" to false,
+                    "visibleToUids" to visibleToUids.filter { it.isNotBlank() && it != uid }.distinct().take(200),
+                    "crewIds" to crewIds.filter { it.isNotBlank() }.distinct().take(50),
+                    "statusText" to "online now",
+                    "isOnline" to true,
+                    "lastSeenAtMs" to nowMs,
+                    "streakCount" to 0L,
+                    "listeningActive" to false,
+                    "sharingLocation" to false,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                publicPayload["joinedAt"] = if (existingPublicSnap.exists()) {
+                    existingPublicSnap.getTimestamp("joinedAt") ?: FieldValue.serverTimestamp()
+                } else {
+                    FieldValue.serverTimestamp()
+                }
+                tx.set(publicRef, publicPayload.filterValues { it != null })
+            }.await()
+
+            Result.success(
+                UserProfileDoc(
+                    id = uid,
+                    userId = uid,
+                    username = cleanUsername,
+                    usernameChangedAtMs = nowMs,
+                    displayName = cleanName,
+                    emoji = "😎",
+                    gender = gender?.storageKey,
+                    showGender = false,
+                    avatarChoice = resolvedAvatar.key,
+                    photoUrl = resolvedPhotoUrl,
+                    email = email
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveProfileChanges(
+        oldUsername: String,
+        newUsernameRaw: String,
+        displayName: String,
+        bio: String,
+        gender: UserGender?,
+        showGender: Boolean,
+        avatarChoice: AvatarChoice,
+        googlePhotoUrl: String?,
+        visibleToUids: List<String>,
+        crewIds: List<String>,
+        streakCount: Long
+    ): Result<Unit> {
+        val cleanOld = normalizeUsernameInput(oldUsername)
+        val cleanNew = normalizeUsernameInput(newUsernameRaw)
+        val usernameChanged = cleanNew != cleanOld
+        if (usernameChanged) {
+            val validation = validateUsername(cleanNew)
+            if (validation is UsernameValidationResult.Invalid) {
+                return Result.failure(IllegalArgumentException(validation.message))
+            }
+        }
+        val cleanName = displayName.trim()
+        validateDisplayName(cleanName)?.let { return Result.failure(IllegalArgumentException(it)) }
+        validateBio(bio)?.let { return Result.failure(IllegalArgumentException(it)) }
+
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val userRef = db.collection("users").document(uid)
+            val publicRef = db.collection("publicProfiles").document(uid)
+            docPath = userRef.path
+            val nowMs = System.currentTimeMillis()
+            val resolvedPhotoUrl = googlePhotoUrl?.trim()?.takeIf {
+                it.startsWith("https://", ignoreCase = true)
+            }?.take(500)
+            val resolvedAvatar = if (avatarChoice == AvatarChoice.GOOGLE && resolvedPhotoUrl == null) {
+                AvatarChoice.BLUE
+            } else {
+                avatarChoice
+            }
+
+            db.runTransaction { tx ->
+                val userSnap = tx.get(userRef)
+                val publicSnap = tx.get(publicRef)
+                val lastChangedMs = userSnap.getLong("usernameChangedAtMs") ?: 0L
+
+                if (usernameChanged) {
+                    val daysLeft = daysUntilUsernameChange(lastChangedMs, nowMs)
+                    if (cleanOld.isNotBlank() && daysLeft > 0) {
+                        throw IllegalStateException("Can change username again in $daysLeft ${if (daysLeft == 1) "day" else "days"}.")
+                    }
+                    val newUsernameRef = db.collection("usernames").document(cleanNew)
+                    val newSnap = tx.get(newUsernameRef)
+                    if (newSnap.exists() && newSnap.getString("uid") != uid) {
+                        throw IllegalStateException("Already taken.")
+                    }
+                    if (!newSnap.exists()) {
+                        tx.set(
+                            newUsernameRef,
+                            mapOf(
+                                "uid" to uid,
+                                "createdAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
+                    if (cleanOld.isNotBlank() && cleanOld != cleanNew) {
+                        val oldUsernameRef = db.collection("usernames").document(cleanOld)
+                        val oldSnap = tx.get(oldUsernameRef)
+                        if (oldSnap.exists() && oldSnap.getString("uid") == uid) {
+                            tx.delete(oldUsernameRef)
+                        }
+                    }
+                }
+
+                val userUpdates = mutableMapOf<String, Any?>(
+                    "displayName" to cleanName.take(MAX_DISPLAY_NAME_LENGTH),
+                    "bio" to bio.trim().take(MAX_BIO_LENGTH),
+                    "gender" to (gender?.storageKey ?: FieldValue.delete()),
+                    "showGender" to showGender,
+                    "avatarChoice" to resolvedAvatar.key,
+                    "photoUrl" to (resolvedPhotoUrl ?: FieldValue.delete()),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (usernameChanged) {
+                    userUpdates["username"] = cleanNew
+                    userUpdates["usernameChangedAtMs"] = nowMs
+                }
+                tx.update(userRef, userUpdates.filterValues { it != null })
+
+                val existingJoined = if (publicSnap.exists()) {
+                    publicSnap.getTimestamp("joinedAt") ?: FieldValue.serverTimestamp()
+                } else {
+                    userSnap.getTimestamp("createdAt") ?: FieldValue.serverTimestamp()
+                }
+                val publicPayload = mutableMapOf<String, Any?>(
+                    "userId" to uid,
+                    "username" to if (usernameChanged) cleanNew else cleanOld,
+                    "displayName" to cleanName.take(MAX_DISPLAY_NAME_LENGTH),
+                    "avatarChoice" to resolvedAvatar.key,
+                    "photoUrl" to if (resolvedAvatar == AvatarChoice.GOOGLE) resolvedPhotoUrl else null,
+                    "bio" to bio.trim().take(MAX_BIO_LENGTH),
+                    "showGender" to showGender,
+                    "visibleToUids" to visibleToUids.filter { it.isNotBlank() && it != uid }.distinct().take(200),
+                    "crewIds" to crewIds.filter { it.isNotBlank() }.distinct().take(50),
+                    "streakCount" to streakCount.coerceAtLeast(0L),
+                    "isOnline" to true,
+                    "lastSeenAtMs" to nowMs,
+                    "joinedAt" to existingJoined,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (publicSnap.exists()) {
+                    listOf("statusText", "listeningTrack", "listeningArtist", "listeningArtworkUrl", "listeningActive", "sharingLocation", "locationExpiresAtMs").forEach { key ->
+                        publicSnap.get(key)?.let { publicPayload[key] = it }
+                    }
+                }
+                if (showGender && gender != null) {
+                    publicPayload["gender"] = gender.storageKey
+                }
+                tx.set(publicRef, publicPayload.filterValues { it != null })
+            }.await()
+
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun syncPublicProfilePresence(
+        profile: UserProfileDoc,
+        visibleToUids: List<String>,
+        crewIds: List<String>,
+        isOnline: Boolean,
+        statusText: String,
+        streakCount: Long,
+        listeningTrack: String? = null,
+        listeningArtist: String? = null,
+        listeningArtworkUrl: String? = null,
+        listeningActive: Boolean = false,
+        sharingLocation: Boolean = false,
+        locationExpiresAtMs: Long? = null
+    ): Result<Unit> {
+        var docPath = "publicProfiles/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val ref = db.collection("publicProfiles").document(uid)
+            docPath = ref.path
+            val snap = ref.get().await()
+            val existingJoined = snap.getTimestamp("joinedAt") ?: profile.createdAt ?: FieldValue.serverTimestamp()
+            val avatarKey = profile.avatarChoice.takeIf { it in listOf("blue", "purple", "google") } ?: "blue"
+            val payload = mutableMapOf<String, Any?>(
+                "userId" to uid,
+                "username" to profile.username,
+                "displayName" to profile.displayName.ifBlank { "You" }.take(MAX_DISPLAY_NAME_LENGTH),
+                "avatarChoice" to avatarKey,
+                "photoUrl" to if (avatarKey == "google") profile.photoUrl else null,
+                "bio" to profile.bio.take(MAX_BIO_LENGTH),
+                "showGender" to profile.showGender,
+                "visibleToUids" to visibleToUids.filter { it.isNotBlank() && it != uid }.distinct().take(200),
+                "crewIds" to crewIds.filter { it.isNotBlank() }.distinct().take(50),
+                "statusText" to statusText.take(120),
+                "isOnline" to isOnline,
+                "lastSeenAtMs" to System.currentTimeMillis(),
+                "streakCount" to streakCount.coerceAtLeast(0L),
+                "listeningTrack" to listeningTrack?.take(120),
+                "listeningArtist" to listeningArtist?.take(120),
+                "listeningArtworkUrl" to listeningArtworkUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }?.take(500),
+                "listeningActive" to listeningActive,
+                "sharingLocation" to sharingLocation,
+                "locationExpiresAtMs" to locationExpiresAtMs,
+                "joinedAt" to existingJoined,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (profile.showGender && !profile.gender.isNullOrBlank()) {
+                payload["gender"] = profile.gender
+            }
+            ref.set(payload.filterValues { it != null }).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    fun observeCrewPublicProfiles(uid: String): Flow<List<PublicProfileDoc>> = safeSnapshotFlow(
+        path = "publicProfiles",
+        query = db.collection("publicProfiles").whereArrayContains("visibleToUids", uid),
+        clazz = PublicProfileDoc::class.java,
+        expectedUid = uid
+    )
+
+    fun observeBlockedByUids(uid: String): Flow<Set<String>> = flow {
+        emitAll(
+            db.collection("userBlocks").document(uid).collection("by").snapshots()
+                .map { snap -> snap.documents.map { it.id }.toSet() }
+                .catch { error ->
+                    val firestoreError = unwrapFirestoreError(error)
+                    if (firestoreError == null && error is CancellationException) throw error
+                    emit(emptySet())
+                }
+        )
+    }
+
+    suspend fun setUserBlocked(targetUid: String, block: Boolean): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            if (targetUid.isBlank() || targetUid == uid) return Result.success(Unit)
+            val userRef = db.collection("users").document(uid)
+            val blockDocRef = userRef.collection("blocks").document(targetUid)
+            val signalRef = db.collection("userBlocks").document(targetUid).collection("by").document(uid)
+            docPath = userRef.path
+            val batch = db.batch()
+            if (block) {
+                batch.update(
+                    userRef,
+                    mapOf(
+                        "blockedUids" to FieldValue.arrayUnion(targetUid),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.set(blockDocRef, mapOf("targetUid" to targetUid, "createdAt" to FieldValue.serverTimestamp()))
+                batch.set(signalRef, mapOf("blockerUid" to uid, "createdAt" to FieldValue.serverTimestamp()))
+            } else {
+                batch.update(
+                    userRef,
+                    mapOf(
+                        "blockedUids" to FieldValue.arrayRemove(targetUid),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.delete(blockDocRef)
+                batch.delete(signalRef)
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setUserMuted(targetUid: String, mute: Boolean): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            if (targetUid.isBlank() || targetUid == uid) return Result.success(Unit)
+            val userRef = db.collection("users").document(uid)
+            val muteDocRef = userRef.collection("mutes").document(targetUid)
+            docPath = userRef.path
+            val batch = db.batch()
+            if (mute) {
+                batch.update(
+                    userRef,
+                    mapOf(
+                        "mutedUids" to FieldValue.arrayUnion(targetUid),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.set(muteDocRef, mapOf("targetUid" to targetUid, "createdAt" to FieldValue.serverTimestamp()))
+            } else {
+                batch.update(
+                    userRef,
+                    mapOf(
+                        "mutedUids" to FieldValue.arrayRemove(targetUid),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.delete(muteDocRef)
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun submitReport(targetUid: String, reason: String, crewId: String?): Result<Unit> {
+        val cleanReason = reason.trim().take(300)
+        if (cleanReason.isBlank()) return Result.failure(IllegalArgumentException("Please enter a reason."))
+        val reportRef = db.collection("reports").document()
+        return try {
+            val uid = requireUserId()
+            val payload = mutableMapOf<String, Any>(
+                "reporterUid" to uid,
+                "targetUid" to targetUid.take(128),
+                "reason" to cleanReason,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            if (!crewId.isNullOrBlank()) payload["crewId"] = crewId.take(128)
+            reportRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, reportRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteUserAccountData(username: String, crewIds: List<String>): Result<Unit> {
+        val uid = try {
+            requireUserId()
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        return try {
+            crewIds.forEach { crewId ->
+                runCatching {
+                    val pingsSnap = crewCol(crewId, "pings").whereEqualTo("userId", uid).get().await()
+                    pingsSnap.documents.forEach { it.reference.delete().await() }
+                }
+                runCatching {
+                    val msgSnap = crewCol(crewId, "messages").whereEqualTo("userId", uid).get().await()
+                    msgSnap.documents.forEach { doc ->
+                        val ref = doc.getString("refLabel").orEmpty()
+                        if (ref.startsWith("NOTE:") || ref.startsWith("STATUS:")) {
+                            doc.reference.delete().await()
+                        }
+                    }
+                }
+                runCatching {
+                    val crewSnap = db.collection("crews").document(crewId).get().await()
+                    if (crewSnap.exists() && crewSnap.getString("ownerId") != uid) {
+                        db.collection("crews").document(crewId).update(
+                            mapOf(
+                                "memberUids" to FieldValue.arrayRemove(uid),
+                                "adminUids" to FieldValue.arrayRemove(uid),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        ).await()
+                    }
+                }
+            }
+            val cleanHandle = normalizeUsernameInput(username)
+            if (cleanHandle.isNotBlank()) {
+                runCatching { db.collection("usernames").document(cleanHandle).delete().await() }
+            }
+            runCatching { db.collection("publicProfiles").document(uid).delete().await() }
+            runCatching { db.collection("users").document(uid).delete().await() }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "users/$uid")
+            Result.failure(e)
+        }
+    }
+
     companion object {
         fun calculateSettlements(expenses: List<ExpenseEntity>): List<SettlementTransfer> {
             val balances = mutableMapOf<String, Double>()

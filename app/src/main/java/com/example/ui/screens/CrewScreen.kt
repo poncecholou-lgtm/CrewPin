@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import com.example.data.local.FriendEntity
+import com.example.data.local.MemberProfileTarget as ProfileViewTarget
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
@@ -406,13 +407,27 @@ fun CrewScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .clickable { showProfileDialog = true }
+                                .clickable {
+                                    viewModel.openMemberProfile(
+                                        ProfileViewTarget(
+                                            userId = uiState.currentUserId,
+                                            fallbackName = uiState.settings.myName,
+                                            fallbackEmoji = uiState.settings.myEmoji,
+                                            fallbackAvatarChoice = uiState.resolveMemberAvatarChoice(uiState.currentUserId, uiState.settings.myName),
+                                            fallbackPhotoUrl = uiState.resolveMemberPhotoUrl(uiState.currentUserId, uiState.settings.myName),
+                                            originScreen = "crew"
+                                        )
+                                    )
+                                }
                         ) {
                             EmojiAvatar(
                                 emoji = uiState.settings.myEmoji,
                                 colorIndex = 0,
                                 size = 44.dp,
-                                photoUri = uiState.settings.profilePhotoUri
+                                photoUri = uiState.resolveMemberPhotoUrl(uiState.currentUserId, uiState.settings.myName),
+                                userId = uiState.currentUserId,
+                                displayName = uiState.settings.myName,
+                                defaultAvatarChoice = uiState.resolveMemberAvatarChoice(uiState.currentUserId, uiState.settings.myName)
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
@@ -424,12 +439,27 @@ fun CrewScreen(
                         }
                         uiState.friends.forEach { friend ->
                             val isFriendAdmin = activeCrew?.adminUids?.contains("LOCAL_ADMIN:${friend.id}") == true
+                            val friendPub = uiState.publicProfileFor("", friend.name)
+                            val friendUid = friendPub?.userId.orEmpty()
+                            val friendAvatarChoice = uiState.resolveMemberAvatarChoice(friendUid, friend.name)
+                            val friendPhotoUrl = uiState.resolveMemberPhotoUrl(friendUid, friend.name)
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .combinedClickable(
-                                        onClick = {},
+                                        onClick = {
+                                            viewModel.openMemberProfile(
+                                                ProfileViewTarget(
+                                                    userId = friendUid,
+                                                    fallbackName = friend.name,
+                                                    fallbackEmoji = friend.emoji,
+                                                    fallbackAvatarChoice = friendAvatarChoice,
+                                                    fallbackPhotoUrl = friendPhotoUrl,
+                                                    originScreen = "crew"
+                                                )
+                                            )
+                                        },
                                         onLongClick = if (uiState.isCrewAdmin) {
                                             {
                                                 heldMemberTarget = MemberProfileTarget(
@@ -447,7 +477,11 @@ fun CrewScreen(
                                 EmojiAvatar(
                                     emoji = friend.emoji,
                                     colorIndex = friend.colorIndex,
-                                    size = 44.dp
+                                    size = 44.dp,
+                                    photoUri = friendPhotoUrl,
+                                    userId = friendUid,
+                                    displayName = friend.name,
+                                    defaultAvatarChoice = friendAvatarChoice
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
@@ -925,6 +959,10 @@ private fun JoinCrewDialog(
 private fun FriendCard(
     friend: FriendEntity,
     isAdmin: Boolean = false,
+    userId: String = "",
+    photoUrl: String? = null,
+    defaultAvatarChoice: String = "",
+    onOpenProfile: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     onDelete: () -> Unit
 ) {
@@ -935,8 +973,11 @@ private fun FriendCard(
         modifier = Modifier
             .testTag("friend_card_${friend.id}")
             .then(
-                if (onLongClick != null) {
-                    Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick)
+                if (onOpenProfile != null || onLongClick != null) {
+                    Modifier.combinedClickable(
+                        onClick = { onOpenProfile?.invoke() },
+                        onLongClick = onLongClick
+                    )
                 } else Modifier
             )
     ) {
@@ -946,7 +987,14 @@ private fun FriendCard(
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            EmojiAvatar(emoji = friend.emoji, colorIndex = friend.colorIndex)
+            EmojiAvatar(
+                emoji = friend.emoji,
+                colorIndex = friend.colorIndex,
+                photoUri = photoUrl,
+                userId = userId,
+                displayName = friend.name,
+                defaultAvatarChoice = defaultAvatarChoice
+            )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(

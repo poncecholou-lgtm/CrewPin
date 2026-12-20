@@ -317,4 +317,56 @@ class CrewPinDomainTest {
         assertEquals(com.example.data.prefs.PresenceStatus.LISTENING, byName["Zoe"]?.status)
         assertEquals(null, byName["Zoe"]?.artworkUrl)
     }
+
+    @Test
+    fun profileValidation_enforcesUsernameDisplayNameBioAndCooldown() {
+        assertEquals("alex_99", normalizeUsernameInput("  @Alex_99  "))
+        assertTrue(validateUsername("alex_01") is UsernameValidationResult.Valid)
+        assertTrue(validateUsername("ab") is UsernameValidationResult.Invalid)
+        assertTrue(validateUsername("a".repeat(21)) is UsernameValidationResult.Invalid)
+        assertTrue(!isValidUsername("Alex!"))
+        assertTrue(!isValidUsername("alex-01"))
+        assertTrue(isValidUsername("crew_member_2026"))
+
+        assertEquals("Display name can't be empty.", validateDisplayName("   "))
+        assertEquals(null, validateDisplayName("Alex"))
+        assertTrue(validateDisplayName("x".repeat(31)) != null)
+
+        assertEquals(null, validateBio("Always down for late night ramen."))
+        assertTrue(validateBio("b".repeat(81)) != null)
+
+        val now = 1_750_000_000_000L
+        assertEquals(0, daysUntilUsernameChange(0L, now))
+        assertEquals(30, daysUntilUsernameChange(now, now))
+        assertEquals(15, daysUntilUsernameChange(now - (15L * 24L * 60L * 60L * 1000L), now))
+        assertEquals(0, daysUntilUsernameChange(now - USERNAME_CHANGE_COOLDOWN_MS, now))
+    }
+
+    @Test
+    fun profilePrivacyAndDefaults_enforceGenderVisibilityAvatarSuggestionEmailMaskAndBlocks() {
+        assertEquals(AvatarChoice.PURPLE, suggestAvatarForGender(UserGender.FEMALE))
+        assertEquals(AvatarChoice.BLUE, suggestAvatarForGender(UserGender.MALE))
+        assertEquals(AvatarChoice.BLUE, suggestAvatarForGender(UserGender.OTHER))
+        assertEquals(AvatarChoice.BLUE, suggestAvatarForGender(UserGender.PREFER_NOT_TO_SAY))
+        assertEquals(AvatarChoice.BLUE, suggestAvatarForGender(null))
+
+        assertEquals("hot***@gmail.com", maskEmail("hotline@gmail.com"))
+        assertEquals("a***@crewpin.app", maskEmail("al@crewpin.app"))
+        assertEquals("", maskEmail(null))
+
+        // Owner always sees own gender even if showGender is false
+        assertTrue(canViewMemberGender(isOwner = true, showGender = false, sharesCrew = true))
+        // Crew member sees gender only when showGender is true
+        assertTrue(!canViewMemberGender(isOwner = false, showGender = false, sharesCrew = true))
+        assertTrue(canViewMemberGender(isOwner = false, showGender = true, sharesCrew = true))
+        // Non-crew-member never sees gender
+        assertTrue(!canViewMemberGender(isOwner = false, showGender = true, sharesCrew = false))
+
+        // Mutual block hiding: hides if blocked by me OR if they blocked me, never hides self
+        val me = "uid_me"
+        assertTrue(!isHiddenByBlock(me, me, setOf("uid_a"), setOf("uid_b")))
+        assertTrue(isHiddenByBlock("uid_a", me, setOf("uid_a"), emptySet()))
+        assertTrue(isHiddenByBlock("uid_b", me, emptySet(), setOf("uid_b")))
+        assertTrue(!isHiddenByBlock("uid_c", me, setOf("uid_a"), setOf("uid_b")))
+    }
 }
