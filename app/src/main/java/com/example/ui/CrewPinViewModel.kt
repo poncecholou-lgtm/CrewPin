@@ -1336,9 +1336,7 @@ class CrewPinViewModel(
     fun connectSpotifyWithAuth(context: Context) {
         appContext = context.applicationContext
         if (!spotifyAuthService.isConfigured()) {
-            val msg = "Add SPOTIFY_CLIENT_ID in AI Studio Secrets (redirect URI: crewpin://spotify-callback) to enable real Spotify login."
-            _spotifyAuthState.update { it.copy(statusNote = msg) }
-            snackbarFlow.value = msg
+            snackbarFlow.value = "Add SPOTIFY_CLIENT_ID in AI Studio Secrets (redirect URI: crewpin://spotify-callback) to enable real Spotify login."
             return
         }
         val verifier = spotifyAuthService.generateCodeVerifier()

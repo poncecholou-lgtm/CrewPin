@@ -283,7 +283,10 @@ fun InstagramNoteComposerDialog(
 
                 // Friendly notice if account isn't allowlisted, isn't Premium, or rate-limited
                 val spNotice = spotifyState.statusNote
-                if (!spNotice.isNullOrBlank() && !spNotice.startsWith("Connected as")) {
+                if (!spNotice.isNullOrBlank() &&
+                    !spNotice.startsWith("Connected as") &&
+                    !spNotice.contains("SPOTIFY_CLIENT_ID", ignoreCase = true)
+                ) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.surfaceContainer,
