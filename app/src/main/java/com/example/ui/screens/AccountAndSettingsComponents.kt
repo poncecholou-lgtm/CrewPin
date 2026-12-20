@@ -5,7 +5,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -69,6 +71,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -141,7 +144,11 @@ fun AccountProfileCard(
                         emoji = s.myEmoji,
                         colorIndex = 2,
                         size = 62.dp,
-                        photoUri = s.profilePhotoUri
+                        photoUri = s.profilePhotoUri,
+                        userId = uiState.currentUserId,
+                        displayName = s.myName,
+                        defaultAvatarChoice = s.defaultAvatarChoice,
+                        isSquareProfile = true
                     )
                     Surface(
                         shape = CircleShape,
@@ -636,6 +643,7 @@ fun CrewSnapshotAndToolsCard(
 fun EditAccountAndProfileDialog(
     settings: CrewSettings,
     canEditCrew: Boolean,
+    userId: String = "",
     onDismiss: () -> Unit,
     onSave: (
         crewName: String,
@@ -646,7 +654,8 @@ fun EditAccountAndProfileDialog(
         statusLine: String,
         pickedPhotoUri: String?,
         clearPhoto: Boolean
-    ) -> Unit
+    ) -> Unit,
+    onSaveDefaultAvatarChoice: ((String) -> Unit)? = null
 ) {
     var cName by remember(settings.crewName) { mutableStateOf(settings.crewName) }
     var mName by remember(settings.myName) { mutableStateOf(settings.myName) }
@@ -656,6 +665,9 @@ fun EditAccountAndProfileDialog(
     var statusLine by remember(settings.statusLine) { mutableStateOf(settings.statusLine) }
     var pickedPhotoUri by remember(settings.profilePhotoUri) {
         mutableStateOf(settings.profilePhotoUri.takeIf { it.isNotBlank() })
+    }
+    var defaultAvatarChoice by remember(settings.defaultAvatarChoice) {
+        mutableStateOf(settings.defaultAvatarChoice)
     }
     var clearPhoto by remember { mutableStateOf(false) }
 
@@ -686,7 +698,11 @@ fun EditAccountAndProfileDialog(
                         emoji = mEmoji,
                         colorIndex = 2,
                         size = 64.dp,
-                        photoUri = if (clearPhoto) null else pickedPhotoUri
+                        photoUri = if (clearPhoto) null else pickedPhotoUri,
+                        userId = userId,
+                        displayName = mName,
+                        defaultAvatarChoice = defaultAvatarChoice,
+                        isSquareProfile = true
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilledTonalButton(
@@ -697,7 +713,7 @@ fun EditAccountAndProfileDialog(
                             },
                             modifier = Modifier.testTag("pick_profile_photo_button")
                         ) {
-                            Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                            CrewIcon(name = "camera", contentDescription = null, size = 18.dp)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(if (!pickedPhotoUri.isNullOrBlank() && !clearPhoto) "Change Photo" else "Add Profile Photo")
                         }
@@ -709,9 +725,72 @@ fun EditAccountAndProfileDialog(
                                 },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                             ) {
-                                Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(15.dp))
+                                CrewIcon(name = "delete", contentDescription = null, size = 16.dp)
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Use Emoji Instead")
+                                Text("Use Default Avatar")
+                            }
+                        }
+                    }
+                }
+
+                // Default Avatar Picker (Auto from user ID hash, Blue, or Purple)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val autoResolved = resolveDefaultAvatar(userId = userId, fallbackName = mName, preferred = "")
+                    Text("Default Avatar", style = MaterialTheme.typography.labelLarge)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf(
+                            Triple("", "Auto (${autoResolved.label})", autoResolved.squareRes),
+                            Triple(DefaultAvatar.BLUE.prefKey, DefaultAvatar.BLUE.label, DefaultAvatar.BLUE.squareRes),
+                            Triple(DefaultAvatar.PURPLE.prefKey, DefaultAvatar.PURPLE.label, DefaultAvatar.PURPLE.squareRes)
+                        ).forEach { (key, label, resId) ->
+                            val selected = defaultAvatarChoice == key
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                border = BorderStroke(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        defaultAvatarChoice = key
+                                        onSaveDefaultAvatarChoice?.invoke(key)
+                                    }
+                                    .testTag("default_avatar_option_${key.ifBlank { "auto" }}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Image(
+                                        painter = painterResource(id = resId),
+                                        contentDescription = "$label default avatar",
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                                    )
+                                    Text(
+                                        text = if (key.isEmpty()) "Auto" else label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }

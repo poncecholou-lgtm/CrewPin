@@ -1,8 +1,13 @@
 package com.example.ui
 
+import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,41 +16,58 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.automirrored.outlined.Chat
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,12 +76,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -69,6 +99,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.network.NetworkConnectivityObserver
 import com.example.ui.screens.CrewChatScreen
+import com.example.ui.screens.CrewIcon
 import com.example.ui.screens.CrewScreen
 import com.example.ui.screens.HangoutScreen
 import com.example.ui.screens.MapScreen
@@ -88,17 +119,18 @@ const val ROUTE_CREW = "crew_roster"
 private data class CrewNavTab(
     val route: String,
     val label: String,
+    val iconName: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val testTag: String
 )
 
 private val CREW_TABS = listOf(
-    CrewNavTab(ROUTE_CHAT, "Chat", Icons.AutoMirrored.Filled.Chat, Icons.AutoMirrored.Outlined.Chat, "nav_chat"),
-    CrewNavTab(ROUTE_MAP, "Map", Icons.Filled.Place, Icons.Outlined.Place, "nav_map"),
-    CrewNavTab(ROUTE_HANGOUT, "Music", Icons.Filled.MusicNote, Icons.Outlined.MusicNote, "nav_hangout"),
-    CrewNavTab(ROUTE_VAULT, "Vault", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_vault"),
-    CrewNavTab(ROUTE_CREW, "Crew", Icons.Filled.Groups, Icons.Outlined.Groups, "nav_crew")
+    CrewNavTab(ROUTE_CHAT, "Chat", "nav-chat", Icons.Rounded.ChatBubbleOutline, Icons.Outlined.ChatBubbleOutline, "nav_chat"),
+    CrewNavTab(ROUTE_MAP, "Map", "nav-map", Icons.Rounded.Place, Icons.Outlined.Place, "nav_map"),
+    CrewNavTab(ROUTE_HANGOUT, "Music", "nav-music", Icons.Rounded.MusicNote, Icons.Outlined.MusicNote, "nav_hangout"),
+    CrewNavTab(ROUTE_VAULT, "Vault", "nav-vault", Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_vault"),
+    CrewNavTab(ROUTE_CREW, "Crew", "nav-crew", Icons.Rounded.Groups, Icons.Outlined.Groups, "nav_crew")
 )
 
 fun crewNavTabDescriptors(): List<NavTabDescriptor> =
@@ -110,20 +142,55 @@ fun CrewPinApp(
     onExitGuestMode: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val reduceMotion = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) == 0f
+        }.getOrDefault(false)
+    }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val pendingUndoMessage by viewModel.pendingUndoMessage.collectAsStateWithLifecycle()
     val audioState by viewModel.audioPlayerState.collectAsStateWithLifecycle()
     val activeAudioMeta by viewModel.activeAudioMeta.collectAsStateWithLifecycle()
     val isOnline by NetworkConnectivityObserver.observeIsOnline(context)
         .collectAsStateWithLifecycle(initialValue = true)
+    val spotifyAuthState by viewModel.spotifyAuthState.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> viewModel.setAppForeground(true)
+                Lifecycle.Event.ON_STOP -> viewModel.setAppForeground(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
     var showProfileOverlay by remember { mutableStateOf(false) }
     var showQuickJump by remember { mutableStateOf(false) }
+    var showNewNoteFromStopped by remember { mutableStateOf(false) }
 
-    LaunchedEffect(uiState.snackbarMessage) {
+    LaunchedEffect(uiState.snackbarMessage, pendingUndoMessage) {
         val msg = uiState.snackbarMessage
         if (msg != null) {
-            snackbarHostState.showSnackbar(msg)
+            val offerUndo = pendingUndoMessage != null && msg == "Message deleted"
+            val result = snackbarHostState.showSnackbar(
+                message = msg,
+                actionLabel = if (offerUndo) "Undo" else null,
+                duration = if (offerUndo) SnackbarDuration.Long else SnackbarDuration.Short
+            )
+            if (offerUndo && result == SnackbarResult.ActionPerformed) {
+                viewModel.undoDeleteChatMessage()
+            } else if (offerUndo) {
+                viewModel.clearPendingUndo()
+            }
             viewModel.consumeSnackbar()
         }
     }
@@ -203,42 +270,18 @@ fun CrewPinApp(
                                 onOpenSoundtrip = { goToTab(ROUTE_HANGOUT) }
                             )
                         }
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            tonalElevation = 0.dp
-                        ) {
-                            activeTabs.forEach { tab ->
-                                val selected = currentDest?.hierarchy?.any { it.route == tab.route } == true
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { goToTab(tab.route) },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tab.label
-                                        )
-                                    },
-                                    label = if (settings.showNavLabels) {
-                                        {
-                                            Text(
-                                                text = tab.label,
-                                                maxLines = 1,
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                            )
-                                        }
-                                    } else null,
-                                    alwaysShowLabel = settings.showNavLabels,
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                                        selectedTextColor = MaterialTheme.colorScheme.onBackground,
-                                        indicatorColor = MaterialTheme.colorScheme.primary,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                    ),
-                                    modifier = Modifier.testTag(tab.testTag)
-                                )
+                        CrewAnimatedBottomNav(
+                            tabs = activeTabs,
+                            activeRoute = activeRoute,
+                            showLabels = settings.showNavLabels,
+                            reduceMotion = reduceMotion,
+                            onSelectTab = { route ->
+                                if (route != activeRoute) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    goToTab(route)
+                                }
                             }
-                        }
+                        )
                     }
                 }
             }
@@ -258,11 +301,11 @@ fun CrewPinApp(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.WifiOff,
+                        CrewIcon(
+                            name = "offline",
                             contentDescription = "Offline",
                             tint = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.size(16.dp)
+                            size = 16.dp
                         )
                         Text(
                             text = "No internet connection. Connect to Wi-Fi or data to sync & stream.",
@@ -304,10 +347,11 @@ fun CrewPinApp(
                             onClick = { showQuickJump = true },
                             modifier = Modifier.testTag("quick_jump_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Search,
+                            CrewIcon(
+                                name = "search",
                                 contentDescription = "Quick jump",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                size = 24.dp
                             )
                         }
                         ProfileAvatarTrigger(
@@ -326,9 +370,15 @@ fun CrewPinApp(
                                     selected = selected,
                                     onClick = { goToTab(tab.route) },
                                     icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tab.label
+                                        CrewIcon(
+                                            name = tab.iconName,
+                                            contentDescription = tab.label,
+                                            size = 20.dp,
+                                            tint = if (selected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
                                         )
                                     },
                                     label = if (settings.showNavLabels) {
@@ -437,5 +487,199 @@ fun CrewPinApp(
             onOpenSettings = { showProfileOverlay = true },
             onDismiss = { showQuickJump = false }
         )
+    }
+
+    if (spotifyAuthState.showStoppedListeningSheet) {
+        val lastTrack = spotifyAuthState.lastPlayedTrack
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissStoppedListeningSheet() },
+            modifier = Modifier.testTag("stopped_listening_sheet"),
+            icon = {
+                CrewIcon(
+                    name = "listening",
+                    contentDescription = null,
+                    size = 24.dp,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            title = { Text("Stopped listening") },
+            text = {
+                Text(
+                    text = if (lastTrack != null) {
+                        "Your note is dimmed to \"Last played: ${lastTrack.title}, ${lastTrack.artist}\"."
+                    } else {
+                        "Your listening note has paused and is dimmed to Last played."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.dismissStoppedListeningSheet()
+                        showNewNoteFromStopped = true
+                    },
+                    modifier = Modifier.testTag("stopped_leave_new_note_button")
+                ) {
+                    Text("Leave a new note")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { viewModel.clearMyActiveNote() },
+                    modifier = Modifier.testTag("stopped_delete_note_button")
+                ) {
+                    Text("Delete note", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        )
+    }
+
+    if (showNewNoteFromStopped) {
+        val noteMusicPickerState by viewModel.noteMusicPickerState.collectAsStateWithLifecycle()
+        val noteAudioState by viewModel.audioPlayerState.collectAsStateWithLifecycle()
+        com.example.ui.screens.InstagramNoteComposerDialog(
+            authorName = uiState.settings.myName,
+            authorEmoji = uiState.settings.myEmoji,
+            authorPhotoUri = uiState.settings.profilePhotoUri,
+            initialText = "",
+            initialCategory = "Life",
+            currentStatus = uiState.settings.presenceStatus,
+            members = uiState.memberNames,
+            spotifyState = spotifyAuthState,
+            musicPickerState = noteMusicPickerState,
+            audioState = noteAudioState,
+            onOpenMusicPicker = { viewModel.loadNoteSongSuggestions() },
+            onSearchSongs = { viewModel.searchNoteSongs(it) },
+            onPreviewSong = { viewModel.toggleNoteSongPreview(it) },
+            onConnectSpotify = { viewModel.connectSpotifyWithAuth(context) },
+            onToggleSpotifyAutoSync = { viewModel.setSpotifyAutoStreamSync(it) },
+            onRefreshSpotify = { viewModel.refreshSpotifyNowPlaying(manual = true) },
+            onDismiss = {
+                viewModel.stopAudioPreview()
+                showNewNoteFromStopped = false
+            },
+            onShareNote = { text, category, author, status ->
+                viewModel.stopAudioPreview()
+                viewModel.shareNote(category, text, author, status)
+                showNewNoteFromStopped = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun CrewAnimatedBottomNav(
+    tabs: List<CrewNavTab>,
+    activeRoute: String,
+    showLabels: Boolean,
+    reduceMotion: Boolean,
+    onSelectTab: (String) -> Unit
+) {
+    val activeIndex = tabs.indexOfFirst { it.route == activeRoute }.coerceAtLeast(0)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+    ) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp)
+        ) {
+            val tabCount = tabs.size.coerceAtLeast(1)
+            val slotWidth = maxWidth / tabCount
+            val pillWidth = 56.dp.coerceAtMost(slotWidth - 8.dp)
+            val targetOffset = slotWidth * activeIndex + (slotWidth - pillWidth) / 2
+            val pillOffset by animateDpAsState(
+                targetValue = targetOffset,
+                animationSpec = if (reduceMotion) tween(0) else tween(300, easing = FastOutSlowInEasing),
+                label = "nav_pill_slide"
+            )
+
+            Box(
+                modifier = Modifier
+                    .offset(x = pillOffset)
+                    .width(pillWidth)
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+            )
+
+            Row(modifier = Modifier.fillMaxWidth()) {
+                tabs.forEach { tab ->
+                    val isSelected = tab.route == activeRoute
+                    val iconScale = remember { Animatable(1f) }
+                    LaunchedEffect(isSelected) {
+                        if (isSelected && !reduceMotion) {
+                            iconScale.snapTo(1f)
+                            iconScale.animateTo(
+                                targetValue = 1.28f,
+                                animationSpec = tween(140, easing = FastOutSlowInEasing)
+                            )
+                            iconScale.animateTo(
+                                targetValue = 1f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMedium
+                                )
+                            )
+                        } else {
+                            iconScale.snapTo(1f)
+                        }
+                    }
+
+                    val activeTint = MaterialTheme.colorScheme.primary
+                    val inactiveTint = MaterialTheme.colorScheme.onSurfaceVariant
+                    val tint = if (isSelected) activeTint else inactiveTint
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = ripple(bounded = false, radius = 32.dp),
+                                role = Role.Tab,
+                                onClick = { onSelectTab(tab.route) }
+                            )
+                            .semantics { selected = isSelected }
+                            .height(if (showLabels) 52.dp else 48.dp)
+                            .testTag(tab.testTag),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Box(
+                            modifier = Modifier.height(32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CrewIcon(
+                                name = tab.iconName,
+                                contentDescription = tab.label,
+                                tint = tint,
+                                size = 20.dp,
+                                modifier = Modifier.graphicsLayer {
+                                    scaleX = iconScale.value
+                                    scaleY = iconScale.value
+                                }
+                            )
+                        }
+                        if (showLabels) {
+                            Text(
+                                text = tab.label,
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = tint
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }

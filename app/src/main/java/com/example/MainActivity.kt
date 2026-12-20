@@ -119,7 +119,8 @@ class MainActivity : ComponentActivity() {
                                             currentUserId = user.uid,
                                             initialDisplayName = user.displayName ?: "You",
                                             initialEmail = user.email,
-                                            prefsRepo = CrewPreferencesRepository(app)
+                                            prefsRepo = CrewPreferencesRepository(app),
+                                            spotifyTokenVault = com.example.data.music.SpotifyTokenVault(app)
                                         )
                                     }
                                 }
@@ -149,7 +150,8 @@ class MainActivity : ComponentActivity() {
                                             initialDisplayName = "Guest",
                                             initialEmail = null,
                                             guestStore = GuestCrewPinStore(symbol),
-                                            prefsRepo = CrewPreferencesRepository(app)
+                                            prefsRepo = CrewPreferencesRepository(app),
+                                            spotifyTokenVault = com.example.data.music.SpotifyTokenVault(app)
                                         )
                                     }
                                 }

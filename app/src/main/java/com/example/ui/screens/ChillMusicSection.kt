@@ -253,8 +253,8 @@ fun ChillMusicSection(
                                         text = track.title,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (isThisPlaying) SpotifyGreen else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
+                                        color = if (isThisPlaying) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
@@ -272,7 +272,7 @@ fun ChillMusicSection(
                                     Icon(
                                         imageVector = if (isThisPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                         contentDescription = if (isThisPlaying) "Pause preview" else "Play preview",
-                                        tint = if (isThisPlaying) SpotifyGreen else MaterialTheme.colorScheme.onSurface
+                                        tint = if (isThisPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 IconButton(

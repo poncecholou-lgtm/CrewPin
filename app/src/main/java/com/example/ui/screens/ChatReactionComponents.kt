@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -139,6 +140,17 @@ fun ChatReactionsRow(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         reactionCounts.forEach { (emoji, count) ->
+            val bounceScale = remember(emoji) { androidx.compose.animation.core.Animatable(1f) }
+            androidx.compose.runtime.LaunchedEffect(count) {
+                bounceScale.snapTo(1.22f)
+                bounceScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = androidx.compose.animation.core.spring(
+                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+                        stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
+                    )
+                )
+            }
             Surface(
                 onClick = { onToggleReaction(emoji) },
                 shape = RoundedCornerShape(10.dp),
@@ -146,6 +158,10 @@ fun ChatReactionsRow(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
+                    .graphicsLayer {
+                        scaleX = bounceScale.value
+                        scaleY = bounceScale.value
+                    }
                     .testTag("chat_reaction_chip_${messageId}_$emoji")
             ) {
                 Row(

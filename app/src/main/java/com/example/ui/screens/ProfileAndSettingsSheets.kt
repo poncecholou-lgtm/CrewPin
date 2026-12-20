@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SettingsBrightness
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.TipsAndUpdates
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewAgenda
@@ -162,7 +163,10 @@ fun ProfileAvatarTrigger(
                 emoji = uiState.settings.myEmoji,
                 colorIndex = 0,
                 size = 36.dp,
-                photoUri = uiState.settings.profilePhotoUri
+                photoUri = uiState.settings.profilePhotoUri,
+                userId = uiState.currentUserId,
+                displayName = uiState.settings.myName,
+                defaultAvatarChoice = uiState.settings.defaultAvatarChoice
             )
             Box(
                 modifier = Modifier
@@ -187,6 +191,7 @@ fun ProfileAndSettingsOverlay(
     var showEditProfile by remember { mutableStateOf(false) }
     var showStatusDialog by remember { mutableStateOf(false) }
     var showMusicDialog by remember { mutableStateOf(false) }
+    var showAdminDialog by remember { mutableStateOf(false) }
 
     AnimatedContent(
         targetState = showSettings,
@@ -220,20 +225,63 @@ fun ProfileAndSettingsOverlay(
                 onOpenEditProfile = { showEditProfile = true },
                 onOpenStatus = { showStatusDialog = true },
                 onOpenMusicLinks = { showMusicDialog = true },
+                onOpenAdminControls = { showAdminDialog = true },
+                onLeaveCrew = {
+                    viewModel.leaveActiveCrew()
+                    onClose()
+                },
                 onExitGuestMode = onExitGuestMode
             )
         }
     }
 
+    val activeCrewForAdmin = uiState.activeCrew
+    if (showAdminDialog && activeCrewForAdmin != null && uiState.isCrewAdmin) {
+        CrewAdminDialog(
+            crew = activeCrewForAdmin,
+            uiState = uiState,
+            onDismiss = { showAdminDialog = false },
+            onSaveServerConfig = { name, cur -> viewModel.saveCrewServerConfig(name, cur) },
+            onRotateInviteCode = { viewModel.regenerateInviteCode() },
+            onToggleAdminRole = { targetId, displayName, isFriend, makeAdmin ->
+                viewModel.toggleAdminRole(targetId, displayName, isFriend, makeAdmin)
+            },
+            onKickMember = { targetId, displayName, isFriend ->
+                viewModel.kickMember(targetId, displayName, isFriend)
+            },
+            onBanMember = { targetId, displayName, isFriend ->
+                viewModel.banMember(targetId, displayName, isFriend)
+            },
+            onUnbanMember = { entry -> viewModel.unbanMember(entry) },
+            onClearChat = { viewModel.clearActiveCrewChat() },
+            onDeleteServer = { viewModel.deleteActiveCrew() }
+        )
+    }
+
     if (showEditProfile) {
+        var pendingDefaultAvatar by remember(uiState.settings.defaultAvatarChoice) {
+            mutableStateOf(uiState.settings.defaultAvatarChoice)
+        }
         EditAccountAndProfileDialog(
             settings = uiState.settings,
             canEditCrew = uiState.activeCrew != null && uiState.isCrewAdmin,
+            userId = uiState.currentUserId,
             onDismiss = { showEditProfile = false },
             onSave = { crewName, myName, myEmoji, cur, bio, statusLine, pickedPhotoUri, clearPhoto ->
-                viewModel.saveAccountProfile(crewName, myName, myEmoji, cur, bio, statusLine, pickedPhotoUri, clearPhoto)
+                viewModel.saveAccountProfile(
+                    crewName = crewName,
+                    myName = myName,
+                    myEmoji = myEmoji,
+                    currency = cur,
+                    bio = bio,
+                    statusLine = statusLine,
+                    pickedPhotoUri = pickedPhotoUri,
+                    clearPhoto = clearPhoto,
+                    defaultAvatarChoice = pendingDefaultAvatar
+                )
                 showEditProfile = false
-            }
+            },
+            onSaveDefaultAvatarChoice = { pendingDefaultAvatar = it }
         )
     }
 
@@ -271,6 +319,8 @@ private fun ProfileHubDialog(
     onOpenEditProfile: () -> Unit,
     onOpenStatus: () -> Unit,
     onOpenMusicLinks: () -> Unit,
+    onOpenAdminControls: () -> Unit,
+    onLeaveCrew: () -> Unit,
     onExitGuestMode: () -> Unit
 ) {
     val context = LocalContext.current
@@ -329,7 +379,7 @@ private fun ProfileHubDialog(
                                     modifier = Modifier.size(34.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.Close, contentDescription = "Close profile", modifier = Modifier.size(18.dp))
+                                        CrewIcon(name = "close", contentDescription = "Close profile", size = 24.dp)
                                     }
                                 }
                             }
@@ -343,7 +393,7 @@ private fun ProfileHubDialog(
                                     modifier = Modifier.size(34.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Outlined.Settings, contentDescription = "Open settings", modifier = Modifier.size(18.dp))
+                                        CrewIcon(name = "settings", contentDescription = "Open settings", size = 24.dp)
                                     }
                                 }
                             }
@@ -363,7 +413,7 @@ private fun ProfileHubDialog(
                             Box(
                                 modifier = Modifier
                                     .size(76.dp)
-                                    .clip(CircleShape)
+                                    .clip(RoundedCornerShape(22.dp))
                                     .background(MaterialTheme.colorScheme.background)
                                     .padding(4.dp)
                                     .clickable { onOpenEditProfile() }
@@ -372,7 +422,11 @@ private fun ProfileHubDialog(
                                     emoji = settings.myEmoji,
                                     colorIndex = 0,
                                     size = 68.dp,
-                                    photoUri = settings.profilePhotoUri
+                                    photoUri = settings.profilePhotoUri,
+                                    userId = uiState.currentUserId,
+                                    displayName = settings.myName,
+                                    defaultAvatarChoice = settings.defaultAvatarChoice,
+                                    isSquareProfile = true
                                 )
                             }
                             Box(
@@ -448,7 +502,7 @@ private fun ProfileHubDialog(
                                 .height(48.dp)
                                 .testTag("hub_edit_profile_button")
                         ) {
-                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                            CrewIcon(name = "edit", contentDescription = null, size = 18.dp)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Edit Profile", fontWeight = FontWeight.SemiBold)
                         }
@@ -495,10 +549,31 @@ private fun ProfileHubDialog(
                                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                                         SettingsNavRow(
                                             icon = Icons.Default.Mood,
-                                            title = "Status & Mood",
-                                            subtitle = "${settings.presenceStatus.emoji} ${settings.presenceStatus.label}",
-                                            onClick = onOpenStatus
+                                            title = "Appearance & text size",
+                                            subtitle = "Theme, colors, compact mode",
+                                            onClick = onOpenSettings
                                         )
+                                        if (uiState.activeCrew != null && uiState.isCrewAdmin) {
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                                            SettingsNavRow(
+                                                icon = Icons.Default.Shield,
+                                                title = "Admin controls",
+                                                subtitle = "Invite code, roles, moderation",
+                                                onClick = onOpenAdminControls,
+                                                testTag = "admin_controls_button"
+                                            )
+                                        }
+                                        if (uiState.activeCrew != null && !uiState.isCrewOwner) {
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                                            SettingsNavRow(
+                                                icon = Icons.AutoMirrored.Filled.Logout,
+                                                title = "Leave crew",
+                                                subtitle = uiState.activeCrew.name,
+                                                tint = MaterialTheme.colorScheme.error,
+                                                onClick = onLeaveCrew,
+                                                testTag = "hub_leave_crew_row"
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -714,7 +789,7 @@ private fun OrganizedSettingsDialog(
                             onClick = onBack,
                             modifier = Modifier.testTag("settings_back_button")
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to profile")
+                            CrewIcon(name = "back", contentDescription = "Back to profile", size = 24.dp)
                         }
                         Text(
                             text = "Settings",
@@ -723,7 +798,7 @@ private fun OrganizedSettingsDialog(
                             modifier = Modifier.weight(1f)
                         )
                         IconButton(onClick = onCloseAll) {
-                            Icon(Icons.Default.Close, contentDescription = "Close settings")
+                            CrewIcon(name = "close", contentDescription = "Close settings", size = 24.dp)
                         }
                     }
 

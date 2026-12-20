@@ -58,6 +58,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,7 +67,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -235,6 +238,18 @@ fun MapScreen(
         }
     }
 
+    val isOnline by com.example.data.network.NetworkConnectivityObserver.observeIsOnline(context)
+        .collectAsStateWithLifecycle(initialValue = true)
+    var mapFilter by remember { mutableStateOf("all") }
+    val filteredPins = remember(pinNodes, mapFilter) {
+        when (mapFilter) {
+            "live" -> pinNodes.filter { it.id.startsWith("live_") || it.id.startsWith("ct_") }
+            "memories" -> pinNodes.filter { it.id.startsWith("mem_") }
+            "spots" -> pinNodes.filter { it.id.startsWith("spot_") }
+            else -> pinNodes
+        }
+    }
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -243,128 +258,238 @@ fun MapScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 700.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
-            // Hero Header Card with Animated Pet Mascot
+            // Hero Interactive Map with overlaid status, filter chips, and live Stop sharing banner
             item {
+                val activeLive = uiState.activeLiveOut
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(116.dp)
-                        .clip(MaterialTheme.shapes.large)
-                        .border(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant,
-                            MaterialTheme.shapes.large
-                        )
+                        .height(308.dp)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_crewpin_hero_1797619867573),
-                        contentDescription = "CrewPin friends hanging out",
-                        contentScale = ContentScale.Crop,
+                    InteractiveCrewMap(
+                        pins = filteredPins,
+                        selectedPinId = selectedPin?.id,
+                        onSelectPin = { selectedPin = it },
                         modifier = Modifier.fillMaxSize()
                     )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Black.copy(alpha = 0.22f),
-                                        Color(0xFF100E19).copy(alpha = 0.90f)
-                                    )
-                                )
-                            )
-                    )
+
+                    // Top overlay: Synced green-dot pill
                     Row(
                         modifier = Modifier
-                            .align(Alignment.BottomStart)
+                            .align(Alignment.TopStart)
                             .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("live" to "Live", "memories" to "Memories", "spots" to "Spots").forEach { (key, label) ->
+                                val selected = mapFilter == key
+                                Surface(
+                                    onClick = { mapFilter = if (selected) "all" else key },
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+                                    },
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                    ),
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isOnline) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                                )
+                                Text(
+                                    text = if (isOnline) "Synced" else "Offline",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    // Safety banner with countdown + red Stop button while sharing live
+                    if (activeLive != null) {
+                        val remainingLabel = activeLive.expiresAtMs?.let { formatRemaining(it) } ?: "Live"
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 14.dp, bottom = 26.dp)
+                                .testTag("live_sharing_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                Icon(
+                                    imageVector = Icons.Default.MyLocation,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
                                 Text(
-                                    text = uiState.settings.crewName,
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = Color.White,
+                                    text = "Sharing live · $remainingLabel",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (uiState.activeLiveOut != null) {
-                                    TagPill(text = "I'M OUT", accent = MintPulse)
+                                TextButton(
+                                    onClick = { viewModel.stopLiveOut() },
+                                    modifier = Modifier.testTag("map_stop_live_button")
+                                ) {
+                                    Text(
+                                        text = "Stop",
+                                        color = MaterialTheme.colorScheme.error,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                 }
                             }
-                            Text(
-                                text = "${pinNodes.size} map pins • ${uiState.memories.size} memories • ${uiState.spots.size} spots",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.85f)
-                            )
                         }
                     }
                 }
             }
 
-            item { LocalModeBanner(isGuestMode = uiState.isGuestMode) }
-
-            if (uiState.settings.showBeginnerGuide) {
-                item {
-                    BeginnerQuickGuideCard(
-                        title = "Welcome to CrewPin!",
-                        accent = MintPulse,
-                        steps = listOf(
-                            "📍" to "Tap \"I'm Out\" or \"Drop Come Through\" to share where you're hanging out.",
-                            "⭐" to "Tap any colored circle on the map below to open Directions or Share.",
-                            "🗺️" to "Tap Our Spots or Pin a Memory in Vault to light up the Hangout Map."
-                        ),
-                        onDismiss = { viewModel.dismissBeginnerGuide() }
-                    )
-                }
-            }
-
-            // Opt-in Live Status & Safe Check-in Actions
+            // Rounded overlapping action sheet below map hero
             item {
                 val activeLive = uiState.activeLiveOut
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (activeLive != null) {
-                            MintPulse.copy(alpha = 0.10f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        }
-                    ),
-                    border = BorderStroke(
-                        1.dp,
-                        if (activeLive != null) MintPulse.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant
-                    ),
-                    shape = MaterialTheme.shapes.large
+                Surface(
+                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .offset(y = (-16).dp)
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        if (activeLive != null) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "You're Out: ${activeLive.statusText}",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MintPulse
-                                    )
-                                    Text(
-                                        text = activeLive.expiresAtMs?.let { formatRemaining(it) } ?: "Sharing until you turn it off",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .width(36.dp)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(MaterialTheme.colorScheme.outline)
+                        )
+
+                        AnimatedVisibility(visible = selectedPin != null) {
+                            selectedPin?.let { pin ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(pin.emoji, fontSize = 22.sp)
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = pin.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = pin.subtitle,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { CrewShareHelper.openInMaps(context, pin.lat, pin.lng, pin.title) }
+                                        ) {
+                                            Icon(Icons.Default.Navigation, contentDescription = "Open in Maps")
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                val link = CrewShareHelper.mapsShareLink(pin.lat, pin.lng, pin.title)
+                                                CrewShareHelper.shareText(
+                                                    context,
+                                                    pin.title,
+                                                    "${pin.emoji} ${pin.title}\n${pin.subtitle}\n$link"
+                                                )
+                                            }
+                                        ) {
+                                            Icon(Icons.Default.Share, contentDescription = "Share pin")
+                                        }
+                                    }
                                 }
-                                IconButton(
+                            }
+                        }
+
+                        // Primary green "I'm out" + neutral secondary "Home safe"
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (activeLive == null) {
+                                Button(
+                                    onClick = { openWithLocation("live") { showLiveDialog = true } },
+                                    shape = RoundedCornerShape(22.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("map_im_out_button")
+                                ) {
+                                    Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("I'm out", maxLines = 1, fontWeight = FontWeight.SemiBold)
+                                }
+                            } else {
+                                FilledTonalButton(
                                     onClick = {
                                         val link = CrewShareHelper.mapsShareLink(
                                             activeLive.latitude,
@@ -376,43 +501,13 @@ fun MapScreen(
                                             "Share my location",
                                             "${uiState.settings.myEmoji} ${uiState.settings.myName} is out: ${activeLive.statusText}\n$link"
                                         )
-                                    }
+                                    },
+                                    shape = RoundedCornerShape(22.dp),
+                                    modifier = Modifier.weight(1f)
                                 ) {
-                                    Icon(Icons.Default.Share, contentDescription = "Share live location")
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(10.dp))
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (activeLive == null) {
-                                Button(
-                                    onClick = { openWithLocation("live") { showLiveDialog = true } },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("map_im_out_button"),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MintPulse,
-                                        contentColor = Color(0xFF00291D)
-                                    )
-                                ) {
-                                    Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("I'm Out", maxLines = 1)
-                                }
-                            } else {
-                                OutlinedButton(
-                                    onClick = { viewModel.stopLiveOut() },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("map_stop_live_button")
-                                ) {
-                                    Icon(Icons.Default.StopCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Stop", maxLines = 1)
+                                    Text("Share link", maxLines = 1)
                                 }
                             }
 
@@ -422,217 +517,147 @@ fun MapScreen(
                                     CrewShareHelper.shareText(
                                         context,
                                         "Home Safe",
-                                        "✅ ${uiState.settings.myName} made it home safe!"
+                                        "${uiState.settings.myName} made it home safe!"
                                     )
                                 },
+                                shape = RoundedCornerShape(22.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                ),
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("map_home_safe_button")
                             ) {
                                 Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Home Safe", maxLines = 1)
+                                Text("Home safe", maxLines = 1)
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedButton(
+                        // Drop a meetup pin row
+                        Surface(
                             onClick = { openWithLocation("come") { showComeThroughDialog = true } },
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color.Transparent,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
                                 .testTag("map_come_through_button")
                         ) {
-                            Icon(Icons.Default.NearMe, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Drop \"Come Through\" Meetup Pin")
-                        }
-                    }
-                }
-            }
-
-            // Stylized Interactive Hangout Map Canvas
-            item {
-                Card(
-                    shape = MaterialTheme.shapes.large,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-                ) {
-                    Column {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Hangout Map", style = MaterialTheme.typography.titleMedium)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                TagPill("Live", MintPulse)
-                                TagPill("Memories", SunsetCoral)
-                                TagPill("Spots", GoldenAmber)
+                            Row(
+                                modifier = Modifier.padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.NearMe,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Drop a meetup pin",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
                         }
 
-                        InteractiveCrewMap(
-                            pins = pinNodes,
-                            selectedPinId = selectedPin?.id,
-                            onSelectPin = { selectedPin = it },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(250.dp)
-                        )
-
-                        AnimatedVisibility(visible = selectedPin != null) {
-                            selectedPin?.let { pin ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                        .padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(pin.emoji, fontSize = 24.sp)
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Text(
-                                                text = pin.title,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f, fill = false)
-                                            )
-                                            TagPill(pin.badge, pin.accent)
-                                        }
-                                        Text(
-                                            text = pin.subtitle,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { CrewShareHelper.openInMaps(context, pin.lat, pin.lng, pin.title) }
-                                    ) {
-                                        Icon(Icons.Default.Navigation, contentDescription = "Open in Maps")
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            val link = CrewShareHelper.mapsShareLink(pin.lat, pin.lng, pin.title)
-                                            CrewShareHelper.shareText(
-                                                context,
-                                                pin.title,
-                                                "${pin.emoji} ${pin.title}\n${pin.subtitle}\n$link"
-                                            )
-                                        }
-                                    ) {
-                                        Icon(Icons.Default.Share, contentDescription = "Share pin")
-                                    }
-                                }
+                        // Latest Home Safe check-in
+                        uiState.recentHomeSafe.firstOrNull()?.let { latest ->
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "${latest.friendName} made it home safe",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = formatTimeOnly(latest.createdAtMs),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // Recent Home Safe Check-Ins
-            if (uiState.recentHomeSafe.isNotEmpty()) {
-                item {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        shape = MaterialTheme.shapes.medium
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Recent Check-Ins", style = MaterialTheme.typography.titleSmall)
-                            uiState.recentHomeSafe.take(3).forEach { ping ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "✅ ${ping.friendName} — ${ping.statusText}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        modifier = Modifier.weight(1f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = formatTimeOnly(ping.createdAtMs),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Our Spots Section Header
+            // Our Spots section (only ONE Add Spot action)
             item {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Our Spots", style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            text = "Favorite cafés, food stalls, and never-again warnings",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    FilledTonalButton(
-                        onClick = { openWithLocation("spot") { showSpotDialog = true } },
-                        modifier = Modifier.testTag("add_spot_button")
-                    ) {
-                        Text("Add Spot")
+                    Text(
+                        text = "Our Spots",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (uiState.spots.isNotEmpty()) {
+                        TextButton(
+                            onClick = { openWithLocation("spot") { showSpotDialog = true } },
+                            modifier = Modifier.testTag("add_spot_button")
+                        ) {
+                            Text("Add Spot", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        }
                     }
                 }
             }
 
             if (uiState.spots.isEmpty()) {
                 item {
-                    CrewEmptyCard(
-                        icon = Icons.Default.Place,
-                        title = "No Spots Saved Yet",
-                        subtitle = "Save your crew's go-to cafés, street food spots, or places to skip — they automatically appear on the Hangout Map.",
-                        ctaLabel = "Save First Spot",
-                        onCta = { openWithLocation("spot") { showSpotDialog = true } }
-                    )
+                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        CrewEmptyCard(
+                            icon = Icons.Default.Place,
+                            title = "No spots yet",
+                            subtitle = "Save favorite hangouts to pin them on the map.",
+                            ctaLabel = "Add Spot",
+                            onCta = { openWithLocation("spot") { showSpotDialog = true } }
+                        )
+                    }
                 }
             } else {
                 items(uiState.spots, key = { it.id }) { spot ->
-                    SpotCard(
-                        spot = spot,
-                        onNavigate = { CrewShareHelper.openInMaps(context, spot.latitude, spot.longitude, spot.name) },
-                        onShare = {
-                            val link = CrewShareHelper.mapsShareLink(spot.latitude, spot.longitude, spot.name)
-                            CrewShareHelper.shareText(
-                                context,
-                                spot.name,
-                                "${spot.spotCategory.emoji} ${spot.name} (${spot.ratingInt}★)\n${spot.note}\n$link"
-                            )
-                        },
-                        onDelete = { viewModel.deleteSpot(spot.id) }
-                    )
-                }
-            }
-
-            if (uiState.memories.isEmpty()) {
-                item {
-                    OutlinedButton(
-                        onClick = onJumpToVault,
-                        modifier = Modifier.fillMaxWidth()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
                     ) {
-                        Text("Pin Your First Memory in the Vault →")
+                        SpotCard(
+                            spot = spot,
+                            onNavigate = { CrewShareHelper.openInMaps(context, spot.latitude, spot.longitude, spot.name) },
+                            onShare = {
+                                val link = CrewShareHelper.mapsShareLink(spot.latitude, spot.longitude, spot.name)
+                                CrewShareHelper.shareText(
+                                    context,
+                                    spot.name,
+                                    "${spot.spotCategory.emoji} ${spot.name} (${spot.ratingInt}★)\n${spot.note}\n$link"
+                                )
+                            },
+                            onDelete = { viewModel.deleteSpot(spot.id) }
+                        )
                     }
                 }
             }
@@ -841,7 +866,11 @@ private fun SpotCard(
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            EmojiAvatar(emoji = spot.spotCategory.emoji, colorIndex = if (spot.spotCategory == SpotCategory.AVOID) 4 else 2)
+            EmojiAvatar(
+                emoji = spot.spotCategory.emoji,
+                colorIndex = if (spot.spotCategory == SpotCategory.AVOID) 4 else 2,
+                showEmojiOnly = true
+            )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(

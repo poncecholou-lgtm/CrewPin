@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoGraph
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -106,13 +107,13 @@ private val BINGO_LINES = listOf(
     listOf(0, 4, 8), listOf(2, 4, 6)
 )
 
-private fun parseCheckedBingo(csv: String): Set<Int> =
+internal fun parseCheckedBingo(csv: String): Set<Int> =
     csv.split(",").mapNotNull { it.trim().toIntOrNull() }.filter { it in 0..8 }.toSet()
 
 private fun hasCompletedBingo(checked: Set<Int>): Boolean =
     BINGO_LINES.any { line -> line.all { it in checked } }
 
-private fun todayPrompt(): String {
+internal fun todayPrompt(): String {
     val dayOfYear = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)
     return DAILY_PROMPTS[dayOfYear % DAILY_PROMPTS.size]
 }
@@ -567,6 +568,77 @@ fun QuickJumpDialog(
                         action = {
                             viewModel.loadChillStation(station.id, station.query)
                             onNavigateRoute(ROUTE_HANGOUT)
+                            onDismiss()
+                        }
+                    )
+                )
+            }
+            // Vault items (Notes, Memories, Quotes, Memes, Capsules)
+            uiState.crewNotes.take(10).forEach { note ->
+                add(
+                    QuickJumpEntry(
+                        section = "Vault · Note",
+                        title = note.content,
+                        subtitle = note.senderName,
+                        icon = Icons.Default.AutoAwesome,
+                        action = {
+                            onNavigateRoute(ROUTE_VAULT)
+                            onDismiss()
+                        }
+                    )
+                )
+            }
+            uiState.memories.take(10).forEach { mem ->
+                add(
+                    QuickJumpEntry(
+                        section = "Vault · Memory",
+                        title = mem.title,
+                        subtitle = mem.locationLabel.ifBlank { mem.story.take(40) },
+                        icon = Icons.Default.AutoAwesome,
+                        action = {
+                            onNavigateRoute(ROUTE_VAULT)
+                            onDismiss()
+                        }
+                    )
+                )
+            }
+            uiState.quotes.take(10).forEach { quote ->
+                add(
+                    QuickJumpEntry(
+                        section = "Vault · Quote",
+                        title = quote.quoteText,
+                        subtitle = quote.speakerName,
+                        icon = Icons.Default.AutoAwesome,
+                        action = {
+                            onNavigateRoute(ROUTE_VAULT)
+                            onDismiss()
+                        }
+                    )
+                )
+            }
+            uiState.jokes.take(10).forEach { joke ->
+                add(
+                    QuickJumpEntry(
+                        section = "Vault · Meme",
+                        title = joke.title,
+                        subtitle = joke.startedBy,
+                        icon = Icons.Default.AutoAwesome,
+                        action = {
+                            onNavigateRoute(ROUTE_VAULT)
+                            onDismiss()
+                        }
+                    )
+                )
+            }
+            uiState.capsules.take(10).forEach { cap ->
+                add(
+                    QuickJumpEntry(
+                        section = "Vault · Capsule",
+                        title = cap.title,
+                        subtitle = cap.createdBy,
+                        icon = Icons.Default.AutoAwesome,
+                        action = {
+                            onNavigateRoute(ROUTE_VAULT)
                             onDismiss()
                         }
                     )

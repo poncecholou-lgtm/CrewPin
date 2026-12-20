@@ -14,9 +14,12 @@ import com.example.data.music.MusicSearchRepository
 import com.example.data.music.MusicSearchResult
 import com.example.data.music.PreviewPlayerState
 import com.example.data.music.SoundtripAudioPlayer
+import com.example.data.music.SpotifyAccessDeniedException
 import com.example.data.music.SpotifyAuthService
 import com.example.data.music.SpotifyNowPlayingTrack
+import com.example.data.music.SpotifyRateLimitedException
 import com.example.data.music.SpotifyTokenSession
+import com.example.data.music.SpotifyTokenVault
 import com.example.data.music.SpotifyUnauthorizedException
 import com.example.data.prefs.AppBackgroundStyle
 import com.example.data.prefs.AppThemeMode
@@ -47,6 +50,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Currency
 import java.util.Locale
+
+const val NOTES_TTL_MS = 24L * 60L * 60L * 1000L
 
 data class CrewPinUiState(
     val isLoading: Boolean = true,
@@ -114,39 +119,57 @@ data class CrewPinUiState(
         get() = isCrewOwner || (activeCrew?.adminUids?.contains(currentUserId) == true)
 
     val crewNotes: List<CrewMessageEntity>
-        get() = chatMessages
-            .filter { it.refLabel.startsWith("NOTE:") }
-            .sortedByDescending { it.createdAtMs }
+        get() {
+            val cutoff = System.currentTimeMillis() - NOTES_TTL_MS
+            return chatMessages
+                .filter { it.refLabel.startsWith("NOTE:") && it.createdAtMs >= cutoff }
+                .sortedByDescending { it.createdAtMs }
+        }
 
     val visibleChatMessages: List<CrewMessageEntity>
         get() = chatMessages.filterNot { it.refLabel.startsWith("STATUS:") }
 
     val memberPresences: List<CrewMemberPresence>
         get() {
+            val cutoff = System.currentTimeMillis() - NOTES_TTL_MS
             val latestByMember = chatMessages
-                .filter { it.refLabel.startsWith("STATUS:") }
+                .filter { it.refLabel.startsWith("STATUS:") && it.createdAtMs >= cutoff }
                 .groupBy { it.senderName }
                 .mapValues { (_, msgs) -> msgs.maxByOrNull { it.createdAtMs } }
 
             return memberNames.map { name ->
                 val isMe = name == settings.myName
                 val latestStatusMsg = latestByMember[name]
-                val parsedFromMsg = latestStatusMsg?.refLabel
+                val rawStatusKey = latestStatusMsg?.refLabel
                     ?.removePrefix("STATUS:")
-                    ?.let { key -> PresenceStatus.entries.firstOrNull { it.name == key } }
+                    ?.substringBefore("|")
+                val rawArtwork = latestStatusMsg?.refLabel
+                    ?.takeIf { it.startsWith("STATUS:") && it.contains("|") }
+                    ?.substringAfter("|")
+                    ?.trim()
+                    ?.takeIf { it.startsWith("https://", ignoreCase = true) }
+                val isLastPlayedStatus = rawStatusKey == "LAST_PLAYED"
+                val parsedFromMsg = when (rawStatusKey) {
+                    "LAST_PLAYED" -> PresenceStatus.LISTENING
+                    else -> rawStatusKey?.let { key -> PresenceStatus.entries.firstOrNull { it.name == key } }
+                }
                 val friend = friends.firstOrNull { it.name == name }
 
                 if (isMe) {
+                    val myBubble = settings.noteBubble.ifBlank {
+                        latestStatusMsg?.content ?: settings.presenceStatus.hint
+                    }
+                    val myIsLastPlayed = myBubble.startsWith("Last played:", ignoreCase = true) || isLastPlayedStatus
                     CrewMemberPresence(
                         userId = currentUserId,
                         name = name,
                         emoji = settings.myEmoji,
                         photoUri = settings.profilePhotoUri.takeIf { it.isNotBlank() },
                         status = settings.presenceStatus,
-                        thoughtBubble = settings.noteBubble.ifBlank {
-                            latestStatusMsg?.content ?: settings.presenceStatus.hint
-                        },
-                        updatedAtMs = latestStatusMsg?.createdAtMs ?: 0L
+                        thoughtBubble = myBubble,
+                        updatedAtMs = latestStatusMsg?.createdAtMs ?: 0L,
+                        artworkUrl = if (settings.presenceStatus == PresenceStatus.LISTENING || myIsLastPlayed) rawArtwork else null,
+                        isLastPlayed = myIsLastPlayed
                     )
                 } else {
                     val resolvedStatus = parsedFromMsg ?: PresenceStatus.ONLINE
@@ -154,16 +177,20 @@ data class CrewPinUiState(
                         ?: chatMessages.lastOrNull { it.senderName == name && it.userId.isNotBlank() }?.userId
                         ?: friend?.id
                         ?: ""
+                    val resolvedBubble = latestStatusMsg?.content?.takeIf { it.isNotBlank() }
+                        ?: friend?.roleTag?.takeIf { it.isNotBlank() }
+                        ?: resolvedStatus.hint
+                    val otherIsLastPlayed = isLastPlayedStatus || resolvedBubble.startsWith("Last played:", ignoreCase = true)
                     CrewMemberPresence(
                         userId = resolvedUid,
                         name = name,
                         emoji = friend?.emoji ?: latestStatusMsg?.senderEmoji ?: "😄",
                         photoUri = null,
                         status = resolvedStatus,
-                        thoughtBubble = latestStatusMsg?.content?.takeIf { it.isNotBlank() }
-                            ?: friend?.roleTag?.takeIf { it.isNotBlank() }
-                            ?: resolvedStatus.hint,
-                        updatedAtMs = latestStatusMsg?.createdAtMs ?: 0L
+                        thoughtBubble = resolvedBubble,
+                        updatedAtMs = latestStatusMsg?.createdAtMs ?: 0L,
+                        artworkUrl = rawArtwork,
+                        isLastPlayed = otherIsLastPlayed
                     )
                 }
             }
@@ -177,7 +204,9 @@ data class CrewMemberPresence(
     val photoUri: String?,
     val status: PresenceStatus,
     val thoughtBubble: String,
-    val updatedAtMs: Long
+    val updatedAtMs: Long,
+    val artworkUrl: String? = null,
+    val isLastPlayed: Boolean = false
 )
 
 data class MusicSearchUiState(
@@ -228,6 +257,9 @@ data class SpotifyAuthUiState(
     val profileUrl: String = "",
     val autoStreamSync: Boolean = true,
     val currentlyPlaying: SpotifyNowPlayingTrack? = null,
+    val lastPlayedTrack: SpotifyNowPlayingTrack? = null,
+    val isLastPlayedDimmed: Boolean = false,
+    val showStoppedListeningSheet: Boolean = false,
     val recentTracks: List<MusicSearchResult> = emptyList(),
     val statusNote: String? = null
 )
@@ -250,11 +282,14 @@ class CrewPinViewModel(
     private val prefsRepo: CrewPreferencesRepository? = null,
     private val musicRepository: MusicSearchRepository = MusicSearchRepository(),
     private val audioPlayer: SoundtripAudioPlayer = SoundtripAudioPlayer(),
-    private val spotifyAuthService: SpotifyAuthService = SpotifyAuthService()
+    private val spotifyAuthService: SpotifyAuthService = SpotifyAuthService(),
+    private val spotifyTokenVault: SpotifyTokenVault? = null
 ) : ViewModel() {
 
     private val isGuestMode: Boolean = guestStore != null
     private val snackbarFlow = MutableStateFlow<String?>(null)
+    private val _pendingUndoMessage = MutableStateFlow<CrewMessageEntity?>(null)
+    val pendingUndoMessage: StateFlow<CrewMessageEntity?> = _pendingUndoMessage.asStateFlow()
     private val errorFlow = MutableStateFlow<String?>(null)
     private val selectedCrewIdFlow = MutableStateFlow<String?>(null)
     private val isBootstrappingFlow = MutableStateFlow(!isGuestMode)
@@ -293,6 +328,11 @@ class CrewPinViewModel(
     private var inMemoryPkceVerifier: String = ""
     private var inMemoryPkceState: String = ""
     private var lastAutoBroadcastSpotifyKey: String? = null
+    private var lastActiveSpotifyTrack: SpotifyNowPlayingTrack? = null
+    private var spotifyStoppedAtMs: Long? = null
+    private var spotifyBackoffDelayMs: Long = 20_000L
+    private var spotifyPausedDueToAccessDenied: Boolean = false
+    private var isAppForeground: Boolean = true
     private var spotifyPollJob: Job? = null
 
     private var appContext: Context? = null
@@ -426,6 +466,7 @@ class CrewPinViewModel(
             myName = profile?.displayName ?: initialDisplayName.ifBlank { "You" },
             myEmoji = profile?.emoji ?: "😎",
             profilePhotoUri = ax.profilePhotoUri,
+            defaultAvatarChoice = ax.defaultAvatarChoice,
             bio = ax.bio,
             statusLine = ax.statusLine,
             presenceStatus = ax.presenceStatus,
@@ -529,6 +570,7 @@ class CrewPinViewModel(
                     )
                     appSettingsFlow.value = AppSettingsSlice(
                         profilePhotoUri = prefs.profilePhotoUri,
+                        defaultAvatarChoice = prefs.defaultAvatarChoice,
                         bio = prefs.bio,
                         statusLine = prefs.statusLine,
                         presenceStatus = prefs.presenceStatus,
@@ -561,16 +603,15 @@ class CrewPinViewModel(
                 }
             }
             viewModelScope.launch {
-                prefsRepo.spotifyAuthFlow.collect { session ->
-                    spotifyTokenSession = session
+                val vaulted = spotifyTokenVault?.loadSession()
+                if (vaulted != null && vaulted.isConnected) {
+                    spotifyTokenSession = vaulted
                     _spotifyAuthState.update {
                         it.copy(
                             isConfigured = spotifyAuthService.isConfigured(),
-                            isConnected = session.isConnected,
-                            displayName = session.displayName,
-                            profileUrl = session.profileUrl,
-                            currentlyPlaying = if (session.isConnected) it.currentlyPlaying else null,
-                            recentTracks = if (session.isConnected) it.recentTracks else emptyList()
+                            isConnected = true,
+                            displayName = vaulted.displayName,
+                            profileUrl = vaulted.profileUrl
                         )
                     }
                     restartSpotifySyncLoop()
@@ -757,10 +798,15 @@ class CrewPinViewModel(
         bio: String,
         statusLine: String,
         pickedPhotoUri: String?,
-        clearPhoto: Boolean
+        clearPhoto: Boolean,
+        defaultAvatarChoice: String? = null
     ) {
         val cleanBio = bio.trim().take(160)
         val cleanStatus = statusLine.trim().ifBlank { "Down to hang!" }.take(60)
+        val resolvedChoice = (defaultAvatarChoice ?: appSettingsFlow.value.defaultAvatarChoice)
+            .trim()
+            .lowercase()
+            .takeIf { it == "blue" || it == "purple" } ?: ""
         updateCrewSettings(crewName, myName, myEmoji, currency)
 
         viewModelScope.launch {
@@ -777,6 +823,7 @@ class CrewPinViewModel(
             appSettingsFlow.update {
                 it.copy(
                     profilePhotoUri = resolvedPhoto,
+                    defaultAvatarChoice = resolvedChoice,
                     bio = cleanBio,
                     statusLine = cleanStatus
                 )
@@ -784,16 +831,22 @@ class CrewPinViewModel(
             prefsRepo?.updateAccountExtras(
                 profilePhotoUri = resolvedPhoto,
                 bio = cleanBio,
-                statusLine = cleanStatus
+                statusLine = cleanStatus,
+                defaultAvatarChoice = resolvedChoice
             )
             snackbarFlow.value = "Account & profile updated"
         }
     }
 
-    fun updatePresenceStatus(status: PresenceStatus, thoughtBubble: String) {
+    fun updatePresenceStatus(
+        status: PresenceStatus,
+        thoughtBubble: String,
+        silent: Boolean = false,
+        customRefOverride: String? = null
+    ) {
         val cleanThought = thoughtBubble.trim().take(120)
         val broadcastText = cleanThought.ifBlank { status.hint }
-        val statusRef = "STATUS:${status.name}"
+        val statusRef = customRefOverride ?: "STATUS:${status.name}"
         appSettingsFlow.update {
             it.copy(
                 presenceStatus = status,
@@ -808,7 +861,9 @@ class CrewPinViewModel(
         val s = uiState.value.settings
         guestStore?.let { store ->
             store.postChat(s.myName, s.myEmoji, broadcastText, ChatKind.TEXT, statusRef)
-            snackbarFlow.value = "Status updated to ${status.emoji} ${status.label}"
+            if (!silent) {
+                snackbarFlow.value = "Status updated to ${status.label}"
+            }
             return
         }
         val crewId = uiState.value.activeCrew?.id
@@ -818,7 +873,72 @@ class CrewPinViewModel(
                 repo.postChatMessage(crewId, s.myName, s.myEmoji, broadcastText, ChatKind.TEXT, statusRef)
             }
         }
-        snackbarFlow.value = "Status updated to ${status.emoji} ${status.label}"
+        if (!silent) {
+            snackbarFlow.value = "Status updated to ${status.label}"
+        }
+    }
+
+    fun clearMyActiveNote() {
+        lastAutoBroadcastSpotifyKey = null
+        lastActiveSpotifyTrack = null
+        spotifyStoppedAtMs = null
+        _spotifyAuthState.update {
+            it.copy(
+                isLastPlayedDimmed = false,
+                showStoppedListeningSheet = false,
+                lastPlayedTrack = null
+            )
+        }
+        updatePresenceStatus(PresenceStatus.ONLINE, "", silent = true)
+        snackbarFlow.value = "Note deleted"
+    }
+
+    fun dismissStoppedListeningSheet() {
+        _spotifyAuthState.update { it.copy(showStoppedListeningSheet = false) }
+    }
+
+    fun setAppForeground(foreground: Boolean) {
+        if (isAppForeground == foreground) return
+        isAppForeground = foreground
+        if (foreground) {
+            restartSpotifySyncLoop()
+        } else {
+            spotifyPollJob?.cancel()
+            spotifyPollJob = null
+        }
+    }
+
+    /**
+     * Unified 24-hour Note rule: updates the user's active note bubble AND posts a matching
+     * NOTE entry to Chat & Vault, showing a single accurate confirmation toast.
+     */
+    fun shareNote(
+        category: String,
+        content: String,
+        authorName: String,
+        status: PresenceStatus
+    ) {
+        val cleanContent = content.trim().take(120)
+        if (cleanContent.isBlank()) return
+        val cleanCat = category.trim().ifBlank { "Life" }.take(24)
+        updatePresenceStatus(status = status, thoughtBubble = cleanContent, silent = true)
+        val refLabel = "NOTE:$cleanCat"
+        val sender = authorName.ifBlank { uiState.value.settings.myName }
+        val emoji = emojiForMember(sender)
+        val toastMsg = "Note shared with crew (24h)"
+        guestStore?.let {
+            it.postChat(sender, emoji, cleanContent, ChatKind.TEXT, refLabel)
+            snackbarFlow.value = toastMsg
+            return
+        }
+        val crewId = activeCrewIdOrWarn() ?: return
+        val repo = repository ?: return
+        viewModelScope.launch {
+            reportResult(
+                repo.postChatMessage(crewId, sender, emoji, cleanContent, ChatKind.TEXT, refLabel),
+                toastMsg
+            )
+        }
     }
 
     fun postCrewNote(category: String, content: String, authorName: String) {
@@ -830,7 +950,7 @@ class CrewPinViewModel(
         val emoji = emojiForMember(sender)
         guestStore?.let {
             it.postChat(sender, emoji, cleanContent, ChatKind.TEXT, refLabel)
-            snackbarFlow.value = "Posted note to crew!"
+            snackbarFlow.value = "Note shared with crew (24h)"
             return
         }
         val crewId = activeCrewIdOrWarn() ?: return
@@ -838,7 +958,7 @@ class CrewPinViewModel(
         viewModelScope.launch {
             reportResult(
                 repo.postChatMessage(crewId, sender, emoji, cleanContent, ChatKind.TEXT, refLabel),
-                "Posted note to crew!"
+                "Note shared with crew (24h)"
             )
         }
     }
@@ -1226,7 +1346,7 @@ class CrewPinViewModel(
         inMemoryPkceVerifier = verifier
         inMemoryPkceState = state
         viewModelScope.launch {
-            prefsRepo?.saveSpotifyPkcePending(verifier, state)
+            spotifyTokenVault?.savePkcePending(verifier, state)
             spotifyAuthService.launchSpotifyAuth(context, verifier, state)
                 .onFailure { err ->
                     snackbarFlow.value = err.localizedMessage ?: "Could not open Spotify sign-in"
@@ -1246,7 +1366,7 @@ class CrewPinViewModel(
 
         _spotifyAuthState.update { it.copy(isAuthorizing = true, statusNote = null) }
         viewModelScope.launch {
-            val (storedVerifier, storedState) = prefsRepo?.consumeSpotifyPkcePending() ?: ("" to "")
+            val (storedVerifier, storedState) = spotifyTokenVault?.consumePkcePending() ?: ("" to "")
             val verifier = storedVerifier.ifBlank { inMemoryPkceVerifier }
             val expectedState = storedState.ifBlank { inMemoryPkceState }
             inMemoryPkceVerifier = ""
@@ -1269,8 +1389,11 @@ class CrewPinViewModel(
                         profileUrl = profile?.profileUrl.orEmpty()
                     )
                     spotifyTokenSession = fullSession
-                    prefsRepo?.saveSpotifySession(fullSession)
-                    if (!fullSession.profileUrl.isNullOrBlank()) {
+                    spotifyPausedDueToAccessDenied = false
+                    spotifyBackoffDelayMs = 20_000L
+                    spotifyTokenVault?.saveSession(fullSession)
+                    prefsRepo?.saveSpotifyProfileMeta(fullSession.userId, fullSession.displayName, fullSession.profileUrl)
+                    if (fullSession.profileUrl.isNotBlank()) {
                         musicProfileFlow.update { it.copy(spotifyAccount = fullSession.profileUrl) }
                     }
                     _spotifyAuthState.update {
@@ -1283,19 +1406,19 @@ class CrewPinViewModel(
                             statusNote = "Connected as ${fullSession.displayName}"
                         )
                     }
-                    snackbarFlow.value = "Connected Spotify as ${fullSession.displayName}!"
-                    loadSpotifyRecentTracks()
+                    snackbarFlow.value = "Connected Spotify as ${fullSession.displayName}"
                     pollSpotifyPlaybackOnce(autoBroadcast = _spotifyAuthState.value.autoStreamSync, showFeedback = false)
                     restartSpotifySyncLoop()
                 }
                 .onFailure { failure ->
-                    _spotifyAuthState.update {
-                        it.copy(
-                            isAuthorizing = false,
-                            statusNote = failure.localizedMessage ?: "Couldn't complete Spotify sign-in"
-                        )
+                    val friendly = when (failure) {
+                        is SpotifyAccessDeniedException -> failure.message
+                        else -> failure.localizedMessage ?: "Couldn't complete Spotify sign-in"
                     }
-                    snackbarFlow.value = failure.localizedMessage ?: "Couldn't connect Spotify"
+                    _spotifyAuthState.update {
+                        it.copy(isAuthorizing = false, statusNote = friendly)
+                    }
+                    snackbarFlow.value = friendly ?: "Couldn't connect Spotify"
                 }
         }
     }
@@ -1304,6 +1427,10 @@ class CrewPinViewModel(
         spotifyPollJob?.cancel()
         spotifyPollJob = null
         lastAutoBroadcastSpotifyKey = null
+        lastActiveSpotifyTrack = null
+        spotifyStoppedAtMs = null
+        spotifyPausedDueToAccessDenied = false
+        spotifyBackoffDelayMs = 20_000L
         spotifyTokenSession = SpotifyTokenSession("", "", 0L)
         _spotifyAuthState.update {
             it.copy(
@@ -1312,29 +1439,52 @@ class CrewPinViewModel(
                 displayName = "",
                 profileUrl = "",
                 currentlyPlaying = null,
+                lastPlayedTrack = null,
+                isLastPlayedDimmed = false,
+                showStoppedListeningSheet = false,
                 recentTracks = emptyList(),
                 statusNote = null
             )
         }
         viewModelScope.launch {
+            spotifyTokenVault?.clearSession()
             prefsRepo?.clearSpotifySession()
+        }
+        val currentNote = uiState.value.settings.noteBubble
+        if (currentNote.startsWith("Listening now:", ignoreCase = true) ||
+            currentNote.startsWith("Last played:", ignoreCase = true) ||
+            currentNote.contains("🎵 ")
+        ) {
+            updatePresenceStatus(PresenceStatus.ONLINE, "", silent = true)
         }
         snackbarFlow.value = "Disconnected Spotify"
     }
 
     fun setSpotifyAutoStreamSync(enabled: Boolean) {
-        _spotifyAuthState.update { it.copy(autoStreamSync = enabled) }
+        spotifyPausedDueToAccessDenied = false
+        _spotifyAuthState.update {
+            it.copy(
+                autoStreamSync = enabled,
+                statusNote = if (enabled) it.statusNote else "Listening note sharing is paused."
+            )
+        }
         viewModelScope.launch {
             prefsRepo?.setSpotifyAutoStreamSync(enabled)
+        }
+        if (!enabled) {
+            spotifyStoppedAtMs = null
+            lastAutoBroadcastSpotifyKey = null
         }
         restartSpotifySyncLoop()
     }
 
     fun refreshSpotifyNowPlaying(manual: Boolean = true) {
         if (!spotifyTokenSession.isConnected) {
-            if (manual) snackbarFlow.value = "Connect Spotify first to sync what you're listening to"
+            if (manual) snackbarFlow.value = "Connect Spotify first to share what you're listening to"
             return
         }
+        spotifyPausedDueToAccessDenied = false
+        spotifyBackoffDelayMs = 20_000L
         viewModelScope.launch {
             pollSpotifyPlaybackOnce(autoBroadcast = _spotifyAuthState.value.autoStreamSync, showFeedback = manual)
         }
@@ -1342,13 +1492,15 @@ class CrewPinViewModel(
 
     private fun restartSpotifySyncLoop() {
         spotifyPollJob?.cancel()
-        if (!spotifyTokenSession.isConnected) return
+        spotifyPollJob = null
+        if (!spotifyTokenSession.isConnected || !isAppForeground || !_spotifyAuthState.value.autoStreamSync || spotifyPausedDueToAccessDenied) {
+            return
+        }
         spotifyPollJob = viewModelScope.launch {
-            loadSpotifyRecentTracks()
-            while (isActive && spotifyTokenSession.isConnected) {
-                pollSpotifyPlaybackOnce(autoBroadcast = _spotifyAuthState.value.autoStreamSync, showFeedback = false)
-                if (!_spotifyAuthState.value.autoStreamSync) break
-                delay(8_000L)
+            while (isActive && spotifyTokenSession.isConnected && isAppForeground && _spotifyAuthState.value.autoStreamSync && !spotifyPausedDueToAccessDenied) {
+                pollSpotifyPlaybackOnce(autoBroadcast = true, showFeedback = false)
+                val waitMs = spotifyBackoffDelayMs.coerceAtLeast(20_000L)
+                delay(waitMs)
             }
         }
     }
@@ -1364,20 +1516,8 @@ class CrewPinViewModel(
             profileUrl = current.profileUrl
         )
         spotifyTokenSession = merged
-        prefsRepo?.saveSpotifySession(merged)
+        spotifyTokenVault?.saveSession(merged)
         return merged.accessToken
-    }
-
-    private suspend fun loadSpotifyRecentTracks() {
-        val token = ensureValidSpotifyToken() ?: return
-        val recentResult = spotifyAuthService.fetchRecentlyPlayed(token, limit = 10)
-        val tracks = if (recentResult.exceptionOrNull() is SpotifyUnauthorizedException) {
-            val fresh = ensureValidSpotifyToken(forceRefresh = true) ?: return
-            spotifyAuthService.fetchRecentlyPlayed(fresh, limit = 10).getOrNull()
-        } else {
-            recentResult.getOrNull()
-        } ?: return
-        _spotifyAuthState.update { it.copy(recentTracks = tracks) }
     }
 
     private suspend fun pollSpotifyPlaybackOnce(autoBroadcast: Boolean, showFeedback: Boolean = false) {
@@ -1390,24 +1530,79 @@ class CrewPinViewModel(
             } else res
         }
         result.onSuccess { track ->
-            _spotifyAuthState.update { it.copy(isSyncing = false, currentlyPlaying = track) }
-            if (track != null && track.isPlaying && autoBroadcast) {
-                val key = "${track.trackId}|${track.title}|${track.artist}"
-                if (key != lastAutoBroadcastSpotifyKey || showFeedback) {
-                    lastAutoBroadcastSpotifyKey = key
-                    broadcastSpotifyTrackAutomatically(track, showFeedback)
+            spotifyBackoffDelayMs = 20_000L
+            if (track != null && track.isPlaying) {
+                spotifyStoppedAtMs = null
+                lastActiveSpotifyTrack = track
+                _spotifyAuthState.update {
+                    it.copy(
+                        isSyncing = false,
+                        currentlyPlaying = track,
+                        lastPlayedTrack = track,
+                        isLastPlayedDimmed = false,
+                        showStoppedListeningSheet = false,
+                        statusNote = null
+                    )
                 }
-            } else if (showFeedback) {
-                snackbarFlow.value = if (track == null) {
-                    "Nothing playing on Spotify right now — start a song in Spotify!"
-                } else {
-                    "Spotify is paused on \"${track.title}\""
+                if (autoBroadcast) {
+                    val key = "PLAYING|${track.trackId}|${track.title}|${track.artist}"
+                    // Only write to Firebase when the track actually changes (or manual feedback)
+                    if (key != lastAutoBroadcastSpotifyKey || showFeedback) {
+                        lastAutoBroadcastSpotifyKey = key
+                        broadcastSpotifyTrackAutomatically(track, showFeedback)
+                    }
+                }
+            } else {
+                // 204 (nothing playing) or paused: wait 2 minutes before dimming to "Last played"
+                _spotifyAuthState.update { it.copy(isSyncing = false, currentlyPlaying = track) }
+                val previous = lastActiveSpotifyTrack
+                if (autoBroadcast && previous != null) {
+                    val now = System.currentTimeMillis()
+                    val stoppedSince = spotifyStoppedAtMs ?: now.also { spotifyStoppedAtMs = it }
+                    val elapsedMs = now - stoppedSince
+                    val lastPlayedKey = "LAST_PLAYED|${previous.trackId}|${previous.title}|${previous.artist}"
+                    if (elapsedMs >= 120_000L && lastAutoBroadcastSpotifyKey != lastPlayedKey) {
+                        lastAutoBroadcastSpotifyKey = lastPlayedKey
+                        val safeArt = previous.artworkUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }
+                        val ref = if (safeArt != null) "STATUS:LAST_PLAYED|$safeArt" else "STATUS:LAST_PLAYED"
+                        val text = "Last played: ${previous.title}, ${previous.artist}".take(120)
+                        updatePresenceStatus(PresenceStatus.LISTENING, text, silent = true, customRefOverride = ref)
+                        _spotifyAuthState.update {
+                            it.copy(
+                                isLastPlayedDimmed = true,
+                                showStoppedListeningSheet = true
+                            )
+                        }
+                    }
+                } else if (showFeedback) {
+                    snackbarFlow.value = if (track == null) {
+                        "Nothing playing on Spotify right now."
+                    } else {
+                        "Spotify is paused on \"${track.title}\"."
+                    }
                 }
             }
         }.onFailure { err ->
-            _spotifyAuthState.update { it.copy(isSyncing = false) }
-            if (showFeedback) {
-                snackbarFlow.value = err.localizedMessage ?: "Couldn't read Spotify playback"
+            when (err) {
+                is SpotifyRateLimitedException -> {
+                    spotifyBackoffDelayMs = (err.retryAfterSeconds * 1000L).coerceAtLeast(20_000L)
+                    _spotifyAuthState.update {
+                        it.copy(isSyncing = false, statusNote = err.message)
+                    }
+                }
+                is SpotifyAccessDeniedException -> {
+                    spotifyPausedDueToAccessDenied = true
+                    _spotifyAuthState.update {
+                        it.copy(isSyncing = false, statusNote = err.message)
+                    }
+                    if (showFeedback) snackbarFlow.value = err.message
+                }
+                else -> {
+                    _spotifyAuthState.update { it.copy(isSyncing = false) }
+                    if (showFeedback) {
+                        snackbarFlow.value = err.localizedMessage ?: "Couldn't read Spotify playback"
+                    }
+                }
             }
         }
     }
@@ -1417,6 +1612,14 @@ class CrewPinViewModel(
         if (resolved != null) {
             cacheTrackMetadata(track.title, track.artist, resolved.copy(artworkUrl = track.artworkUrl ?: resolved.artworkUrl))
         }
+
+        // Write clean "Listening now: Song, Artist" note + safe https artwork URL to Firebase
+        val updatedNote = "Listening now: ${track.title}, ${track.artist}".take(120)
+        val safeArt = track.artworkUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }
+        val statusRef = if (safeArt != null) "STATUS:LISTENING|$safeArt" else "STATUS:LISTENING"
+        updatePresenceStatus(PresenceStatus.LISTENING, updatedNote, silent = true, customRefOverride = statusRef)
+
+        // 2. Broadcast to Soundtrip queue
         val sender = uiState.value.settings.myName
         _liveStreamState.update { it.copy(currentStreamerName = sender) }
         val existing = uiState.value.jamTracks.firstOrNull {
@@ -1467,8 +1670,30 @@ class CrewPinViewModel(
             }
         }
         if (showFeedback) {
-            snackbarFlow.value = "Synced \"${track.title}\" from Spotify!"
+            snackbarFlow.value = "Synced \"${track.title}\" to your Note & Soundtrip!"
         }
+    }
+
+    fun syncSpotifyTrackToNoteNow() {
+        val track = _spotifyAuthState.value.currentlyPlaying
+        if (track == null || !track.isPlaying) {
+            refreshSpotifyNowPlaying(manual = true)
+            return
+        }
+        val currentNote = uiState.value.settings.noteBubble
+        val currentCustomNote = when {
+            currentNote.contains(" • 🎵 ") -> currentNote.substringBefore(" • 🎵 ").trim()
+            currentNote.startsWith("🎵 ") -> ""
+            else -> currentNote.trim()
+        }
+        val songTag = "🎵 ${track.title} — ${track.artist}"
+        val updatedNote = if (currentCustomNote.isNotBlank()) {
+            "$currentCustomNote • $songTag".take(120)
+        } else {
+            songTag.take(120)
+        }
+        updatePresenceStatus(PresenceStatus.LISTENING, updatedNote)
+        snackbarFlow.value = "Synced \"${track.title}\" to your Note!"
     }
 
     fun loadNoteSongSuggestions() {
@@ -2303,6 +2528,10 @@ class CrewPinViewModel(
     }
 
     fun deleteChatMessage(id: String) {
+        val snapshot = uiState.value.chatMessages.firstOrNull { it.id == id }
+        if (snapshot != null) {
+            _pendingUndoMessage.value = snapshot
+        }
         guestStore?.let {
             it.deleteChatMessage(id)
             snackbarFlow.value = "Message deleted"
@@ -2311,6 +2540,29 @@ class CrewPinViewModel(
         val crewId = activeCrewIdOrWarn() ?: return
         val repo = repository ?: return
         viewModelScope.launch { reportResult(repo.deleteChatMessage(crewId, id), "Message deleted") }
+    }
+
+    fun undoDeleteChatMessage() {
+        val msg = _pendingUndoMessage.value ?: return
+        _pendingUndoMessage.value = null
+        guestStore?.let {
+            it.restoreChatMessage(msg)
+            snackbarFlow.value = "Restored"
+            return
+        }
+        val crewId = activeCrewIdOrWarn() ?: return
+        val repo = repository ?: return
+        val kind = ChatKind.entries.firstOrNull { it.name == msg.kind } ?: ChatKind.TEXT
+        viewModelScope.launch {
+            reportResult(
+                repo.postChatMessage(crewId, msg.senderName, msg.senderEmoji, msg.content, kind, msg.refLabel),
+                "Restored"
+            )
+        }
+    }
+
+    fun clearPendingUndo() {
+        _pendingUndoMessage.value = null
     }
 
     fun addExpense(title: String, paidBy: String, amount: Double, splitAmong: List<String>, linkedPlace: String) {
@@ -2374,6 +2626,7 @@ class CrewPinViewModel(
 
     private data class AppSettingsSlice(
         val profilePhotoUri: String = "",
+        val defaultAvatarChoice: String = "",
         val bio: String = "",
         val statusLine: String = "Down to hang!",
         val presenceStatus: PresenceStatus = PresenceStatus.ONLINE,

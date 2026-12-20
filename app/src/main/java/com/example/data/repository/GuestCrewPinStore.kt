@@ -546,6 +546,11 @@ class GuestCrewPinStore(defaultCurrency: String) {
 
     fun deleteChatMessage(id: String) = _messages.update { list -> list.filterNot { it.id == id } }
 
+    fun restoreChatMessage(message: CrewMessageEntity) = _messages.update { list ->
+        if (list.any { it.id == message.id }) list
+        else (list + message).sortedBy { it.createdAtMs }
+    }
+
     fun addExpense(title: String, paidBy: String, paidByEmoji: String, amount: Double, splitAmong: List<String>, linkedPlace: String, currencySymbol: String) {
         _expenses.update { list ->
             listOf(ExpenseEntity(newId("ex"), GUEST_USER_ID, title.trim(), paidBy, amount, splitAmong, linkedPlace.trim(), ts(0), ts(0))) + list

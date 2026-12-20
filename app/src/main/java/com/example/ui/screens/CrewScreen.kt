@@ -23,29 +23,44 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -62,21 +77,21 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
-import com.example.data.firebase.signOut
 import com.example.data.local.FriendEntity
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
 import com.example.ui.theme.ElectricSky
-import com.example.ui.theme.GoldenAmber
-import com.example.ui.theme.LavenderPop
-import com.example.ui.theme.MintPulse
 import com.example.ui.theme.SunsetCoral
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -99,8 +114,25 @@ fun CrewScreen(
     var showExpenseDialog by remember { mutableStateOf(false) }
     var showCreateCrewDialog by remember { mutableStateOf(false) }
     var showJoinCrewDialog by remember { mutableStateOf(false) }
+    var showAddCrewChooser by remember { mutableStateOf(false) }
+    var showCrewMenu by remember { mutableStateOf(false) }
     var showAdminDialog by remember { mutableStateOf(false) }
+    var showBingoDialog by remember { mutableStateOf(false) }
+    var showBillDialog by remember { mutableStateOf(false) }
+    var showRecapDialog by remember { mutableStateOf(false) }
     var heldMemberTarget by remember { mutableStateOf<MemberProfileTarget?>(null) }
+
+    val activeCrew = uiState.activeCrew
+    val prompt = remember { todayPrompt() }
+    val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+    val checkedToday = uiState.settings.lastCheckInDay == todayKey
+    val checkedTiles = remember(uiState.settings.bingoCheckedCsv) {
+        parseCheckedBingo(uiState.settings.bingoCheckedCsv)
+    }
+    val onlineCount = remember(uiState.memberPresences, uiState.settings.presenceStatus) {
+        uiState.memberPresences.count { it.status != com.example.data.prefs.PresenceStatus.OFFLINE }
+            .coerceAtLeast(if (uiState.settings.presenceStatus != com.example.data.prefs.PresenceStatus.OFFLINE) 1 else 0)
+    }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -109,433 +141,536 @@ fun CrewScreen(
                 .widthIn(max = 700.dp)
                 .testTag("crew_lazy_column"),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Active Cloud Crew Card
+            // Active crew header + overflow menu (settings/admin/leave live in avatar menu too)
             item {
-                val activeCrew = uiState.activeCrew
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    shape = MaterialTheme.shapes.large
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = activeCrew?.name ?: "No Crew Selected",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${(uiState.friends.size + 1)} members · $onlineCount online",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Box {
+                        IconButton(
+                            onClick = { showCrewMenu = true },
+                            modifier = Modifier.testTag("crew_more_menu_button")
                         ) {
-                            EmojiAvatar(
-                                emoji = uiState.settings.myEmoji,
-                                colorIndex = 0,
-                                size = 50.dp,
-                                photoUri = uiState.settings.profilePhotoUri
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = activeCrew?.name ?: "No Crew Selected",
-                                        style = MaterialTheme.typography.headlineSmall
-                                    )
-                                    if (activeCrew != null) {
-                                        if (uiState.isCrewOwner) {
-                                            TagPill("Creator", GoldenAmber)
-                                        } else if (uiState.isCrewAdmin) {
-                                            TagPill("Admin", ElectricSky)
-                                        }
-                                    }
-                                }
-                                Text(
-                                    text = if (uiState.isGuestMode) {
-                                        "Guest Preview • Local only"
-                                    } else {
-                                        "You: ${uiState.settings.myName}" +
-                                            (activeCrew?.let { " • ${it.memberUids.size} synced" } ?: "")
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (uiState.isGuestMode) GoldenAmber else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            IconButton(
-                                onClick = { showProfileDialog = true },
-                                modifier = Modifier.testTag("edit_crew_profile_button")
-                            ) {
-                                Icon(Icons.Default.Edit, contentDescription = "Edit crew profile")
-                            }
-                            IconButton(
+                            Icon(Icons.Default.MoreHoriz, contentDescription = "Crew options")
+                        }
+                        DropdownMenu(
+                            expanded = showCrewMenu,
+                            onDismissRequest = { showCrewMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Add friend") },
+                                leadingIcon = { Icon(Icons.Default.GroupAdd, contentDescription = null) },
                                 onClick = {
-                                    if (uiState.isGuestMode) onExitGuestMode()
-                                    else signOut(credentialManager, scope)
-                                },
-                                modifier = Modifier.testTag("sign_out_button")
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.Logout,
-                                    contentDescription = if (uiState.isGuestMode) "Exit guest mode" else "Sign out"
+                                    showCrewMenu = false
+                                    showAddFriendDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Edit crew & profile") },
+                                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                onClick = {
+                                    showCrewMenu = false
+                                    showProfileDialog = true
+                                }
+                            )
+                            if (activeCrew != null && uiState.isCrewAdmin) {
+                                DropdownMenuItem(
+                                    text = { Text("Admin controls") },
+                                    leadingIcon = { Icon(Icons.Default.AdminPanelSettings, contentDescription = null) },
+                                    onClick = {
+                                        showCrewMenu = false
+                                        showAdminDialog = true
+                                    }
                                 )
                             }
-                        }
-
-                        if (uiState.isGuestMode) {
-                            OutlinedButton(
-                                onClick = onExitGuestMode,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("guest_sign_in_button")
-                            ) {
-                                Text("Sign in with Google for Live Sync", maxLines = 1)
-                            }
-                        } else if (activeCrew != null) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(Icons.Default.CloudDone, contentDescription = null, tint = MintPulse, modifier = Modifier.size(16.dp))
-                                    Text(
-                                        text = "Invite code: ${activeCrew.inviteCode}",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MintPulse
-                                    )
-                                }
-                                Row {
-                                    IconButton(
-                                        onClick = { clipboard.setText(AnnotatedString(activeCrew.inviteCode)) }
-                                    ) {
-                                        Icon(Icons.Default.ContentCopy, contentDescription = "Copy invite code", modifier = Modifier.size(18.dp))
+                            if (activeCrew != null && !uiState.isCrewOwner) {
+                                DropdownMenuItem(
+                                    text = { Text("Leave crew", color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.Logout,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    },
+                                    onClick = {
+                                        showCrewMenu = false
+                                        viewModel.leaveActiveCrew()
                                     }
-                                    IconButton(
-                                        onClick = {
-                                            CrewShareHelper.shareText(
-                                                context,
-                                                "Join ${activeCrew.name} on CrewPin",
-                                                "Join our live CrewPin group \"${activeCrew.name}\"!\nInvite code: ${activeCrew.inviteCode}"
-                                            )
-                                        }
-                                    ) {
-                                        Icon(Icons.Default.Share, contentDescription = "Share invite code", modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = { showCreateCrewDialog = true },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("create_crew_button")
-                            ) {
-                                Text("New Crew", maxLines = 1)
-                            }
-                            OutlinedButton(
-                                onClick = { showJoinCrewDialog = true },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("join_crew_button")
-                            ) {
-                                Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Join Code", maxLines = 1)
-                            }
-                        }
-
-                        if (activeCrew != null && uiState.isCrewAdmin) {
-                            FilledTonalButton(
-                                onClick = { showAdminDialog = true },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("admin_controls_button")
-                            ) {
-                                Icon(Icons.Default.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Admin Controls", maxLines = 1)
-                            }
-                        }
-
-                        if (uiState.crews.size > 1) {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                uiState.crews.forEach { crew ->
-                                    FilterChip(
-                                        selected = crew.id == activeCrew?.id,
-                                        onClick = { viewModel.selectCrew(crew.id) },
-                                        label = { Text(crew.name, maxLines = 1) }
-                                    )
-                                }
-                            }
-                        }
-
-                        if (activeCrew != null && !uiState.isCrewOwner) {
-                            TextButton(
-                                onClick = { viewModel.leaveActiveCrew() },
-                                modifier = Modifier.align(Alignment.End)
-                            ) {
-                                Text("Leave Crew", color = MaterialTheme.colorScheme.error)
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // Crew Rituals: daily check-in streak, 3x3 hangout bingo, and weekly recap
+            // Single horizontal row of crew switcher chips + "+" button
             item {
-                CrewRitualsCard(
-                    uiState = uiState,
-                    viewModel = viewModel
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    uiState.crews.forEach { crew ->
+                        val selected = crew.id == activeCrew?.id
+                        Surface(
+                            onClick = { viewModel.selectCrew(crew.id) },
+                            shape = RoundedCornerShape(18.dp),
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Text(
+                                text = crew.name,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = { showAddCrewChooser = true },
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("crew_add_chip_button")
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Create or join crew",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
             }
 
-            // Personal Account Card (Profile Picture, Status Vibe, Bio & Music Links)
+            // Invite code box or Guest preview sign-in row
             item {
-                AccountProfileCard(
-                    uiState = uiState,
-                    onEditAccount = { showProfileDialog = true },
-                    onEditMusicProfile = { showMusicConnectDialog = true },
-                    onChangeStatus = { showStatusDialog = true }
-                )
-            }
-
-            if (uiState.activeCrew == null) {
-                item {
+                if (uiState.isGuestMode) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Preview mode",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Local only until you sign in.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onExitGuestMode,
+                                modifier = Modifier.testTag("guest_sign_in_button")
+                            ) {
+                                Text("Sign in to sync", maxLines = 1)
+                            }
+                        }
+                    }
+                } else if (activeCrew != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "INVITE CODE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    letterSpacing = 0.8.sp
+                                )
+                                Text(
+                                    text = activeCrew.inviteCode,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            IconButton(
+                                onClick = { clipboard.setText(AnnotatedString(activeCrew.inviteCode)) }
+                            ) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = "Copy invite code", modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(
+                                onClick = {
+                                    CrewShareHelper.shareText(
+                                        context,
+                                        "Join ${activeCrew.name} on CrewPin",
+                                        "Join our live CrewPin group \"${activeCrew.name}\"!\nInvite code: ${activeCrew.inviteCode}"
+                                    )
+                                }
+                            ) {
+                                Icon(Icons.Default.Share, contentDescription = "Share invite code", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                } else {
                     CrewEmptyCard(
                         icon = Icons.Default.Groups,
-                        title = "Start or Join Your Crew",
-                        subtitle = "Create a private cloud crew to get a shareable invite code, or join your friends' crew right away so your map, vault, jams, movies, and chat sync live.",
-                        ctaLabel = "Create First Crew",
+                        title = "No crew yet",
+                        subtitle = "Create a crew or enter an invite code to start syncing.",
+                        ctaLabel = "Create Crew",
                         onCta = { showCreateCrewDialog = true }
                     )
                 }
             }
 
-            // Friends Roster
+            // Compact member avatar strip
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Friends", style = MaterialTheme.typography.titleLarge)
-                    FilledTonalButton(
-                        onClick = { showAddFriendDialog = true },
-                        modifier = Modifier.testTag("add_friend_button")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Add Friend")
-                    }
-                }
-            }
-
-            if (uiState.friends.isEmpty()) {
-                item {
-                    CrewEmptyCard(
-                        icon = Icons.Default.Groups,
-                        title = "Add Your Friends",
-                        subtitle = "Add your friends' names and emojis so you can tag quotes, assign DJ picks, split bills, and track awards!",
-                        ctaLabel = "Add First Friend",
-                        onCta = { showAddFriendDialog = true }
-                    )
-                }
-            } else {
-                items(uiState.friends, key = { it.id }) { friend ->
-                    val isFriendAdmin = uiState.activeCrew?.adminUids?.contains("LOCAL_ADMIN:${friend.id}") == true
-                    FriendCard(
-                        friend = friend,
-                        isAdmin = isFriendAdmin,
-                        onLongClick = if (uiState.isCrewAdmin) {
-                            {
-                                heldMemberTarget = MemberProfileTarget(
-                                    targetId = friend.id,
-                                    displayName = friend.name,
-                                    emoji = friend.emoji,
-                                    isFriendRoster = true,
-                                    isOwner = false,
-                                    isAdmin = isFriendAdmin
-                                )
-                            }
-                        } else null,
-                        onDelete = { viewModel.deleteFriend(friend.id) }
-                    )
-                }
-            }
-
-            // Crew Awards (derived from real app activity)
-            if (uiState.awards.isNotEmpty()) {
-                item {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = GoldenAmber)
-                        Text("Crew Awards", style = MaterialTheme.typography.titleLarge)
-                    }
-                }
-                item {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = GoldenAmber.copy(alpha = 0.10f)),
-                        border = BorderStroke(1.dp, GoldenAmber.copy(alpha = 0.35f)),
-                        shape = MaterialTheme.shapes.large
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            uiState.awards.forEach { award ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(award.emoji, fontSize = 20.sp)
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Column {
-                                            Text(award.title, style = MaterialTheme.typography.titleSmall)
-                                            Text(award.statLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                    }
-                                    TagPill(award.winnerName, GoldenAmber)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Who Paid & Settlement Calculator
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Who Paid", style = MaterialTheme.typography.titleLarge)
-                    FilledTonalButton(
-                        onClick = { showExpenseDialog = true },
-                        modifier = Modifier.testTag("add_expense_button")
-                    ) {
-                        Icon(Icons.Default.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Log Bill")
-                    }
-                }
-            }
-
-            if (uiState.settlements.isNotEmpty()) {
-                item {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MintPulse.copy(alpha = 0.10f)),
-                        border = BorderStroke(1.dp, MintPulse.copy(alpha = 0.4f)),
-                        shape = MaterialTheme.shapes.large
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Simplest Settle-Up", style = MaterialTheme.typography.titleSmall, color = MintPulse)
-                                TextButton(onClick = {
-                                    val summary = uiState.settlements.joinToString("\n") {
-                                        "${it.fromName} → ${it.toName}: ${formatMoney(it.amount, uiState.settings.currencySymbol)}"
-                                    }
-                                    CrewShareHelper.shareText(context, "Settle Up Summary", "💸 CrewPin Settle-Up:\n$summary")
-                                }) {
-                                    Text("Share")
-                                }
-                            }
-                            uiState.settlements.forEach { t ->
-                                Text(
-                                    text = "${t.fromName} → ${t.toName}: ${formatMoney(t.amount, uiState.settings.currencySymbol)}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (uiState.expenses.isEmpty()) {
-                item {
-                    OutlinedButton(
-                        onClick = { showExpenseDialog = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Log pizza, rides, or hangout bills to auto-split")
-                    }
-                }
-            } else {
-                items(uiState.expenses, key = { "exp_${it.id}" }) { exp ->
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        shape = MaterialTheme.shapes.medium
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Text(
+                            text = "Members",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(
+                            onClick = { showAddFriendDialog = true },
+                            modifier = Modifier.testTag("add_friend_button")
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(exp.title, style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    text = "${exp.paidBy} paid ${formatMoney(exp.amount, uiState.settings.currencySymbol)} • split among ${exp.splitAmong.joinToString(", ")}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                            Text("Add", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Self avatar
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable { showProfileDialog = true }
+                        ) {
+                            EmojiAvatar(
+                                emoji = uiState.settings.myEmoji,
+                                colorIndex = 0,
+                                size = 44.dp,
+                                photoUri = uiState.settings.profilePhotoUri
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "You",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                        uiState.friends.forEach { friend ->
+                            val isFriendAdmin = activeCrew?.adminUids?.contains("LOCAL_ADMIN:${friend.id}") == true
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .combinedClickable(
+                                        onClick = {},
+                                        onLongClick = if (uiState.isCrewAdmin) {
+                                            {
+                                                heldMemberTarget = MemberProfileTarget(
+                                                    targetId = friend.id,
+                                                    displayName = friend.name,
+                                                    emoji = friend.emoji,
+                                                    isFriendRoster = true,
+                                                    isOwner = false,
+                                                    isAdmin = isFriendAdmin
+                                                )
+                                            }
+                                        } else null
+                                    )
+                            ) {
+                                EmojiAvatar(
+                                    emoji = friend.emoji,
+                                    colorIndex = friend.colorIndex,
+                                    size = 44.dp
                                 )
-                            }
-                            IconButton(onClick = { viewModel.deleteExpense(exp.id) }) {
-                                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete expense", modifier = Modifier.size(19.dp))
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = friend.name.take(8),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // Crew Snapshot & Recap Export
+            // Today's ritual prompt card (single primary green CTA on this screen)
             item {
-                CrewSnapshotAndToolsCard(
-                    uiState = uiState,
-                    onExportRecap = {
-                        CrewShareHelper.shareText(
-                            context,
-                            "${uiState.settings.crewName} Recap",
-                            CrewShareHelper.formatFullCrewRecap(uiState)
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("crew_rituals_card"),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Today's prompt · ${uiState.settings.streakCount} day streak",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = prompt,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Button(
+                            onClick = { viewModel.checkInDailyStreak(prompt) },
+                            enabled = !checkedToday,
+                            shape = RoundedCornerShape(20.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier.testTag("streak_check_in_button")
+                        ) {
+                            Text(if (checkedToday) "Done" else "Check in", maxLines = 1)
+                        }
+                    }
+                }
+            }
+
+            // Three clean feature rows: Hangout bingo, Split a bill, Crew recap
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column {
+                        CrewFeatureRow(
+                            icon = Icons.Default.GridView,
+                            title = "Hangout bingo",
+                            subtitle = "${checkedTiles.size}/9 checked",
+                            testTag = "open_bingo_row",
+                            onClick = { showBingoDialog = true }
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        CrewFeatureRow(
+                            icon = Icons.Default.ReceiptLong,
+                            title = "Split a bill",
+                            subtitle = if (uiState.settlements.isEmpty()) "No unsettled bills"
+                            else "${uiState.settlements.size} to settle",
+                            testTag = "add_expense_button",
+                            onClick = { showBillDialog = true }
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        CrewFeatureRow(
+                            icon = Icons.Default.AutoAwesome,
+                            title = "Crew recap",
+                            subtitle = "View stats & share summary",
+                            testTag = "open_weekly_recap_button",
+                            onClick = { showRecapDialog = true }
                         )
                     }
-                )
+                }
             }
 
-            // App Settings (Theme, Default Hits Region, Beginner Guide, Compact Mode, Cache)
-            item {
-                AppSettingsCard(
-                    settings = uiState.settings,
-                    onSelectThemeMode = { mode -> viewModel.setThemeMode(mode) },
-                    onSelectBackgroundStyle = { style -> viewModel.setBackgroundStyle(style) },
-                    onChangeUiScale = { scale -> viewModel.setUiScale(scale) },
-                    onChangeFontScale = { scale -> viewModel.setFontScale(scale) },
-                    onSelectChatBgPreset = { preset -> viewModel.setChatBgPreset(preset) },
-                    onSelectHitsRegion = { region -> viewModel.setPreferredHitsRegion(region) },
-                    onToggleBeginnerGuide = { show ->
-                        if (show) viewModel.restoreBeginnerGuide() else viewModel.dismissBeginnerGuide()
-                    },
-                    onToggleCompactCards = { compact -> viewModel.setCompactCards(compact) },
-                    onClearMusicCache = { viewModel.clearMusicArtworkCache() }
-                )
-            }
-
-            item { LocalModeBanner(isGuestMode = uiState.isGuestMode) }
             item { Spacer(modifier = Modifier.height(16.dp)) }
         }
+    }
+
+    if (showAddCrewChooser) {
+        AlertDialog(
+            onDismissRequest = { showAddCrewChooser = false },
+            title = { Text("Add a crew") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            showAddCrewChooser = false
+                            showCreateCrewDialog = true
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("create_crew_button")
+                    ) {
+                        Text("Create a new crew")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showAddCrewChooser = false
+                            showJoinCrewDialog = true
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("join_crew_button")
+                    ) {
+                        Text("Join with invite code")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAddCrewChooser = false }) { Text("Close") }
+            }
+        )
+    }
+
+    if (showBingoDialog) {
+        AlertDialog(
+            onDismissRequest = { showBingoDialog = false },
+            title = { Text("Hangout bingo") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    CrewRitualsCard(uiState = uiState, viewModel = viewModel)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBingoDialog = false }) { Text("Done") }
+            }
+        )
+    }
+
+    if (showBillDialog) {
+        AlertDialog(
+            onDismissRequest = { showBillDialog = false },
+            title = { Text("Split a bill") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (uiState.settlements.isNotEmpty()) {
+                        uiState.settlements.forEach { t ->
+                            Text(
+                                text = "${t.fromName} → ${t.toName}: ${formatMoney(t.amount, uiState.settings.currencySymbol)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    if (uiState.expenses.isEmpty()) {
+                        Text(
+                            text = "No bills logged yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        uiState.expenses.forEach { exp ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(exp.title, style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        text = "${exp.paidBy} paid ${formatMoney(exp.amount, uiState.settings.currencySymbol)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(onClick = { viewModel.deleteExpense(exp.id) }) {
+                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete expense", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showBillDialog = false
+                        showExpenseDialog = true
+                    }
+                ) {
+                    Text("Log bill")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBillDialog = false }) { Text("Close") }
+            }
+        )
+    }
+
+    if (showRecapDialog) {
+        WeeklyRecapDialog(
+            uiState = uiState,
+            checkedBingoCount = checkedTiles.size,
+            onDismiss = { showRecapDialog = false }
+        )
     }
 
     if (showCreateCrewDialog) {
@@ -665,6 +800,52 @@ fun CrewScreen(
             onBanMember = {
                 viewModel.banMember(heldProfile.targetId, heldProfile.displayName, heldProfile.isFriendRoster)
             }
+        )
+    }
+}
+
+@Composable
+private fun CrewFeatureRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
         )
     }
 }

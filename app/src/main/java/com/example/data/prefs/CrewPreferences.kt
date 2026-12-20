@@ -69,6 +69,7 @@ enum class PresenceStatus(
     WORKING("Working", "💻", "In work mode"),
     GAMING("Gaming", "🎮", "In a game"),
     EATING("Eating", "🍜", "Grabbing food"),
+    LISTENING("Listening", "🎧", "Jamming out"),
     OFFLINE("Offline", "⚫", "Away / Offline")
 }
 
@@ -77,6 +78,7 @@ data class CrewSettings(
     val myName: String = "You",
     val myEmoji: String = "😎",
     val profilePhotoUri: String = "",
+    val defaultAvatarChoice: String = "",
     val bio: String = "",
     val statusLine: String = "Down to hang!",
     val presenceStatus: PresenceStatus = PresenceStatus.ONLINE,
@@ -119,6 +121,7 @@ class CrewPreferencesRepository(private val context: Context) {
         val MY_NAME = stringPreferencesKey("my_name")
         val MY_EMOJI = stringPreferencesKey("my_emoji")
         val PROFILE_PHOTO_URI = stringPreferencesKey("profile_photo_uri")
+        val DEFAULT_AVATAR_CHOICE = stringPreferencesKey("default_avatar_choice")
         val BIO = stringPreferencesKey("account_bio")
         val STATUS_LINE = stringPreferencesKey("account_status_line")
         val PRESENCE_STATUS = stringPreferencesKey("presence_status")
@@ -170,6 +173,7 @@ class CrewPreferencesRepository(private val context: Context) {
             myName = prefs[Keys.MY_NAME] ?: "You",
             myEmoji = prefs[Keys.MY_EMOJI] ?: "😎",
             profilePhotoUri = prefs[Keys.PROFILE_PHOTO_URI] ?: "",
+            defaultAvatarChoice = prefs[Keys.DEFAULT_AVATAR_CHOICE] ?: "",
             bio = prefs[Keys.BIO] ?: "",
             statusLine = prefs[Keys.STATUS_LINE] ?: "Down to hang!",
             presenceStatus = presence,
@@ -273,12 +277,24 @@ class CrewPreferencesRepository(private val context: Context) {
         context.crewDataStore.edit { it[Keys.BINGO_CHECKED_CSV] = csv }
     }
 
-    suspend fun updateAccountExtras(profilePhotoUri: String, bio: String, statusLine: String) {
+    suspend fun updateAccountExtras(
+        profilePhotoUri: String,
+        bio: String,
+        statusLine: String,
+        defaultAvatarChoice: String? = null
+    ) {
         context.crewDataStore.edit { prefs ->
             prefs[Keys.PROFILE_PHOTO_URI] = profilePhotoUri.trim()
             prefs[Keys.BIO] = bio.trim().take(160)
             prefs[Keys.STATUS_LINE] = statusLine.trim().ifBlank { "Down to hang!" }.take(60)
+            if (defaultAvatarChoice != null) {
+                prefs[Keys.DEFAULT_AVATAR_CHOICE] = defaultAvatarChoice.trim().lowercase()
+            }
         }
+    }
+
+    suspend fun setDefaultAvatarChoice(choice: String) {
+        context.crewDataStore.edit { it[Keys.DEFAULT_AVATAR_CHOICE] = choice.trim().lowercase() }
     }
 
     suspend fun setPresenceStatus(status: PresenceStatus, noteBubble: String) {
@@ -340,6 +356,7 @@ class CrewPreferencesRepository(private val context: Context) {
                 myName = prefs[Keys.MY_NAME] ?: "You",
                 myEmoji = prefs[Keys.MY_EMOJI] ?: "😎",
                 profilePhotoUri = prefs[Keys.PROFILE_PHOTO_URI] ?: "",
+                defaultAvatarChoice = prefs[Keys.DEFAULT_AVATAR_CHOICE] ?: "",
                 bio = prefs[Keys.BIO] ?: "",
                 statusLine = prefs[Keys.STATUS_LINE] ?: "Down to hang!",
                 presenceStatus = presence,
@@ -374,6 +391,7 @@ class CrewPreferencesRepository(private val context: Context) {
             prefs[Keys.MY_NAME] = next.myName
             prefs[Keys.MY_EMOJI] = next.myEmoji
             prefs[Keys.PROFILE_PHOTO_URI] = next.profilePhotoUri
+            prefs[Keys.DEFAULT_AVATAR_CHOICE] = next.defaultAvatarChoice
             prefs[Keys.BIO] = next.bio
             prefs[Keys.STATUS_LINE] = next.statusLine
             prefs[Keys.PRESENCE_STATUS] = next.presenceStatus.name
@@ -407,9 +425,9 @@ class CrewPreferencesRepository(private val context: Context) {
 
     val spotifyAuthFlow: Flow<com.example.data.music.SpotifyTokenSession> = context.crewDataStore.data.map { prefs ->
         com.example.data.music.SpotifyTokenSession(
-            accessToken = prefs[Keys.SPOTIFY_ACCESS_TOKEN] ?: "",
-            refreshToken = prefs[Keys.SPOTIFY_REFRESH_TOKEN] ?: "",
-            expiresAtMs = prefs[Keys.SPOTIFY_EXPIRES_AT_MS] ?: 0L,
+            accessToken = "",
+            refreshToken = "",
+            expiresAtMs = 0L,
             userId = prefs[Keys.SPOTIFY_USER_ID] ?: "",
             displayName = prefs[Keys.SPOTIFY_DISPLAY_NAME] ?: "",
             profileUrl = prefs[Keys.SPOTIFY_PROFILE_URL] ?: ""
@@ -420,33 +438,18 @@ class CrewPreferencesRepository(private val context: Context) {
         prefs[Keys.SPOTIFY_AUTO_STREAM_SYNC] ?: true
     }
 
-    suspend fun saveSpotifyPkcePending(verifier: String, state: String) {
+    suspend fun saveSpotifyProfileMeta(userId: String, displayName: String, profileUrl: String) {
         context.crewDataStore.edit { prefs ->
-            prefs[Keys.SPOTIFY_PKCE_VERIFIER] = verifier
-            prefs[Keys.SPOTIFY_PKCE_STATE] = state
-        }
-    }
-
-    suspend fun consumeSpotifyPkcePending(): Pair<String, String> {
-        var out = "" to ""
-        context.crewDataStore.edit { prefs ->
-            out = (prefs[Keys.SPOTIFY_PKCE_VERIFIER] ?: "") to (prefs[Keys.SPOTIFY_PKCE_STATE] ?: "")
+            prefs.remove(Keys.SPOTIFY_ACCESS_TOKEN)
+            prefs.remove(Keys.SPOTIFY_REFRESH_TOKEN)
+            prefs.remove(Keys.SPOTIFY_EXPIRES_AT_MS)
             prefs.remove(Keys.SPOTIFY_PKCE_VERIFIER)
             prefs.remove(Keys.SPOTIFY_PKCE_STATE)
-        }
-        return out
-    }
-
-    suspend fun saveSpotifySession(session: com.example.data.music.SpotifyTokenSession) {
-        context.crewDataStore.edit { prefs ->
-            prefs[Keys.SPOTIFY_ACCESS_TOKEN] = session.accessToken
-            prefs[Keys.SPOTIFY_REFRESH_TOKEN] = session.refreshToken
-            prefs[Keys.SPOTIFY_EXPIRES_AT_MS] = session.expiresAtMs
-            if (session.userId.isNotBlank()) prefs[Keys.SPOTIFY_USER_ID] = session.userId
-            if (session.displayName.isNotBlank()) prefs[Keys.SPOTIFY_DISPLAY_NAME] = session.displayName
-            if (session.profileUrl.isNotBlank()) {
-                prefs[Keys.SPOTIFY_PROFILE_URL] = session.profileUrl
-                prefs[Keys.SPOTIFY_ACCOUNT] = session.profileUrl
+            if (userId.isNotBlank()) prefs[Keys.SPOTIFY_USER_ID] = userId
+            if (displayName.isNotBlank()) prefs[Keys.SPOTIFY_DISPLAY_NAME] = displayName
+            if (profileUrl.isNotBlank()) {
+                prefs[Keys.SPOTIFY_PROFILE_URL] = profileUrl
+                prefs[Keys.SPOTIFY_ACCOUNT] = profileUrl
             }
         }
     }

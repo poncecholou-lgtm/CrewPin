@@ -131,6 +131,7 @@ fun HangoutScreen(
     val audioState by viewModel.audioPlayerState.collectAsStateWithLifecycle()
     val trackMediaCache by viewModel.trackMediaCache.collectAsStateWithLifecycle()
     val chillMusicState by viewModel.chillMusicState.collectAsStateWithLifecycle()
+    val spotifyAuthState by viewModel.spotifyAuthState.collectAsStateWithLifecycle()
 
     var tabIndex by remember { mutableIntStateOf(0) }
     val tabs = listOf("Soundtrip", "Movies", "Polls")
@@ -196,14 +197,18 @@ fun HangoutScreen(
                                 ) {
                                     Button(
                                         onClick = { showTrackDialog = true },
-                                        colors = ButtonDefaults.buttonColors(containerColor = SunsetCoral),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary
+                                        ),
+                                        shape = RoundedCornerShape(22.dp),
                                         modifier = Modifier
                                             .weight(1f)
                                             .testTag("search_real_music_button")
                                     ) {
                                         Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Search Music", maxLines = 1)
+                                        Text("Search Music", maxLines = 1, fontWeight = FontWeight.SemiBold)
                                     }
                                     FilledTonalButton(
                                         onClick = { showUploadSongDialog = true },
@@ -314,6 +319,7 @@ fun HangoutScreen(
                         item {
                             MusicTasteAndConnectCard(
                                 settings = uiState.settings,
+                                spotifyState = spotifyAuthState,
                                 onEditConnectClick = { showConnectAccountsDialog = true },
                                 onShareTasteInApp = { viewModel.shareMusicTasteToChat() },
                                 onShareTasteExternal = {
@@ -560,24 +566,6 @@ fun HangoutScreen(
                 }
             }
         }
-
-        FloatingActionButton(
-            onClick = {
-                when (tabIndex) {
-                    0 -> showTrackDialog = true
-                    1 -> showMovieDialog = true
-                    else -> showPollDialog = true
-                }
-            },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(20.dp)
-                .testTag("hangout_add_fab")
-        ) {
-            Icon(Icons.Default.Add, contentDescription = "Add hangout item")
-        }
     }
 
     if (showTrackDialog) {
@@ -636,6 +624,10 @@ fun HangoutScreen(
         ConnectMusicAccountsDialog(
             currentSettings = uiState.settings,
             currentUserEmail = uiState.currentUserEmail,
+            spotifyState = spotifyAuthState,
+            onConnectSpotifyOAuth = { viewModel.connectSpotifyWithAuth(context) },
+            onDisconnectSpotify = { viewModel.disconnectSpotifyAuth() },
+            onToggleAutoStreamSync = { viewModel.setSpotifyAutoStreamSync(it) },
             onDismiss = { showConnectAccountsDialog = false },
             onSave = { spotify, youtube, genres, artists, anthem ->
                 viewModel.updateMusicConnections(spotify, youtube, genres, artists, anthem)

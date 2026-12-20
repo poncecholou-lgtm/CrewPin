@@ -160,6 +160,7 @@ fun CrewChatScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val clipboard = LocalClipboardManager.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
@@ -348,13 +349,6 @@ fun CrewChatScreen(
                     ) {
                         if (!showSideRail) {
                             val activeName = uiState.activeCrew?.name ?: uiState.settings.crewName
-                            val crewInitials = remember(activeName) {
-                                activeName.trim().split(" ")
-                                    .filter { it.isNotBlank() }
-                                    .take(2)
-                                    .joinToString("") { it.first().uppercase() }
-                                    .ifBlank { "C" }
-                            }
                             Surface(
                                 onClick = { showCrewSwitcherSheet = true },
                                 shape = RoundedCornerShape(10.dp),
@@ -365,14 +359,17 @@ fun CrewChatScreen(
                                     .testTag("crew_switcher_chip")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                    modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = crewInitials,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        text = activeName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 132.dp)
                                     )
                                     Icon(
                                         imageVector = Icons.Default.ArrowDropDown,
@@ -384,7 +381,7 @@ fun CrewChatScreen(
                             }
                         }
                         Text(
-                            text = "# general • ${uiState.memberNames.size} online",
+                            text = "# general · ${uiState.memberNames.size} online",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
@@ -476,13 +473,16 @@ fun CrewChatScreen(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     itemsIndexed(shownMessages, key = { _, msg -> msg.id }) { index, msg ->
+                        val showDateDivider = index == 0 ||
+                            !isSameCalendarDay(shownMessages[index - 1].createdAtMs, msg.createdAtMs)
                         val showFullDate = isAtLeastTwoWeeksAgo(msg.createdAtMs, nowMs)
-                        val prevWasTwoWeeksOld = index > 0 && isAtLeastTwoWeeksAgo(shownMessages[index - 1].createdAtMs, nowMs)
-                        val showDateDivider = showFullDate && (
-                            index == 0 ||
-                                !prevWasTwoWeeksOld ||
-                                !isSameCalendarDay(shownMessages[index - 1].createdAtMs, msg.createdAtMs)
-                        )
+                        val dayLabel = remember(msg.createdAtMs, nowMs) {
+                            when {
+                                isSameCalendarDay(msg.createdAtMs, nowMs) -> "Today"
+                                isSameCalendarDay(msg.createdAtMs, nowMs - 86_400_000L) -> "Yesterday"
+                                else -> formatDateFull(msg.createdAtMs)
+                            }
+                        }
                         val attachment = remember(msg.refLabel, msg.content) { parseChatAttachment(msg) }
                         val isMe = msg.senderName == uiState.settings.myName
                         val isAdminSender = msg.userId == uiState.activeCrew?.ownerId ||
@@ -501,14 +501,19 @@ fun CrewChatScreen(
                                 )
                             } else null
                         }
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateItem()
+                        ) {
                             if (showDateDivider) {
-                                ChatDateDivider(dateLabel = formatDateFull(msg.createdAtMs))
+                                ChatDateDivider(dateLabel = dayLabel)
                             }
                             DiscordMessageRow(
                                 message = msg,
                                 attachment = attachment,
                                 avatarPhotoUri = if (isMe) uiState.settings.profilePhotoUri else null,
+                                avatarDefaultChoice = if (isMe) uiState.settings.defaultAvatarChoice else "",
                                 isAdminSender = isAdminSender,
                                 showDate = showFullDate,
                                 showReactionPicker = expandedReactionMsgId == msg.id,
@@ -531,6 +536,7 @@ fun CrewChatScreen(
                                 voiceProgress = if (attachment != null && playingVoiceUri == attachment.uriString) voiceProgress else 0f,
                                 voicePositionSec = if (attachment != null && playingVoiceUri == attachment.uriString) voicePositionSec else 0,
                                 onReact = { emoji ->
+                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                     viewModel.toggleReaction(msg, emoji)
                                     expandedReactionMsgId = null
                                 },
@@ -750,6 +756,7 @@ fun CrewChatScreen(
                                         val text = draft
                                         draft = ""
                                         focusManager.clearFocus()
+                                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                         viewModel.sendChat(text, activeSender)
                                     },
                                     modifier = Modifier.testTag("crew_chat_send")
@@ -810,13 +817,15 @@ fun CrewChatScreen(
             onSearchSongs = { viewModel.searchNoteSongs(it) },
             onPreviewSong = { viewModel.toggleNoteSongPreview(it) },
             onConnectSpotify = { viewModel.connectSpotifyWithAuth(context) },
+            onToggleSpotifyAutoSync = { viewModel.setSpotifyAutoStreamSync(it) },
+            onRefreshSpotify = { viewModel.refreshSpotifyNowPlaying(manual = true) },
             onDismiss = {
                 viewModel.stopAudioPreview()
                 showStatusDialog = false
             },
-            onShareNote = { text, _, _, status ->
+            onShareNote = { text, category, author, status ->
                 viewModel.stopAudioPreview()
-                viewModel.updatePresenceStatus(status, text)
+                viewModel.shareNote(category, text, author, status)
                 showStatusDialog = false
             }
         )
@@ -838,14 +847,15 @@ fun CrewChatScreen(
             onSearchSongs = { viewModel.searchNoteSongs(it) },
             onPreviewSong = { viewModel.toggleNoteSongPreview(it) },
             onConnectSpotify = { viewModel.connectSpotifyWithAuth(context) },
+            onToggleSpotifyAutoSync = { viewModel.setSpotifyAutoStreamSync(it) },
+            onRefreshSpotify = { viewModel.refreshSpotifyNowPlaying(manual = true) },
             onDismiss = {
                 viewModel.stopAudioPreview()
                 showNoteDialog = false
             },
             onShareNote = { text, category, author, status ->
                 viewModel.stopAudioPreview()
-                viewModel.updatePresenceStatus(status, text)
-                viewModel.postCrewNote(category, text, author)
+                viewModel.shareNote(category, text, author, status)
                 showNoteDialog = false
             }
         )
@@ -1319,6 +1329,7 @@ private fun DiscordMessageRow(
     message: CrewMessageEntity,
     attachment: ChatAttachment?,
     avatarPhotoUri: String?,
+    avatarDefaultChoice: String = "",
     isAdminSender: Boolean,
     showDate: Boolean,
     showReactionPicker: Boolean,
@@ -1384,7 +1395,7 @@ private fun DiscordMessageRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                 )
             }
-            AnimatedVisibility(visible = showReactionPicker) {
+            if (showReactionPicker) {
                 ChatQuickReactionBar(
                     messageId = message.id,
                     activeReactions = message.reactions,
@@ -1402,40 +1413,53 @@ private fun DiscordMessageRow(
         return
     }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(
-                onClick = { onToggleReactionPicker() },
-                onLongClick = onLongClickMessage
-            )
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-            .testTag("chat_message_row_${message.id}"),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Box(
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .clip(CircleShape)
-                .combinedClickable(
-                    onClick = { onToggleReactionPicker() },
-                    onLongClick = onLongClickProfile ?: onLongClickMessage
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            EmojiAvatar(
-                emoji = message.senderEmoji,
-                colorIndex = (message.senderName.hashCode() and 0x7fffffff) % CrewPalette.size,
-                size = 34.dp,
-                photoUri = avatarPhotoUri
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (showReactionPicker) {
+            ChatQuickReactionBar(
+                messageId = message.id,
+                activeReactions = message.reactions,
+                onReact = onReact,
+                onMoreReactions = onOpenFullEmojiPicker,
+                modifier = Modifier.padding(start = 54.dp, end = 10.dp, top = 4.dp, bottom = 2.dp)
             )
         }
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+        Row(
+            modifier = Modifier
+                .testTag("chat_message_row_${message.id}")
+                .fillMaxWidth()
+                .combinedClickable(
+                    onClick = { onToggleReactionPicker() },
+                    onLongClick = onLongClickMessage
+                )
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top
         ) {
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(CircleShape)
+                    .combinedClickable(
+                        onClick = { onToggleReactionPicker() },
+                        onLongClick = onLongClickProfile ?: onLongClickMessage
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                EmojiAvatar(
+                    emoji = message.senderEmoji,
+                    colorIndex = (message.senderName.hashCode() and 0x7fffffff) % CrewPalette.size,
+                    size = 34.dp,
+                    photoUri = avatarPhotoUri,
+                    userId = message.userId,
+                    displayName = message.senderName,
+                    defaultAvatarChoice = avatarDefaultChoice
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1588,22 +1612,13 @@ private fun DiscordMessageRow(
                 }
             }
 
-            AnimatedVisibility(visible = showReactionPicker) {
-                ChatQuickReactionBar(
-                    messageId = message.id,
-                    activeReactions = message.reactions,
-                    onReact = onReact,
-                    onMoreReactions = onOpenFullEmojiPicker,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-
             ChatReactionsRow(
                 messageId = message.id,
                 reactions = message.reactions,
                 onToggleReaction = onReact,
                 onOpenQuickBar = onToggleReactionPicker
             )
+            }
         }
     }
 }

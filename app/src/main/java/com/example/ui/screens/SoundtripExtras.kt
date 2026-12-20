@@ -98,6 +98,7 @@ import com.example.ui.ChartHitsUiState
 import com.example.ui.LinkImportUiState
 import com.example.ui.LiveStreamUiState
 import com.example.ui.MusicSearchUiState
+import com.example.ui.SpotifyAuthUiState
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
 import com.example.ui.theme.LavenderPop
@@ -390,6 +391,7 @@ fun GoLiveListeningDialog(
 @Composable
 fun MusicTasteAndConnectCard(
     settings: CrewSettings,
+    spotifyState: SpotifyAuthUiState = SpotifyAuthUiState(),
     onEditConnectClick: () -> Unit,
     onShareTasteInApp: () -> Unit,
     onShareTasteExternal: () -> Unit,
@@ -397,8 +399,13 @@ fun MusicTasteAndConnectCard(
     onOpenYouTubeAccount: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val spotifyLinked = settings.spotifyAccount.isNotBlank()
+    val spotifyLinked = spotifyState.isConnected || settings.spotifyAccount.isNotBlank()
     val youtubeLinked = settings.youtubeAccount.isNotBlank()
+    val spotifyLabel = when {
+        spotifyState.displayName.isNotBlank() -> "Spotify: ${spotifyState.displayName}"
+        settings.spotifyAccount.isNotBlank() -> "Spotify: ${settings.spotifyAccount}"
+        else -> "Connect Spotify"
+    }
 
     Card(
         modifier = modifier
@@ -476,7 +483,7 @@ fun MusicTasteAndConnectCard(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = if (spotifyLinked) "Spotify: ${settings.spotifyAccount}" else "Connect Spotify",
+                            text = spotifyLabel,
                             style = MaterialTheme.typography.labelLarge,
                             color = SpotifyGreen,
                             maxLines = 1,
@@ -526,6 +533,45 @@ fun MusicTasteAndConnectCard(
                                 tint = YouTubeRed,
                                 modifier = Modifier.size(14.dp)
                             )
+                        }
+                    }
+                }
+            }
+
+            spotifyState.currentlyPlaying?.let { liveSp ->
+                if (liveSp.isPlaying) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SpotifyGreen.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MusicNote,
+                                contentDescription = null,
+                                tint = SpotifyGreen,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Streaming on Spotify · Auto-synced to Note",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = SpotifyGreen,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "${liveSp.title} — ${liveSp.artist}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -833,6 +879,10 @@ fun SongHitsSectionCard(
 fun ConnectMusicAccountsDialog(
     currentSettings: CrewSettings,
     currentUserEmail: String?,
+    spotifyState: SpotifyAuthUiState = SpotifyAuthUiState(),
+    onConnectSpotifyOAuth: (() -> Unit)? = null,
+    onDisconnectSpotify: (() -> Unit)? = null,
+    onToggleAutoStreamSync: ((Boolean) -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (spotify: String, youtube: String, genres: String, artists: String, anthem: String) -> Unit
 ) {
@@ -865,29 +915,98 @@ fun ConnectMusicAccountsDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
+                if (spotifyState.isConnected) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SpotifyGreen.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "🟢 Connected to Spotify",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = SpotifyGreen
+                                    )
+                                    Text(
+                                        text = spotifyState.displayName.ifBlank { "Spotify Listener" },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                if (onDisconnectSpotify != null) {
+                                    OutlinedButton(
+                                        onClick = onDisconnectSpotify,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(32.dp)
+                                    ) {
+                                        Text("Disconnect", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Auto-stream to Note & Soundtrip",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = "Plays sync live to your note bubble",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = spotifyState.autoStreamSync,
+                                    onCheckedChange = { onToggleAutoStreamSync?.invoke(it) }
+                                )
+                            }
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
                         onClick = {
-                            val appIntent = context.packageManager.getLaunchIntentForPackage("com.spotify.music")
-                                ?: android.content.Intent(
-                                    android.content.Intent.ACTION_VIEW,
-                                    android.net.Uri.parse("spotify://")
-                                )
-                            val openedApp = runCatching {
-                                context.startActivity(appIntent)
-                                true
-                            }.getOrDefault(false)
-                            if (!openedApp) {
-                                runCatching {
-                                    context.startActivity(
-                                        android.content.Intent(
-                                            android.content.Intent.ACTION_VIEW,
-                                            android.net.Uri.parse("https://accounts.spotify.com/en/login?continue=https://open.spotify.com")
-                                        )
+                            if (onConnectSpotifyOAuth != null) {
+                                onConnectSpotifyOAuth()
+                            } else {
+                                val appIntent = context.packageManager.getLaunchIntentForPackage("com.spotify.music")
+                                    ?: android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse("spotify://")
                                     )
+                                val openedApp = runCatching {
+                                    context.startActivity(appIntent)
+                                    true
+                                }.getOrDefault(false)
+                                if (!openedApp) {
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse("https://accounts.spotify.com/en/login?continue=https://open.spotify.com")
+                                            )
+                                        )
+                                    }
                                 }
                             }
                         },
@@ -899,7 +1018,7 @@ fun ConnectMusicAccountsDialog(
                             .weight(1f)
                             .testTag("connect_spotify_web_button")
                     ) {
-                        Text("Connect Spotify", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (spotifyState.isConnected) "Reconnect Spotify" else "Connect Spotify", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
                         onClick = {

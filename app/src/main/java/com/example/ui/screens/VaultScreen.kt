@@ -7,6 +7,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TagFaces
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -121,7 +123,8 @@ fun VaultScreen(
             ScrollableTabRow(
                 selectedTabIndex = tabIndex,
                 edgePadding = 16.dp,
-                containerColor = MaterialTheme.colorScheme.background
+                containerColor = MaterialTheme.colorScheme.background,
+                divider = { androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
             ) {
                 tabs.forEachIndexed { idx, title ->
                     val count = when (idx) {
@@ -134,7 +137,30 @@ fun VaultScreen(
                     Tab(
                         selected = tabIndex == idx,
                         onClick = { tabIndex = idx },
-                        text = { Text(if (count > 0) "$title ($count)" else title, maxLines = 1) },
+                        text = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(
+                                    text = title,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    fontWeight = if (tabIndex == idx) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                                if (count > 0) {
+                                    Text(
+                                        text = count.toString(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (tabIndex == idx) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                            }
+                        },
                         modifier = Modifier.testTag("vault_tab_${title.lowercase()}")
                     )
                 }
@@ -150,46 +176,41 @@ fun VaultScreen(
                 when (tabIndex) {
                     0 -> {
                         item {
-                            ActiveStatusRowBar(
-                                presences = uiState.memberPresences,
-                                myName = uiState.settings.myName,
-                                onUpdateMyStatus = { showStatusDialog = true },
-                                onReplyToFriendNote = { friendName, reply ->
-                                    viewModel.sendChat("Replied to $friendName's note: $reply", uiState.settings.myName)
-                                }
-                            )
-                        }
-                        item {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Text(
+                                    text = "Disappears after 24h",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
                                 Button(
                                     onClick = { showNoteDialog = true },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("post_note_button")
+                                    shape = RoundedCornerShape(22.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
+                                    modifier = Modifier.testTag("post_note_button")
                                 ) {
-                                    Text("Post Note / Rant")
-                                }
-                                OutlinedButton(
-                                    onClick = { showStatusDialog = true },
-                                    modifier = Modifier.testTag("update_status_button")
-                                ) {
-                                    Text(uiState.settings.presenceStatus.label)
+                                    Text("Post Note", fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
                         item {
-                            androidx.compose.foundation.layout.FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 FilterChip(
                                     selected = selectedNoteCategory == null,
                                     onClick = { selectedNoteCategory = null },
-                                    label = { Text("All (${uiState.crewNotes.size})") }
+                                    label = { Text("All (${uiState.crewNotes.size})", maxLines = 1) }
                                 )
                                 NOTE_CATEGORIES.forEach { cat ->
                                     FilterChip(
@@ -197,7 +218,7 @@ fun VaultScreen(
                                         onClick = {
                                             selectedNoteCategory = if (selectedNoteCategory == cat) null else cat
                                         },
-                                        label = { Text(noteCategoryDisplay(cat)) }
+                                        label = { Text(noteCategoryDisplay(cat), maxLines = 1) }
                                     )
                                 }
                             }
@@ -205,17 +226,22 @@ fun VaultScreen(
                         val shownNotes = if (selectedNoteCategory == null) {
                             uiState.crewNotes
                         } else {
-                            uiState.crewNotes.filter {
-                                it.refLabel.removePrefix("NOTE:").equals(selectedNoteCategory, ignoreCase = true)
+                            uiState.crewNotes.filter { note ->
+                                val noteCat = note.refLabel.removePrefix("NOTE:").lowercase()
+                                if (selectedNoteCategory.equals("Rant", ignoreCase = true)) {
+                                    noteCat == "rant" || noteCat == "vent"
+                                } else {
+                                    noteCat == selectedNoteCategory?.lowercase()
+                                }
                             }
                         }
                         if (shownNotes.isEmpty()) {
                             item {
                                 CrewEmptyCard(
                                     icon = Icons.Default.AutoAwesome,
-                                    title = "Share What's Going On",
-                                    subtitle = "Post a quick life update, what you're doing right now, or a safe space rant for your crew.",
-                                    ctaLabel = "Post Note / Rant",
+                                    title = "No notes right now",
+                                    subtitle = "Share a thought or song — notes disappear after 24 hours.",
+                                    ctaLabel = "Post Note",
                                     onCta = { showNoteDialog = true }
                                 )
                             }
@@ -425,24 +451,25 @@ fun VaultScreen(
             }
         }
 
-        FloatingActionButton(
-            onClick = {
-                when (tabIndex) {
-                    0 -> showNoteDialog = true
-                    1 -> showMemoryDialog = true
-                    2 -> showQuoteDialog = true
-                    3 -> showJokeDialog = true
-                    else -> showCapsuleDialog = true
-                }
-            },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(20.dp)
-                .testTag("vault_add_fab")
-        ) {
-            Icon(Icons.Default.Add, contentDescription = "Add to Vault")
+        if (tabIndex != 0) {
+            FloatingActionButton(
+                onClick = {
+                    when (tabIndex) {
+                        1 -> showMemoryDialog = true
+                        2 -> showQuoteDialog = true
+                        3 -> showJokeDialog = true
+                        else -> showCapsuleDialog = true
+                    }
+                },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(20.dp)
+                    .testTag("vault_add_fab")
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Add to Vault")
+            }
         }
     }
 
@@ -462,14 +489,15 @@ fun VaultScreen(
             onSearchSongs = { viewModel.searchNoteSongs(it) },
             onPreviewSong = { viewModel.toggleNoteSongPreview(it) },
             onConnectSpotify = { viewModel.connectSpotifyWithAuth(context) },
+            onToggleSpotifyAutoSync = { viewModel.setSpotifyAutoStreamSync(it) },
+            onRefreshSpotify = { viewModel.refreshSpotifyNowPlaying(manual = true) },
             onDismiss = {
                 viewModel.stopAudioPreview()
                 showNoteDialog = false
             },
             onShareNote = { text, category, author, status ->
                 viewModel.stopAudioPreview()
-                viewModel.updatePresenceStatus(status, text)
-                viewModel.postCrewNote(category, text, author)
+                viewModel.shareNote(category, text, author, status)
                 showNoteDialog = false
             }
         )
@@ -491,13 +519,15 @@ fun VaultScreen(
             onSearchSongs = { viewModel.searchNoteSongs(it) },
             onPreviewSong = { viewModel.toggleNoteSongPreview(it) },
             onConnectSpotify = { viewModel.connectSpotifyWithAuth(context) },
+            onToggleSpotifyAutoSync = { viewModel.setSpotifyAutoStreamSync(it) },
+            onRefreshSpotify = { viewModel.refreshSpotifyNowPlaying(manual = true) },
             onDismiss = {
                 viewModel.stopAudioPreview()
                 showStatusDialog = false
             },
-            onShareNote = { text, _, _, status ->
+            onShareNote = { text, category, author, status ->
                 viewModel.stopAudioPreview()
-                viewModel.updatePresenceStatus(status, text)
+                viewModel.shareNote(category, text, author, status)
                 showStatusDialog = false
             }
         )

@@ -36,7 +36,21 @@ import androidx.compose.material.icons.filled.AddReaction
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Circle
+import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Laptop
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Weekend
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -75,9 +89,10 @@ import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
 import com.example.ui.theme.LavenderPop
 import com.example.ui.theme.MintPulse
+import com.example.ui.theme.SpotifyGreen
 import com.example.ui.theme.SunsetCoral
 
-val NOTE_CATEGORIES = listOf("Rant", "Life", "Doing", "Vent", "Win")
+val NOTE_CATEGORIES = listOf("Rant", "Life", "Doing", "Win")
 private val QUICK_NOTE_REACTIONS = listOf("🔥", "❤️", "🫂", "😭", "😂")
 internal val CREW_REACTION_SECTIONS = listOf(
     "Popular" to listOf("🔥", "👀", "❤️", "😭", "😂", "🫂", "💀", "🫶", "✨", "👏", "🙏", "💯", "🥹", "😡", "🫡", "😴"),
@@ -102,24 +117,36 @@ fun statusAccentColor(status: PresenceStatus): Color = when (status) {
     PresenceStatus.WORKING -> ElectricSky
     PresenceStatus.GAMING -> LavenderPop
     PresenceStatus.EATING -> GoldenAmber
+    PresenceStatus.LISTENING -> SpotifyGreen
     PresenceStatus.OFFLINE -> Color(0xFF94A3B8)
 }
 
+fun statusVectorIcon(status: PresenceStatus): ImageVector = when (status) {
+    PresenceStatus.ONLINE -> Icons.Rounded.Circle
+    PresenceStatus.STUDYING -> Icons.Rounded.MenuBook
+    PresenceStatus.BUSY -> Icons.Rounded.DoNotDisturbOn
+    PresenceStatus.SLEEPING -> Icons.Rounded.Bedtime
+    PresenceStatus.CHILLING -> Icons.Rounded.Weekend
+    PresenceStatus.WORKING -> Icons.Rounded.Laptop
+    PresenceStatus.GAMING -> Icons.Rounded.SportsEsports
+    PresenceStatus.EATING -> Icons.Rounded.Restaurant
+    PresenceStatus.LISTENING -> Icons.Rounded.Headphones
+    PresenceStatus.OFFLINE -> Icons.Rounded.Circle
+}
+
 fun noteCategoryAccent(category: String): Color = when (category.lowercase()) {
-    "rant" -> SunsetCoral
+    "rant", "vent" -> SunsetCoral
     "life" -> MintPulse
     "doing" -> ElectricSky
-    "vent" -> LavenderPop
     "win" -> GoldenAmber
     else -> LavenderPop
 }
 
 fun noteCategoryDisplay(category: String): String = when (category.lowercase()) {
-    "rant" -> "Rant"
-    "life" -> "Life Update"
-    "doing" -> "Doing Now"
-    "vent" -> "Vent"
-    "win" -> "Small Win"
+    "rant", "vent" -> "Rant / Vent"
+    "life" -> "Life"
+    "doing" -> "Doing"
+    "win" -> "Win"
     else -> category.ifBlank { "Note" }
 }
 
@@ -206,7 +233,18 @@ fun ActiveStatusRowBar(
             ) {
         ordered.forEachIndexed { idx, presence ->
             val isMe = presence.name == myName
-            val accent = statusAccentColor(presence.status)
+            val isLastPlayed = presence.isLastPlayed || presence.thoughtBubble.startsWith("Last played:", ignoreCase = true)
+            val hasMusic = presence.thoughtBubble.contains("🎵") ||
+                presence.thoughtBubble.startsWith("Listening now:", ignoreCase = true) ||
+                isLastPlayed ||
+                presence.status == PresenceStatus.LISTENING
+            val accent = if (hasMusic && !isLastPlayed) {
+                MaterialTheme.colorScheme.primary
+            } else if (hasMusic && isLastPlayed) {
+                MaterialTheme.colorScheme.outline
+            } else {
+                statusAccentColor(presence.status)
+            }
             val bubbleText = when {
                 presence.thoughtBubble.isNotBlank() -> presence.thoughtBubble
                 isMe -> "Ready for…"
@@ -217,7 +255,8 @@ fun ActiveStatusRowBar(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .width(68.dp)
+                    .width(74.dp)
+                    .alpha(if (isLastPlayed) 0.62f else 1f)
                     .minimumInteractiveComponentSize()
                     .then(
                         if (isMe) Modifier.testTag("my_active_status_chip")
@@ -246,30 +285,60 @@ fun ActiveStatusRowBar(
                         shape = RoundedCornerShape(11.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         border = BorderStroke(
-                            width = if (isMe && !isPlaceholder) 1.dp else 0.75.dp,
-                            color = if (isMe && !isPlaceholder) accent.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant
+                            width = if (hasMusic || (isMe && !isPlaceholder)) 1.dp else 0.75.dp,
+                            color = if (hasMusic && !isLastPlayed) MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
+                                else if (isMe && !isPlaceholder) accent.copy(alpha = 0.65f)
+                                else MaterialTheme.colorScheme.outlineVariant
                         ),
                         modifier = Modifier
                             .padding(horizontal = 1.dp)
-                            .width(68.dp)
+                            .width(74.dp)
                     ) {
-                        Text(
-                            text = bubbleText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.5.sp,
-                                lineHeight = 11.sp
-                            ),
-                            color = if (isPlaceholder) {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                            fontWeight = if (isPlaceholder) FontWeight.Normal else FontWeight.Medium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp)
+                        ) {
+                            if (hasMusic && !presence.artworkUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = presence.artworkUrl,
+                                    contentDescription = "Album art",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                            } else if (hasMusic) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Headphones,
+                                    contentDescription = "Listening note",
+                                    tint = if (isLastPlayed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .padding(end = 1.dp)
+                                )
+                                Spacer(modifier = Modifier.width(2.dp))
+                            }
+                            Text(
+                                text = if (hasMusic && bubbleText.startsWith("🎵 ")) bubbleText.removePrefix("🎵 ") else bubbleText,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.5.sp,
+                                    lineHeight = 11.sp
+                                ),
+                                color = if (hasMusic && !isLastPlayed) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else if (isPlaceholder || isLastPlayed) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                fontWeight = if (hasMusic && !isLastPlayed) FontWeight.SemiBold else if (isPlaceholder) FontWeight.Normal else FontWeight.Medium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
                     }
 
                     // Small thought-bubble connector dot bridging bubble to avatar
@@ -292,19 +361,25 @@ fun ActiveStatusRowBar(
                         )
                         Box(
                             modifier = Modifier
-                                .size(14.dp)
+                                .size(16.dp)
                                 .clip(CircleShape)
                                 .background(accent)
                                 .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (isMe) {
-                                Text(
+                            when {
+                                hasMusic -> Icon(
+                                    imageVector = Icons.Rounded.Headphones,
+                                    contentDescription = if (isLastPlayed) "Last played" else "Listening now",
+                                    tint = if (isLastPlayed) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(10.dp)
+                                )
+                                isMe -> Text(
                                     text = "+",
-                                    color = Color.White,
-                                    fontSize = 9.5.sp,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
-                                    lineHeight = 9.5.sp
+                                    lineHeight = 10.sp
                                 )
                             }
                         }
@@ -371,7 +446,14 @@ fun UpdateStatusDialog(
                         FilterChip(
                             selected = selected == st,
                             onClick = { selected = st },
-                            label = { Text("${st.emoji} ${st.label}") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = statusVectorIcon(st),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text(st.label) },
                             modifier = Modifier.testTag("status_option_${st.name.lowercase()}")
                         )
                     }

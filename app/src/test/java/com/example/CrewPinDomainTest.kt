@@ -165,10 +165,12 @@ class CrewPinDomainTest {
         assertTrue("BUSY" in statuses)
         assertTrue("STUDYING" in statuses)
 
+        val nowSec = System.currentTimeMillis() / 1000L
         val msgs = listOf(
             CrewMessageEntity(id = "c1", senderName = "Maya", content = "Hey!", kind = "TEXT", refLabel = ""),
-            CrewMessageEntity(id = "s1", senderName = "Maya", content = "Finals week", kind = "TEXT", refLabel = "STATUS:STUDYING", createdAt = com.google.firebase.Timestamp(100, 0)),
-            CrewMessageEntity(id = "n1", senderName = "Maya", content = "Traffic was wild today", kind = "TEXT", refLabel = "NOTE:Rant", createdAt = com.google.firebase.Timestamp(200, 0))
+            CrewMessageEntity(id = "s1", senderName = "Maya", content = "Finals week", kind = "TEXT", refLabel = "STATUS:STUDYING", createdAt = com.google.firebase.Timestamp(nowSec - 120L, 0)),
+            CrewMessageEntity(id = "n1", senderName = "Maya", content = "Traffic was wild today", kind = "TEXT", refLabel = "NOTE:Rant", createdAt = com.google.firebase.Timestamp(nowSec - 60L, 0)),
+            CrewMessageEntity(id = "n_old", senderName = "Maya", content = "Old expired note", kind = "TEXT", refLabel = "NOTE:Life", createdAt = com.google.firebase.Timestamp(nowSec - 90_000L, 0))
         )
         val uiState = com.example.ui.CrewPinUiState(
             settings = com.example.data.prefs.CrewSettings(
@@ -182,7 +184,7 @@ class CrewPinDomainTest {
 
         assertEquals(1, uiState.crewNotes.size)
         assertEquals("n1", uiState.crewNotes.first().id)
-        assertEquals(2, uiState.visibleChatMessages.size)
+        assertEquals(3, uiState.visibleChatMessages.size)
         assertTrue(uiState.visibleChatMessages.none { it.refLabel.startsWith("STATUS:") })
 
         val presences = uiState.memberPresences.associateBy { it.name }
@@ -250,5 +252,69 @@ class CrewPinDomainTest {
         )
         assertEquals(com.example.data.media.ChatMediaType.VOICE, parsedVoice?.type)
         assertEquals(17, parsedVoice?.durationSec)
+    }
+
+    @Test
+    fun listeningAndLastPlayedStatus_parsesHttpsArtworkAndRejectsInsecureUrls() {
+        val nowSec = System.currentTimeMillis() / 1000L
+        val msgs = listOf(
+            CrewMessageEntity(
+                id = "sp1",
+                senderName = "Maya",
+                content = "Listening now: Midnight City, M83",
+                kind = "TEXT",
+                refLabel = "STATUS:LISTENING|https://i.scdn.co/image/abc123",
+                createdAt = com.google.firebase.Timestamp(nowSec - 30L, 0)
+            ),
+            CrewMessageEntity(
+                id = "sp2",
+                senderName = "Leo",
+                content = "Last played: Sunset, The Midnight",
+                kind = "TEXT",
+                refLabel = "STATUS:LAST_PLAYED|https://i.scdn.co/image/xyz789",
+                createdAt = com.google.firebase.Timestamp(nowSec - 150L, 0)
+            ),
+            CrewMessageEntity(
+                id = "sp3",
+                senderName = "Kai",
+                content = "Listening now: Demo, Artist",
+                kind = "TEXT",
+                refLabel = "STATUS:LISTENING|http://insecure.example/cover.jpg",
+                createdAt = com.google.firebase.Timestamp(nowSec - 20L, 0)
+            ),
+            CrewMessageEntity(
+                id = "sp4",
+                senderName = "Zoe",
+                content = "Listening now: Test, Artist",
+                kind = "TEXT",
+                refLabel = "STATUS:LISTENING|javascript:alert(1)",
+                createdAt = com.google.firebase.Timestamp(nowSec - 10L, 0)
+            )
+        )
+        val uiState = com.example.ui.CrewPinUiState(
+            settings = com.example.data.prefs.CrewSettings(myName = "Guest"),
+            friends = listOf(
+                FriendEntity(id = "f1", name = "Maya", emoji = "🎧"),
+                FriendEntity(id = "f2", name = "Leo", emoji = "🎶"),
+                FriendEntity(id = "f3", name = "Kai", emoji = "🎵"),
+                FriendEntity(id = "f4", name = "Zoe", emoji = "🎤")
+            ),
+            chatMessages = msgs
+        )
+
+        val byName = uiState.memberPresences.associateBy { it.name }
+        assertEquals(com.example.data.prefs.PresenceStatus.LISTENING, byName["Maya"]?.status)
+        assertEquals("https://i.scdn.co/image/abc123", byName["Maya"]?.artworkUrl)
+        assertEquals(false, byName["Maya"]?.isLastPlayed)
+
+        assertEquals(com.example.data.prefs.PresenceStatus.LISTENING, byName["Leo"]?.status)
+        assertEquals("https://i.scdn.co/image/xyz789", byName["Leo"]?.artworkUrl)
+        assertEquals(true, byName["Leo"]?.isLastPlayed)
+
+        assertEquals(com.example.data.prefs.PresenceStatus.LISTENING, byName["Kai"]?.status)
+        assertEquals(null, byName["Kai"]?.artworkUrl)
+
+        assertEquals(com.example.data.prefs.PresenceStatus.LISTENING, byName["Zoe"]?.status)
+        assertEquals(null, byName["Zoe"]?.artworkUrl)
     }
 }

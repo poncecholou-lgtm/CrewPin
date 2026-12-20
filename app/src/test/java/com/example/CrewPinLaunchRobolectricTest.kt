@@ -70,11 +70,11 @@ class CrewPinLaunchRobolectricTest {
 
         composeRule.onNodeWithTag("chat_attach_toggle").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_quick_camera").assertIsDisplayed()
-        // Recent messages (< 2 weeks old) do not display a date divider
-        composeRule.onNodeWithTag("chat_date_divider").assertDoesNotExist()
 
         // Tapping a message bubble shows the quick reaction bar and allows reacting via quick emojis or full picker
         composeRule.onNodeWithTag("chat_lazy_column").performScrollToNode(hasTestTag("chat_message_row_msg1"))
+        // Calendar day dividers are displayed in Chat
+        composeRule.onAllNodesWithTag("chat_date_divider").onFirst().assertIsDisplayed()
         composeRule.onNodeWithTag("chat_message_row_msg1").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("chat_quick_reaction_bar_msg1").assertIsDisplayed()
@@ -86,7 +86,10 @@ class CrewPinLaunchRobolectricTest {
         composeRule.onNodeWithTag("chat_reaction_chip_msg1_🎉").assertIsDisplayed()
 
         // Holding a member's message opens the action sheet with emoji reactions + admin moderation + delete
-        composeRule.onNodeWithTag("chat_message_row_msg1").performTouchInput { longClick() }
+        composeRule.mainClock.advanceTimeBy(200L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Anyone free for iced coffee before 5?", useUnmergedTree = true)
+            .performTouchInput { longClick(durationMillis = 800L) }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("message_action_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("message_action_more_reactions").assertIsDisplayed()
@@ -100,7 +103,8 @@ class CrewPinLaunchRobolectricTest {
         composeRule.onNodeWithTag("crew_chat_input").performTextInput("Quick test ping")
         composeRule.onNodeWithTag("crew_chat_send").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Quick test ping").performTouchInput { longClick() }
+        composeRule.onNodeWithText("Quick test ping", useUnmergedTree = true)
+            .performTouchInput { longClick(durationMillis = 800L) }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("message_action_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("message_action_edit").assertIsDisplayed().performClick()
@@ -112,7 +116,7 @@ class CrewPinLaunchRobolectricTest {
         composeRule.onNodeWithText("Edited test ping").assertIsDisplayed()
 
         // Holding a member's status chip opens the profile moderation sheet for admin
-        composeRule.onNodeWithTag("member_status_chip_Maya").performTouchInput { longClick() }
+        composeRule.onNodeWithTag("member_status_chip_Maya").performTouchInput { longClick(durationMillis = 1000L) }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("member_action_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("member_action_kick").assertIsDisplayed()
@@ -127,7 +131,6 @@ class CrewPinLaunchRobolectricTest {
         composeRule.onNodeWithTag("nav_vault").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("vault_tab_notes").assertIsDisplayed()
-        composeRule.onNodeWithTag("my_active_status_chip").assertIsDisplayed()
         composeRule.onNodeWithTag("post_note_button").assertIsDisplayed()
         composeRule.onNodeWithTag("vault_lazy_column").performScrollToNode(hasTestTag("vault_add_reaction_button"))
         composeRule.onAllNodesWithTag("vault_add_reaction_button").onFirst().assertIsDisplayed().performClick()
@@ -161,31 +164,30 @@ class CrewPinLaunchRobolectricTest {
         composeRule.onNodeWithTag("nav_crew").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("guest_sign_in_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("crew_lazy_column").performScrollToNode(hasTestTag("crew_rituals_card"))
+        composeRule.onNodeWithTag("crew_rituals_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("streak_check_in_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("crew_lazy_column").performScrollToNode(hasTestTag("open_bingo_row"))
+        composeRule.onNodeWithTag("open_bingo_row").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("crew_bingo_grid").assertIsDisplayed()
+        composeRule.onNodeWithText("Done").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("crew_lazy_column").performScrollToNode(hasTestTag("open_weekly_recap_button"))
+        composeRule.onNodeWithTag("open_weekly_recap_button").assertIsDisplayed()
+
+        // Test global top-right profile trigger -> Profile Hub (incl. Admin controls) -> Organized Settings
+        composeRule.onNodeWithTag("top_right_profile_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("profile_hub_sheet").assertIsDisplayed()
+        composeRule.onNodeWithText("Update status…").assertIsDisplayed()
+        composeRule.onNodeWithTag("hub_edit_profile_button").assertIsDisplayed()
         composeRule.onNodeWithTag("admin_controls_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("crew_admin_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("admin_save_server_button").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Close admin controls").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("crew_lazy_column").performScrollToNode(hasTestTag("crew_rituals_card"))
-        composeRule.onNodeWithTag("crew_rituals_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("streak_check_in_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("crew_bingo_grid").assertIsDisplayed()
-        composeRule.onNodeWithTag("open_weekly_recap_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("crew_lazy_column").performScrollToNode(hasTestTag("account_profile_card"))
-        composeRule.onNodeWithTag("account_profile_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("edit_account_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("crew_change_status_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("crew_lazy_column").performScrollToNode(hasTestTag("app_settings_card"))
-        composeRule.onNodeWithTag("app_settings_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("ui_scale_slider").assertIsDisplayed()
-
-        // Test global top-right profile trigger -> Profile Hub -> Organized Settings
-        composeRule.onNodeWithTag("top_right_profile_button").assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("profile_hub_sheet").assertIsDisplayed()
-        composeRule.onNodeWithText("Update status…").assertIsDisplayed()
-        composeRule.onNodeWithTag("hub_edit_profile_button").assertIsDisplayed()
         composeRule.onNodeWithTag("profile_settings_gear_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("organized_settings_screen").assertIsDisplayed()

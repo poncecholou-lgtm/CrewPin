@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -32,11 +33,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.ui.theme.CrewPalette
@@ -94,26 +95,56 @@ fun EmojiAvatar(
     colorIndex: Int = 0,
     size: Dp = 42.dp,
     photoUri: String? = null,
+    userId: String = "",
+    displayName: String = "",
+    defaultAvatarChoice: String = "",
+    isSquareProfile: Boolean = false,
+    showEmojiOnly: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val avatar = resolveDefaultAvatar(
+        userId = userId,
+        fallbackName = displayName.ifBlank { "$emoji:$colorIndex" },
+        preferred = defaultAvatarChoice
+    )
     val accent = CrewPalette[colorIndex.coerceIn(0, CrewPalette.lastIndex)]
+    val shape = if (isSquareProfile) RoundedCornerShape(size * 0.28f) else CircleShape
     Box(
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
-            .background(accent.copy(alpha = 0.2f))
-            .border(1.5.dp, accent.copy(alpha = 0.65f), CircleShape),
+            .clip(shape)
+            .then(
+                if (showEmojiOnly) {
+                    Modifier
+                        .background(accent.copy(alpha = 0.2f))
+                        .border(1.5.dp, accent.copy(alpha = 0.65f), shape)
+                } else {
+                    Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                }
+            ),
         contentAlignment = Alignment.Center
     ) {
-        if (!photoUri.isNullOrBlank()) {
-            AsyncImage(
-                model = photoUri,
-                contentDescription = "Profile photo",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Text(text = emoji, fontSize = (size.value * 0.48f).sp)
+        when {
+            !photoUri.isNullOrBlank() -> {
+                AsyncImage(
+                    model = photoUri,
+                    contentDescription = "Profile photo",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            showEmojiOnly -> {
+                Text(text = emoji, fontSize = androidx.compose.ui.unit.TextUnit(size.value * 0.48f, androidx.compose.ui.unit.TextUnitType.Sp))
+            }
+            else -> {
+                val resId = if (isSquareProfile) avatar.squareRes else avatar.roundRes
+                Image(
+                    painter = painterResource(id = resId),
+                    contentDescription = "${avatar.label} default avatar",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
     }
 }
@@ -208,10 +239,10 @@ fun LocalModeBanner(
 
     val badgeColor = if (isOnline) MintPulse else SunsetCoral
     val statusText = if (isOnline) {
-        if (isGuestMode) "Online & Connected • Guest preview mode"
-        else "Online & Synced live with Firebase"
+        if (isGuestMode) "Synced · Preview mode"
+        else "Synced"
     } else {
-        "⚠️ Offline Mode • Check Wi-Fi / Internet connection"
+        "Offline · Check connection"
     }
 
     Surface(

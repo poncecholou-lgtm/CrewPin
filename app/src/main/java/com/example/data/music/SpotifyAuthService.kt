@@ -18,9 +18,16 @@ import java.util.concurrent.TimeUnit
 
 const val SPOTIFY_REDIRECT_URI = "crewpin://spotify-callback"
 private const val SPOTIFY_SCOPES =
-    "user-read-private user-read-currently-playing user-read-playback-state user-read-recently-played"
+    "user-read-currently-playing user-read-playback-state"
 
 class SpotifyUnauthorizedException : Exception("Spotify token expired")
+
+class SpotifyRateLimitedException(val retryAfterSeconds: Long) :
+    Exception("Spotify rate limit reached. Retrying in ${retryAfterSeconds}s.")
+
+class SpotifyAccessDeniedException(
+    message: String = "This Spotify account isn't on the app allowlist or needs Spotify Premium for live playback sync."
+) : Exception(message)
 
 data class SpotifyTokenSession(
     val accessToken: String,
@@ -210,6 +217,11 @@ class SpotifyAuthService {
                 httpClient.newCall(req).execute().use { resp ->
                     if (resp.code == 204) return@use null
                     if (resp.code == 401) throw SpotifyUnauthorizedException()
+                    if (resp.code == 403) throw SpotifyAccessDeniedException()
+                    if (resp.code == 429) {
+                        val retryAfter = resp.header("Retry-After")?.trim()?.toLongOrNull()?.coerceIn(20L, 300L) ?: 40L
+                        throw SpotifyRateLimitedException(retryAfter)
+                    }
                     val raw = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) error("Spotify playback error (HTTP ${resp.code})")
                     if (raw.isBlank()) return@use null
@@ -258,6 +270,11 @@ class SpotifyAuthService {
                     .build()
                 val json = httpClient.newCall(req).execute().use { resp ->
                     if (resp.code == 401) throw SpotifyUnauthorizedException()
+                    if (resp.code == 403) throw SpotifyAccessDeniedException()
+                    if (resp.code == 429) {
+                        val retryAfter = resp.header("Retry-After")?.trim()?.toLongOrNull()?.coerceIn(20L, 300L) ?: 40L
+                        throw SpotifyRateLimitedException(retryAfter)
+                    }
                     val raw = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) error("Spotify recent tracks error (HTTP ${resp.code})")
                     JSONObject(raw)
