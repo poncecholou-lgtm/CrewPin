@@ -74,6 +74,17 @@ jobs:
             fi
           fi
 
+      - name: Prepare .env for Spotify
+        env:
+          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
+        run: |
+          if [ -n "$SPOTIFY_CLIENT_ID" ]; then
+            printf 'SPOTIFY_CLIENT_ID=%s\n' "$SPOTIFY_CLIENT_ID" > .env
+            echo "Loaded SPOTIFY_CLIENT_ID from GitHub Actions secret."
+          else
+            echo "Warning: SPOTIFY_CLIENT_ID secret not set; Spotify PKCE login will stay unconfigured in this APK."
+          fi
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
