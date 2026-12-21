@@ -72,6 +72,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -89,6 +90,7 @@ import com.example.data.local.MemberProfileTarget as ProfileViewTarget
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
+import com.example.ui.theme.CrewTheme
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.SunsetCoral
 import java.text.SimpleDateFormat
@@ -496,15 +498,16 @@ fun CrewScreen(
                 }
             }
 
-            // Today's ritual prompt card (single primary green CTA on this screen)
+            // Today's ritual prompt card (single primary CTA on this screen)
             item {
+                val promptTokens = CrewTheme.tokens
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("crew_rituals_card"),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    shape = RoundedCornerShape(14.dp)
+                    colors = CardDefaults.cardColors(containerColor = promptTokens.promptCardBg),
+                    border = if (promptTokens.isSunny) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(promptTokens.cardRadius)
                 ) {
                     Row(
                         modifier = Modifier
@@ -517,12 +520,13 @@ fun CrewScreen(
                             Text(
                                 text = "Today's prompt · ${uiState.settings.streakCount} day streak",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = promptTokens.promptCardLabel
                             )
                             Text(
                                 text = prompt,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
+                                color = promptTokens.promptCardTitle,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -546,10 +550,11 @@ fun CrewScreen(
 
             // Three clean feature rows: Hangout bingo, Split a bill, Crew recap
             item {
+                val rowTokens = CrewTheme.tokens
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(rowTokens.cardRadius),
+                    color = rowTokens.card,
+                    border = BorderStroke(1.dp, rowTokens.borderSubtle),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column {
@@ -557,23 +562,26 @@ fun CrewScreen(
                             icon = Icons.Default.GridView,
                             title = "Hangout bingo",
                             subtitle = "${checkedTiles.size}/9 checked",
+                            tileIndex = 0,
                             testTag = "open_bingo_row",
                             onClick = { showBingoDialog = true }
                         )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        HorizontalDivider(color = rowTokens.borderSubtle)
                         CrewFeatureRow(
                             icon = Icons.Default.ReceiptLong,
                             title = "Split a bill",
                             subtitle = if (uiState.settlements.isEmpty()) "No unsettled bills"
                             else "${uiState.settlements.size} to settle",
+                            tileIndex = 1,
                             testTag = "add_expense_button",
                             onClick = { showBillDialog = true }
                         )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        HorizontalDivider(color = rowTokens.borderSubtle)
                         CrewFeatureRow(
                             icon = Icons.Default.AutoAwesome,
                             title = "Crew recap",
                             subtitle = "View stats & share summary",
+                            tileIndex = 3,
                             testTag = "open_weekly_recap_button",
                             onClick = { showRecapDialog = true }
                         )
@@ -843,9 +851,12 @@ private fun CrewFeatureRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String,
+    tileIndex: Int = 0,
     testTag: String,
     onClick: () -> Unit
 ) {
+    val tokens = CrewTheme.tokens
+    val tileStyle = tokens.tileStyleForIndex(tileIndex)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -856,12 +867,29 @@ private fun CrewFeatureRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp)
-        )
+        if (tokens.isSunny) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(tokens.tileRadius))
+                    .background(tileStyle.background),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = tileStyle.content,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,

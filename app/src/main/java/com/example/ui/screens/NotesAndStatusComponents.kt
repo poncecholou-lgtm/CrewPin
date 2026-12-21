@@ -85,6 +85,7 @@ import com.example.data.local.CrewMessageEntity
 import com.example.data.prefs.PresenceStatus
 import com.example.ui.CrewMemberPresence
 import com.example.ui.theme.DiscordBlurple
+import com.example.ui.theme.CrewTheme
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
 import com.example.ui.theme.LavenderPop
@@ -108,17 +109,21 @@ private val QUICK_THOUGHTS = listOf(
     "Offline for a bit"
 )
 
-fun statusAccentColor(status: PresenceStatus): Color = when (status) {
-    PresenceStatus.ONLINE -> MintPulse
-    PresenceStatus.STUDYING -> ElectricSky
-    PresenceStatus.BUSY -> SunsetCoral
-    PresenceStatus.SLEEPING -> LavenderPop
-    PresenceStatus.CHILLING -> MintPulse
-    PresenceStatus.WORKING -> ElectricSky
-    PresenceStatus.GAMING -> LavenderPop
-    PresenceStatus.EATING -> GoldenAmber
-    PresenceStatus.LISTENING -> SpotifyGreen
-    PresenceStatus.OFFLINE -> Color(0xFF94A3B8)
+@Composable
+fun statusAccentColor(status: PresenceStatus): Color {
+    val tokens = CrewTheme.tokens
+    return when (status) {
+        PresenceStatus.ONLINE -> tokens.onlineDot
+        PresenceStatus.STUDYING -> if (tokens.isSunny) tokens.accentText else ElectricSky
+        PresenceStatus.BUSY -> tokens.liveCoral
+        PresenceStatus.SLEEPING -> if (tokens.isSunny) tokens.accentText else LavenderPop
+        PresenceStatus.CHILLING -> tokens.onlineDot
+        PresenceStatus.WORKING -> if (tokens.isSunny) tokens.accentText else ElectricSky
+        PresenceStatus.GAMING -> if (tokens.isSunny) tokens.accentText else LavenderPop
+        PresenceStatus.EATING -> if (tokens.isSunny) tokens.badgeText else GoldenAmber
+        PresenceStatus.LISTENING -> if (tokens.isSunny) tokens.statusHomeText else SpotifyGreen
+        PresenceStatus.OFFLINE -> tokens.muted
+    }
 }
 
 fun statusVectorIcon(status: PresenceStatus): ImageVector = when (status) {
@@ -279,20 +284,41 @@ fun ActiveStatusRowBar(
                     )
             ) {
                 // Compact floating rounded thought bubble stacked smoothly over avatar
+                val tokens = CrewTheme.tokens
+                val noteStyle = tokens.noteStyleForIndex(idx)
+                val usePastelNote = tokens.isSunny && !isLastPlayed && !isPlaceholder
+                val bubbleBg = when {
+                    usePastelNote -> noteStyle.background
+                    tokens.isSunny -> tokens.card
+                    else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                }
+                val bubbleBorder = when {
+                    hasMusic && !isLastPlayed && !tokens.isSunny -> MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
+                    hasMusic && !isLastPlayed && tokens.isSunny -> tokens.primary.copy(alpha = 0.35f)
+                    usePastelNote -> noteStyle.border
+                    isMe && !isPlaceholder && !tokens.isSunny -> accent.copy(alpha = 0.65f)
+                    else -> tokens.borderSubtle
+                }
+                val bubbleTextColor = when {
+                    usePastelNote -> noteStyle.text
+                    hasMusic && !isLastPlayed -> MaterialTheme.colorScheme.onPrimaryContainer
+                    isPlaceholder || isLastPlayed -> tokens.muted
+                    else -> tokens.text
+                }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Bottom,
                     modifier = Modifier.padding(top = 2.dp)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(11.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(
-                            width = if (hasMusic || (isMe && !isPlaceholder)) 1.dp else 0.75.dp,
-                            color = if (hasMusic && !isLastPlayed) MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
-                                else if (isMe && !isPlaceholder) accent.copy(alpha = 0.65f)
-                                else MaterialTheme.colorScheme.outlineVariant
-                        ),
+                        shape = RoundedCornerShape(if (tokens.isSunny) 14.dp else 11.dp),
+                        color = bubbleBg,
+                        border = if (bubbleBorder != Color.Transparent) {
+                            BorderStroke(
+                                width = if (hasMusic || (isMe && !isPlaceholder)) 1.dp else 0.75.dp,
+                                color = bubbleBorder
+                            )
+                        } else null,
                         modifier = Modifier
                             .padding(horizontal = 1.dp)
                             .width(74.dp)
@@ -318,7 +344,7 @@ fun ActiveStatusRowBar(
                                 Icon(
                                     imageVector = Icons.Rounded.Headphones,
                                     contentDescription = "Listening note",
-                                    tint = if (isLastPlayed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer,
+                                    tint = bubbleTextColor,
                                     modifier = Modifier
                                         .size(12.dp)
                                         .padding(end = 1.dp)
@@ -331,13 +357,7 @@ fun ActiveStatusRowBar(
                                     fontSize = 9.5.sp,
                                     lineHeight = 11.sp
                                 ),
-                                color = if (hasMusic && !isLastPlayed) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else if (isPlaceholder || isLastPlayed) {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
+                                color = bubbleTextColor,
                                 fontWeight = if (hasMusic && !isLastPlayed) FontWeight.SemiBold else if (isPlaceholder) FontWeight.Normal else FontWeight.Medium,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -352,8 +372,12 @@ fun ActiveStatusRowBar(
                             .padding(end = 16.dp)
                             .size(6.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                            .background(bubbleBg)
+                            .then(
+                                if (bubbleBorder != Color.Transparent) {
+                                    Modifier.border(0.75.dp, bubbleBorder, CircleShape)
+                                } else Modifier
+                            )
                     )
 
                     // Circular avatar anchored right beneath connector dot

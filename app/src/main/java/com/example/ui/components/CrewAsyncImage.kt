@@ -156,10 +156,12 @@ fun CrewAsyncImage(
             }
 
             is AsyncImagePainter.State.Error -> {
-                Log.w(
+                val throwable = state.result.throwable
+                val httpCode = (throwable as? coil.network.HttpException)?.response?.code
+                Log.e(
                     TAG,
-                    "Image load failed uri='$activeUri' hasTokenUrl=${isValidFirebaseDownloadUrl(activeUri)} isLocal=${isDeviceLocalUri(activeUri)} desc='$contentDescription' err=${state.result.throwable.message}",
-                    state.result.throwable
+                    "Image load failed http=${httpCode ?: "n/a"} uri='$activeUri' hasTokenUrl=${isValidFirebaseDownloadUrl(activeUri)} isLocal=${isDeviceLocalUri(activeUri)} desc='$contentDescription' err=${throwable.javaClass.simpleName}: ${throwable.message}",
+                    throwable
                 )
                 if (useThumbnailForDisplay && !fellBackFromThumb && thumb != null && activeUri == thumb && primaryModel.isNotBlank()) {
                     fellBackFromThumb = true

@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.CrewAsyncImage
 import com.example.ui.theme.CrewPalette
+import com.example.ui.theme.CrewTheme
 import com.example.ui.theme.MintPulse
 import com.example.ui.theme.SunsetCoral
 import java.text.SimpleDateFormat
@@ -241,7 +242,8 @@ fun LocalModeBanner(
     val isOnline by com.example.data.network.NetworkConnectivityObserver.observeIsOnline(context)
         .collectAsStateWithLifecycle(initialValue = true)
 
-    val badgeColor = if (isOnline) MintPulse else SunsetCoral
+    val tokens = CrewTheme.tokens
+    val badgeColor = if (isOnline) tokens.onlineDot else tokens.liveCoral
     val statusText = if (isOnline) {
         if (isGuestMode) "Synced · Preview mode"
         else "Synced"

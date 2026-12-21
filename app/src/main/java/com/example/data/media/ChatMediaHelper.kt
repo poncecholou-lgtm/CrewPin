@@ -300,9 +300,13 @@ class VoiceMessageRecorder(private val context: Context) {
 class VoiceMessagePlayer {
     private var mediaPlayer: MediaPlayer? = null
     private var tickerJob: Job? = null
+    private var probeJob: Job? = null
 
     private val _activeUri = MutableStateFlow<String?>(null)
     val activeUri: StateFlow<String?> = _activeUri.asStateFlow()
+
+    private val _isLoading = MutableStateFlow(false)
+    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
     private val _isPlaying = MutableStateFlow(false)
     val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
@@ -313,40 +317,154 @@ class VoiceMessagePlayer {
     private val _positionSec = MutableStateFlow(0)
     val positionSec: StateFlow<Int> = _positionSec.asStateFlow()
 
+    private val _errorUri = MutableStateFlow<String?>(null)
+    val errorUri: StateFlow<String?> = _errorUri.asStateFlow()
+
+    private val _errorMessage = MutableStateFlow<String?>(null)
+    val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+
     fun toggle(context: Context, uriString: String, scope: CoroutineScope) {
-        if (_activeUri.value == uriString && _isPlaying.value) {
+        val cleanUri = uriString.trim()
+        if (_activeUri.value == cleanUri && (_isPlaying.value || _isLoading.value)) {
             stop()
             return
         }
         stop()
-        val parsed = runCatching { Uri.parse(uriString) }.getOrNull() ?: return
-        val mp = MediaPlayer()
-        val prepared = runCatching {
-            mp.setDataSource(context, parsed)
-            mp.prepare()
-            true
-        }.getOrDefault(false)
-        if (!prepared) {
-            runCatching { mp.release() }
+        _errorUri.value = null
+        _errorMessage.value = null
+
+        if (cleanUri.isBlank()) {
+            markError(cleanUri, "Voice message URL is missing.")
+            android.util.Log.e("CrewMedia", "Voice play failed: blank URI")
             return
         }
-        mediaPlayer = mp
-        _activeUri.value = uriString
-        _isPlaying.value = true
+
+        val parsed = runCatching { Uri.parse(cleanUri) }.getOrNull()
+        if (parsed == null) {
+            markError(cleanUri, "Invalid voice message link.")
+            android.util.Log.e("CrewMedia", "Voice play failed: invalid URI='$cleanUri'")
+            return
+        }
+
+        if (cleanUri.startsWith("file://", ignoreCase = true)) {
+            val filePath = parsed.path
+            if (filePath.isNullOrBlank() || !File(filePath).exists()) {
+                markError(cleanUri, "Voice file isn't available on this device.")
+                android.util.Log.e(
+                    "CrewMedia",
+                    "Voice play failed: missing local file uri='$cleanUri' hasTokenUrl=${isValidFirebaseDownloadUrl(cleanUri)}"
+                )
+                return
+            }
+        }
+
+        _activeUri.value = cleanUri
+        _isLoading.value = true
+        _isPlaying.value = false
         _progress.value = 0f
         _positionSec.value = 0
+
+        val mp = MediaPlayer()
+        mediaPlayer = mp
+        mp.setAudioAttributes(
+            android.media.AudioAttributes.Builder()
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .build()
+        )
+        mp.setOnPreparedListener { player ->
+            if (mediaPlayer !== player) {
+                runCatching { player.release() }
+                return@setOnPreparedListener
+            }
+            _isLoading.value = false
+            _isPlaying.value = true
+            _errorUri.value = null
+            _errorMessage.value = null
+            runCatching { player.start() }.onFailure { err ->
+                android.util.Log.e("CrewMedia", "Voice start failed uri='$cleanUri'", err)
+                stop()
+                markError(cleanUri, err.localizedMessage ?: "Couldn't play voice message.")
+                return@setOnPreparedListener
+            }
+            tickerJob?.cancel()
+            tickerJob = scope.launch(Dispatchers.Main) {
+                while (isActive && _isPlaying.value && mediaPlayer === player) {
+                    val dur = runCatching { player.duration }.getOrDefault(0).coerceAtLeast(1)
+                    val pos = runCatching { player.currentPosition }.getOrDefault(0).coerceAtLeast(0)
+                    _progress.value = (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+                    _positionSec.value = pos / 1000
+                    delay(100L)
+                }
+            }
+        }
         mp.setOnCompletionListener {
             stop()
         }
-        mp.start()
-        tickerJob = scope.launch(Dispatchers.Main) {
-            while (isActive && _isPlaying.value) {
-                val player = mediaPlayer ?: break
-                val dur = runCatching { player.duration }.getOrDefault(0).coerceAtLeast(1)
-                val pos = runCatching { player.currentPosition }.getOrDefault(0).coerceAtLeast(0)
-                _progress.value = (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
-                _positionSec.value = pos / 1000
-                delay(180L)
+        mp.setOnErrorListener { player, what, extra ->
+            if (mediaPlayer !== player) return@setOnErrorListener true
+            android.util.Log.e(
+                "CrewMedia",
+                "Voice MediaPlayer error what=$what extra=$extra uri='$cleanUri' hasTokenUrl=${isValidFirebaseDownloadUrl(cleanUri)}"
+            )
+            stop()
+            markError(cleanUri, "Couldn't play. Tap to retry.")
+            if (isRemoteHttpUrl(cleanUri)) {
+                probeHttpStatusForDiagnostics(cleanUri, scope)
+            }
+            true
+        }
+
+        val setupResult = runCatching {
+            if (isRemoteHttpUrl(cleanUri)) {
+                mp.setDataSource(cleanUri)
+            } else {
+                mp.setDataSource(context.applicationContext, parsed)
+            }
+            mp.prepareAsync()
+        }
+        setupResult.onFailure { err ->
+            android.util.Log.e(
+                "CrewMedia",
+                "Voice prepareAsync failed uri='$cleanUri' isLocal=${isDeviceLocalUri(cleanUri)} err=${err.message}",
+                err
+            )
+            stop()
+            markError(cleanUri, err.localizedMessage ?: "Couldn't play. Tap to retry.")
+            if (isRemoteHttpUrl(cleanUri)) {
+                probeHttpStatusForDiagnostics(cleanUri, scope)
+            }
+        }
+    }
+
+    private fun markError(uriString: String, message: String) {
+        _errorUri.value = uriString
+        _errorMessage.value = message
+    }
+
+    private fun probeHttpStatusForDiagnostics(url: String, scope: CoroutineScope) {
+        probeJob?.cancel()
+        probeJob = scope.launch(Dispatchers.IO) {
+            runCatching {
+                val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "HEAD"
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    instanceFollowRedirects = true
+                }
+                val code = conn.responseCode
+                val msg = conn.responseMessage.orEmpty()
+                conn.disconnect()
+                android.util.Log.e("CrewMedia", "Voice diagnostic HEAD http=$code ($msg) url='$url'")
+                if (code == 402 || code == 403 || code == 404) {
+                    _errorMessage.value = when (code) {
+                        402 -> "Storage billing required (HTTP 402)."
+                        403 -> "Access denied (HTTP 403). Check Storage rules."
+                        else -> "Voice file not found (HTTP 404)."
+                    }
+                }
+            }.onFailure { err ->
+                android.util.Log.w("CrewMedia", "Voice diagnostic HEAD failed url='$url' err=${err.message}")
             }
         }
     }
@@ -354,9 +472,18 @@ class VoiceMessagePlayer {
     fun stop() {
         tickerJob?.cancel()
         tickerJob = null
-        runCatching { mediaPlayer?.stop() }
-        runCatching { mediaPlayer?.release() }
+        probeJob?.cancel()
+        probeJob = null
+        val old = mediaPlayer
         mediaPlayer = null
+        if (old != null) {
+            runCatching { old.setOnPreparedListener(null) }
+            runCatching { old.setOnCompletionListener(null) }
+            runCatching { old.setOnErrorListener(null) }
+            runCatching { old.stop() }
+            runCatching { old.release() }
+        }
+        _isLoading.value = false
         _isPlaying.value = false
         _activeUri.value = null
         _progress.value = 0f

@@ -90,6 +90,7 @@ import com.example.ui.theme.DiscordBlurple
 import com.example.ui.theme.LavenderPop
 import com.example.ui.theme.MintPulse
 import com.example.ui.theme.SoftRose
+import com.example.ui.theme.CrewTheme
 import com.example.ui.theme.SpotifyGreen
 import com.example.ui.theme.SunsetCoral
 
@@ -1334,8 +1335,8 @@ fun FriendNoteReplyDialog(
                                     runCatching { context.startActivity(intent) }
                                 },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = SpotifyGreen,
-                                    contentColor = Color(0xFF00220F)
+                                    containerColor = CrewTheme.tokens.statusHomeBg,
+                                    contentColor = CrewTheme.tokens.statusHomeText
                                 ),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 modifier = Modifier.height(34.dp)

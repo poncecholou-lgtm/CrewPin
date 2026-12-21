@@ -47,6 +47,10 @@ data class PendingChatUpload(
     val label: String,
     val localPreviewUri: String,
     val senderName: String,
+    val extensionHint: String = "jpg",
+    val mimeTypeHint: String = "image/jpeg",
+    val sizeBytes: Long = 0L,
+    val durationSec: Int = 0,
     val statusText: String = "Sending...",
     val errorMessage: String? = null
 )
@@ -450,15 +454,24 @@ object CrewMediaUploader {
     private fun mapStorageException(e: Exception): Exception {
         if (e is StorageException) {
             val http = e.httpResultCode
-            Log.e(TAG, "Firebase Storage error code=${e.errorCode} http=$http", e)
-            val msg = when (http) {
-                403 -> "Upload blocked (403). Check Firebase Storage security rules for crew members."
-                404 -> "Firebase Storage bucket/object not found (404). Enable Storage in Firebase Console."
-                else -> e.localizedMessage ?: "Firebase Storage upload failed (HTTP $http)."
+            val code = e.errorCode
+            val bucket = runCatching { Firebase.storage.reference.bucket }.getOrDefault("unknown")
+            Log.e(
+                TAG,
+                "Firebase Storage error bucket=$bucket errorCode=$code http=$http msg=${e.localizedMessage}",
+                e
+            )
+            val msg = when {
+                http == 402 -> "Firebase Storage billing required (HTTP 402). Upgrade project to Blaze with a budget alert or switch media storage."
+                code == StorageException.ERROR_BUCKET_NOT_FOUND || http == 404 ->
+                    "Cloud Storage bucket not found (HTTP 404 / code $code). Enable Storage on the Blaze plan in Firebase Console."
+                http == 403 || code == StorageException.ERROR_NOT_AUTHORIZED ->
+                    "Upload blocked (HTTP 403). Check Firebase Storage security rules for crew members."
+                else -> e.localizedMessage ?: "Firebase Storage upload failed (HTTP $http / code $code)."
             }
             return IllegalStateException(msg, e)
         }
-        Log.e(TAG, "Media upload failed", e)
+        Log.e(TAG, "Media upload failed: ${e.javaClass.simpleName} ${e.message}", e)
         return e
     }
 

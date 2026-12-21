@@ -65,6 +65,8 @@ import com.example.data.local.normalizeUsernameInput
 import com.example.data.local.suggestAvatarForGender
 import com.example.data.local.validateDisplayName
 import com.example.data.local.validateUsername
+import com.example.ui.theme.LocalThemeTransition
+import com.example.ui.theme.ThemePreviewCardPair
 import kotlinx.coroutines.delay
 
 private sealed class HandleCheckState {
@@ -82,6 +84,7 @@ fun ProfileSetupScreen(
     googlePhotoUrl: String?,
     isSaving: Boolean,
     errorMessage: String?,
+    isSunnySelected: Boolean = true,
     onCheckUsername: suspend (String) -> Result<Boolean>,
     onContinue: (username: String, displayName: String, gender: UserGender?, avatarChoice: AvatarChoice) -> Unit,
     onSignOut: () -> Unit
@@ -431,6 +434,23 @@ fun ProfileSetupScreen(
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(18.dp))
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Pick your look",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            val transitionController = LocalThemeTransition.current
+            ThemePreviewCardPair(
+                isSunnySelected = isSunnySelected,
+                onSelectTheme = { targetIsSunny, origin ->
+                    transitionController.requestThemeChange(targetIsSunny, origin)
+                }
+            )
 
             if (!errorMessage.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(12.dp))

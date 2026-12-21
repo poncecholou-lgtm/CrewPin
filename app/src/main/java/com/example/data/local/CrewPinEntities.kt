@@ -48,6 +48,9 @@ data class UserProfileDoc(
     val activeCrewId: String? = null,
     val blockedUids: List<String> = emptyList(),
     val mutedUids: List<String> = emptyList(),
+    val theme: String? = null,
+    val themeTransition: String? = null,
+    val themePicked: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

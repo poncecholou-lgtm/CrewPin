@@ -106,17 +106,26 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.credentials.CredentialManager
 import com.example.data.firebase.signOut
-import com.example.data.prefs.AppBackgroundStyle
-import com.example.data.prefs.AppThemeMode
 import com.example.data.prefs.PresenceStatus
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
 import com.example.ui.crewNavTabDescriptors
-import com.example.ui.theme.ACCENT_PRESETS
+import com.example.ui.theme.CrewTheme
+import com.example.ui.theme.LocalThemeTransition
 import com.example.ui.theme.SpotifyGreen
+import com.example.ui.theme.ThemePreviewCardPair
+import com.example.ui.theme.ThemeTransitionHost
+import com.example.ui.theme.ThemeTransitionMode
 import com.example.ui.theme.YouTubeRed
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import android.provider.Settings
 import kotlin.math.roundToInt
 
 private val REGION_LABELS = mapOf(
@@ -137,12 +146,16 @@ private val CHAT_TINT_SWATCHES = listOf(
     Color(0xFF35212B)
 )
 
-private fun presenceDotColor(status: PresenceStatus): Color = when (status) {
-    PresenceStatus.ONLINE -> Color(0xFF22C55E)
-    PresenceStatus.BUSY -> Color(0xFFEF4444)
-    PresenceStatus.OFFLINE -> Color(0xFF6B7280)
-    PresenceStatus.SLEEPING -> Color(0xFF818CF8)
-    else -> Color(0xFFF59E0B)
+@Composable
+private fun presenceDotColor(status: PresenceStatus): Color {
+    val tokens = CrewTheme.tokens
+    return when (status) {
+        PresenceStatus.ONLINE -> tokens.onlineDot
+        PresenceStatus.BUSY -> tokens.liveCoral
+        PresenceStatus.OFFLINE -> tokens.muted
+        PresenceStatus.SLEEPING -> tokens.accentText
+        else -> if (tokens.isSunny) tokens.badgeText else Color(0xFFF59E0B)
+    }
 }
 
 @Composable
@@ -221,6 +234,7 @@ fun ProfileAndSettingsOverlay(
         } else {
             ProfileHubDialog(
                 uiState = uiState,
+                viewModel = viewModel,
                 onClose = onClose,
                 onOpenSettings = { showSettings = true },
                 onOpenEditProfile = { showEditProfile = true },
@@ -321,6 +335,7 @@ fun ProfileAndSettingsOverlay(
 @Composable
 private fun ProfileHubDialog(
     uiState: CrewPinUiState,
+    viewModel: CrewPinViewModel,
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenEditProfile: () -> Unit,
@@ -334,9 +349,15 @@ private fun ProfileHubDialog(
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val reduceMotion = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
+    }
     var tabIndex by remember { mutableIntStateOf(0) }
     val settings = uiState.settings
     val handleText = when {
+        settings.myUsername.isNotBlank() -> "@${settings.myUsername}"
         !uiState.currentUserEmail.isNullOrBlank() -> "@" + uiState.currentUserEmail.substringBefore("@")
         uiState.isGuestMode -> "@guest_preview"
         else -> "@crewpin_member"
@@ -346,10 +367,17 @@ private fun ProfileHubDialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background
-        ) {
+        ThemeTransitionHost(
+            isSunny = settings.isSunny,
+            transitionMode = settings.transitionMode,
+            reduceMotion = reduceMotion,
+            onCommitTheme = { next -> viewModel.setIsSunny(next) }
+        ) { activeIsSunny ->
+            val tokens = CrewTheme.tokens
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = tokens.background
+            ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -549,15 +577,20 @@ private fun ProfileHubDialog(
                                         SettingsNavRow(
                                             icon = Icons.Outlined.Settings,
                                             title = "Settings & Display",
-                                            subtitle = "${settings.backgroundStyle.label} • ${(settings.uiScale * 100).roundToInt()}% UI",
+                                            subtitle = "${if (activeIsSunny) "Sunny" else "Midnight"} • ${(settings.uiScale * 100).roundToInt()}% UI",
                                             onClick = onOpenSettings,
                                             testTag = "hub_open_settings_row"
                                         )
                                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                                        ThemeQuickSwitchMenuRow(
+                                            isSunny = activeIsSunny,
+                                            testTag = "avatar_menu_theme_switch_row"
+                                        )
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                                         SettingsNavRow(
-                                            icon = Icons.Default.Mood,
+                                            icon = Icons.Default.Palette,
                                             title = "Appearance & text size",
-                                            subtitle = "Theme, colors, compact mode",
+                                            subtitle = "Sunny & Midnight, transition, layout",
                                             onClick = onOpenSettings
                                         )
                                         if (uiState.activeCrew != null && uiState.isCrewAdmin) {
@@ -733,6 +766,7 @@ private fun ProfileHubDialog(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -750,12 +784,14 @@ private fun OrganizedSettingsDialog(
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val reduceMotion = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
+    }
     val settings = uiState.settings
 
     var query by remember { mutableStateOf("") }
-    var showThemePicker by remember { mutableStateOf(false) }
-    var showBgPicker by remember { mutableStateOf(false) }
-    var showAccentPicker by remember { mutableStateOf(false) }
     var showScalePicker by remember { mutableStateOf(false) }
     var showChatTintPicker by remember { mutableStateOf(false) }
     var showRegionPicker by remember { mutableStateOf(false) }
@@ -769,6 +805,13 @@ private fun OrganizedSettingsDialog(
         onDismissRequest = onCloseAll,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        ThemeTransitionHost(
+            isSunny = settings.isSunny,
+            transitionMode = settings.transitionMode,
+            reduceMotion = reduceMotion,
+            onCommitTheme = { next -> viewModel.setIsSunny(next) }
+        ) { activeIsSunny ->
+        val settingsController = LocalThemeTransition.current
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background
@@ -881,53 +924,95 @@ private fun OrganizedSettingsDialog(
                             }
                         }
 
-                        // Appearance & Display
-                        val showTheme = matches("theme mode dark light system")
-                        val showBg = matches("background color theme palette")
-                        val showAccent = matches("accent color primary highlight tint")
+                        // Appearance
+                        val showAppearance = matches("appearance theme sunny midnight transition ripple fade look")
                         val showSize = matches("ui size text size font smaller bigger scale")
                         val showChatBg = matches("chat background tint wallpaper")
                         val showNav = matches("navigation bar tabs reorder start screen launch")
                         val showCompact = matches("compact layout spacing")
                         val showTips = matches("beginner quick tips guide")
-                        if (showTheme || showBg || showAccent || showSize || showChatBg || showNav || showCompact || showTips) {
+                        if (showAppearance) {
                             item {
-                                SettingsSection(title = "Appearance & Display") {
-                                    if (showTheme) {
-                                        SettingsNavRow(
-                                            icon = when (settings.themeMode) {
-                                                AppThemeMode.DARK -> Icons.Default.DarkMode
-                                                AppThemeMode.LIGHT -> Icons.Default.LightMode
-                                                AppThemeMode.SYSTEM -> Icons.Default.SettingsBrightness
-                                            },
-                                            title = "Theme Mode",
-                                            subtitle = settings.themeMode.label,
-                                            onClick = { showThemePicker = true }
-                                        )
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(
+                                        text = "Appearance",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = CrewTheme.tokens.muted,
+                                        modifier = Modifier.padding(horizontal = 4.dp)
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = CrewTheme.tokens.card,
+                                        border = BorderStroke(1.dp, CrewTheme.tokens.borderSubtle),
+                                        modifier = Modifier.testTag("settings_appearance_card")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    text = "Choose your look",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = CrewTheme.tokens.text
+                                                )
+                                                Text(
+                                                    text = "You can switch any time. Changes sync to all your devices.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = CrewTheme.tokens.muted
+                                                )
+                                            }
+                                            ThemePreviewCardPair(
+                                                isSunnySelected = activeIsSunny,
+                                                onSelectTheme = { targetSunny, origin ->
+                                                    settingsController.requestThemeChange(targetSunny, origin)
+                                                }
+                                            )
+                                            HorizontalDivider(color = CrewTheme.tokens.borderSubtle)
+                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Text(
+                                                    text = "Transition",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = CrewTheme.tokens.text
+                                                )
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    ThemeTransitionMode.entries.forEach { mode ->
+                                                        val selected = ThemeTransitionMode.fromStorageKey(settings.transitionMode) == mode
+                                                        FilterChip(
+                                                            selected = selected,
+                                                            onClick = { viewModel.setTransitionMode(mode.storageKey) },
+                                                            label = {
+                                                                Text(
+                                                                    text = mode.label,
+                                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                                                )
+                                                            },
+                                                            modifier = Modifier
+                                                                .minimumInteractiveComponentSize()
+                                                                .testTag("transition_chip_${mode.storageKey}")
+                                                        )
+                                                    }
+                                                }
+                                                if (reduceMotion) {
+                                                    Text(
+                                                        text = "Reduce motion is on — using a quick 120 ms fade with no spin.",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = CrewTheme.tokens.muted
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
-                                    if (showBg) {
-                                        SettingsNavRow(
-                                            icon = Icons.Default.Palette,
-                                            title = "Background Color",
-                                            subtitle = settings.backgroundStyle.label,
-                                            trailingSwatch = Color(settings.backgroundStyle.swatchHex),
-                                            onClick = { showBgPicker = true },
-                                            testTag = "settings_bg_color_row"
-                                        )
-                                    }
-                                    if (showAccent) {
-                                        val activePreset = ACCENT_PRESETS.getOrElse(settings.accentColorIndex) { ACCENT_PRESETS.first() }
-                                        val swatch = if (settings.accentColorIndex == 0) MaterialTheme.colorScheme.primary
-                                        else activePreset.primaryDark
-                                        SettingsNavRow(
-                                            icon = Icons.Default.CheckCircle,
-                                            title = "Accent Color",
-                                            subtitle = activePreset.label,
-                                            trailingSwatch = swatch,
-                                            onClick = { showAccentPicker = true },
-                                            testTag = "settings_accent_color_row"
-                                        )
-                                    }
+                                }
+                            }
+                        }
+                        if (showSize || showChatBg || showNav || showCompact || showTips) {
+                            item {
+                                SettingsSection(title = "Display") {
                                     if (showSize) {
                                         SettingsNavRow(
                                             icon = Icons.Default.FormatSize,
@@ -1035,84 +1120,6 @@ private fun OrganizedSettingsDialog(
             }
         }
     }
-
-    if (showThemePicker) {
-        AlertDialog(
-            onDismissRequest = { showThemePicker = false },
-            title = { Text("Theme Mode") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppThemeMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = settings.themeMode == mode,
-                            onClick = {
-                                viewModel.setThemeMode(mode)
-                                showThemePicker = false
-                            },
-                            label = { Text(mode.label) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showThemePicker = false }) { Text("Done") }
-            }
-        )
-    }
-
-    if (showBgPicker) {
-        AlertDialog(
-            onDismissRequest = { showBgPicker = false },
-            title = { Text("Background Color") },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    AppBackgroundStyle.entries.forEach { style ->
-                        val active = settings.backgroundStyle == style
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                            else MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    viewModel.setBackgroundStyle(style)
-                                    showBgPicker = false
-                                }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = Color(style.swatchHex),
-                                    border = BorderStroke(1.5.dp, Color(style.accentHex)),
-                                    modifier = Modifier.size(28.dp)
-                                ) {}
-                                Text(
-                                    text = style.label,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (active) {
-                                    Icon(Icons.Default.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showBgPicker = false }) { Text("Done") }
-            }
-        )
     }
 
     if (showScalePicker) {
@@ -1257,56 +1264,54 @@ private fun OrganizedSettingsDialog(
             onDismiss = { showNavCustomizer = false }
         )
     }
+}
 
-    if (showAccentPicker) {
-        AlertDialog(
-            onDismissRequest = { showAccentPicker = false },
-            title = { Text("Accent Color") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ACCENT_PRESETS.forEachIndexed { idx, preset ->
-                        val active = settings.accentColorIndex == idx
-                        val swatchColor = if (idx == 0) MaterialTheme.colorScheme.secondary else preset.primaryDark
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (active) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    viewModel.setAccentColorIndex(idx)
-                                    showAccentPicker = false
-                                }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = swatchColor,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                    modifier = Modifier.size(20.dp)
-                                ) {}
-                                Text(preset.label, modifier = Modifier.weight(1f))
-                                if (active) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = "Selected",
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                        }
+@Composable
+private fun ThemeQuickSwitchMenuRow(
+    isSunny: Boolean,
+    testTag: String
+) {
+    val controller = LocalThemeTransition.current
+    val tokens = CrewTheme.tokens
+    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .onGloballyPositioned { coords = it }
+            .pointerInput(controller) {
+                detectTapGestures { localOffset ->
+                    val origin = coords?.let { c ->
+                        if (c.isAttached) c.positionInRoot() + localOffset else null
                     }
+                    controller.requestToggleTheme(origin)
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showAccentPicker = false }) { Text("Done") }
             }
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = if (isSunny) Icons.Default.DarkMode else Icons.Default.LightMode,
+            contentDescription = null,
+            tint = tokens.accentText,
+            modifier = Modifier.size(22.dp)
         )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = if (isSunny) "Switch to Midnight" else "Switch to Sunny",
+                style = MaterialTheme.typography.bodyLarge,
+                color = tokens.text,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = if (isSunny) "Dark and calm look" else "Bright and warm look",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.muted
+            )
+        }
     }
 }
 

@@ -81,6 +81,9 @@ service cloud.firestore {
         (!('activeCrewId' in data) || (data.activeCrewId is string && data.activeCrewId.size() <= 128)) &&
         (!('blockedUids' in data) || (data.blockedUids is list && data.blockedUids.size() <= 200)) &&
         (!('mutedUids' in data) || (data.mutedUids is list && data.mutedUids.size() <= 200)) &&
+        (!('theme' in data) || data.theme == null || data.theme in ['sunny', 'midnight']) &&
+        (!('themeTransition' in data) || data.themeTransition == null || data.themeTransition in ['ripple', 'fade']) &&
+        (!('themePicked' in data) || data.themePicked is bool) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
@@ -338,7 +341,7 @@ service cloud.firestore {
         request.auth.uid == userId &&
         incoming().userId == request.auth.uid &&
         incoming().keys().hasAll(['userId', 'displayName', 'emoji', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['userId', 'username', 'usernameChangedAtMs', 'displayName', 'emoji', 'bio', 'gender', 'showGender', 'avatarChoice', 'photoUrl', 'email', 'activeCrewId', 'blockedUids', 'mutedUids', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'username', 'usernameChangedAtMs', 'displayName', 'emoji', 'bio', 'gender', 'showGender', 'avatarChoice', 'photoUrl', 'email', 'activeCrewId', 'blockedUids', 'mutedUids', 'theme', 'themeTransition', 'themePicked', 'createdAt', 'updatedAt']) &&
         isValidUserProfile(incoming());
 
       allow update: if isSignedIn() &&
@@ -348,7 +351,7 @@ service cloud.firestore {
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
         canChangeUsername(existing(), incoming()) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['username', 'usernameChangedAtMs', 'displayName', 'emoji', 'bio', 'gender', 'showGender', 'avatarChoice', 'photoUrl', 'email', 'activeCrewId', 'blockedUids', 'mutedUids', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['username', 'usernameChangedAtMs', 'displayName', 'emoji', 'bio', 'gender', 'showGender', 'avatarChoice', 'photoUrl', 'email', 'activeCrewId', 'blockedUids', 'mutedUids', 'theme', 'themeTransition', 'themePicked', 'updatedAt']);
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
 

@@ -745,3 +745,46 @@ test("Crew media docs accept Firebase Storage download URLs and thumbUri across 
   );
 });
 
+test("User profile theme preferences accept sunny/midnight and ripple/fade, and reject system", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = pastDate(5000);
+
+  await assertSucceeds(
+    alice.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice",
+      emoji: "😎",
+      theme: "sunny",
+      themeTransition: "ripple",
+      themePicked: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    alice.collection("users").doc(ALICE_UID).update({
+      theme: "midnight",
+      themeTransition: "fade",
+      themePicked: true,
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // 'system' is intentionally disallowed
+  await assertFails(
+    alice.collection("users").doc(ALICE_UID).update({
+      theme: "system",
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Another user cannot change Alice's theme
+  await assertFails(
+    bob.collection("users").doc(ALICE_UID).update({
+      theme: "sunny",
+      updatedAt: pastDate(500),
+    })
+  );
+});

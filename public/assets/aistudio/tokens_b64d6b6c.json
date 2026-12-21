@@ -1,0 +1,21 @@
+{
+  "note": "Sunny = the new default theme. Midnight = the current dark theme: replace the Midnight values below with the exact colors the app uses today.",
+  "sunny": {
+    "background": "#FFF8F0", "card": "#FFFFFF", "text": "#2B2540", "muted": "#7A7490",
+    "primary": "#7C5CFF", "onPrimary": "#FFFFFF", "softPurple": "#EDE7FF", "purpleText": "#5B3FD6",
+    "yellow": "#FFE9A8", "yellowText": "#7A5200", "badgeYellowText": "#8A5A00",
+    "pink": "#FFDCEA", "pinkText": "#A3245A", "mint": "#D6F5E6", "mintText": "#0F6B45",
+    "live": "#FF5C7A", "online": "#3DDC97", "border": "#EADFD2", "navBackground": "#FFFFFF",
+    "navIconInactive": "#8B85A3", "inputBackground": "#FFFFFF", "bubbleOther": "#FFFFFF",
+    "cardShadow": "0 1px 3px rgba(60,40,100,0.08)", "fabShadow": "0 6px 14px rgba(124,92,255,0.35)"
+  },
+  "midnight": {
+    "background": "#0B0D0C", "card": "#171B19", "text": "#EAF0EC", "muted": "#93A097",
+    "primary": "#A78BFA", "onPrimary": "#1A1033", "softPurple": "#2A2442", "purpleText": "#C4B5FD",
+    "yellow": "#1D2A22", "yellowText": "#8EE6B4", "pink": "#1D2420", "pinkText": "#C9D3CD",
+    "mint": "#1D2420", "mintText": "#C9D3CD", "live": "#FF5C7A", "online": "#22C55E",
+    "border": "#2A332E", "navBackground": "#121614", "navIconInactive": "#93A097",
+    "inputBackground": "#121614", "bubbleOther": "#171B19", "bubbleOtherBorder": "#222A25",
+    "cardShadow": "none"
+  }
+}

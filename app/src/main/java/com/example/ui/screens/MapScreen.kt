@@ -102,6 +102,7 @@ import com.example.data.prefs.CrewPetKind
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
+import com.example.ui.theme.CrewTheme
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
 import com.example.ui.theme.LavenderPop
@@ -576,6 +577,7 @@ fun MapScreen(
                                 }
                             }
 
+                            val mapTokens = CrewTheme.tokens
                             FilledTonalButton(
                                 onClick = {
                                     viewModel.checkInHomeSafe()
@@ -587,8 +589,8 @@ fun MapScreen(
                                 },
                                 shape = RoundedCornerShape(22.dp),
                                 colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                    containerColor = if (mapTokens.isSunny) mapTokens.statusHomeBg else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = if (mapTokens.isSunny) mapTokens.statusHomeText else MaterialTheme.colorScheme.onSurface
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
@@ -798,10 +800,11 @@ private fun InteractiveCrewMap(
         label = "pulse_alpha"
     )
 
-    val bg = MaterialTheme.colorScheme.surfaceContainerLow
-    val roadColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
-    val parkColor = MintPulse.copy(alpha = 0.08f)
-    val waterColor = ElectricSky.copy(alpha = 0.10f)
+    val mapTokens = CrewTheme.tokens
+    val bg = mapTokens.mapBg
+    val roadColor = if (mapTokens.isSunny) mapTokens.mapRoad else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+    val parkColor = if (mapTokens.isSunny) mapTokens.mapPark else MintPulse.copy(alpha = 0.08f)
+    val waterColor = if (mapTokens.isSunny) mapTokens.mapWater else ElectricSky.copy(alpha = 0.10f)
 
     BoxWithConstraints(modifier = modifier.clip(RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))) {
         val widthPx = constraints.maxWidth.toFloat()

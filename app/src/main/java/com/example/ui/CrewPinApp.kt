@@ -9,13 +9,17 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -49,6 +53,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,6 +66,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
@@ -77,9 +83,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -114,6 +124,9 @@ import com.example.data.firebase.signOut
 import com.example.ui.screens.EditProfileFullScreen
 import com.example.ui.screens.MemberProfileScreen
 import com.example.ui.screens.VaultScreen
+import com.example.ui.theme.CrewTheme
+import com.example.ui.theme.LocalThemeTransition
+import com.example.ui.theme.ThemeQuickToggleButton
 
 const val ROUTE_MAP = "crew_map"
 const val ROUTE_VAULT = "crew_vault"
@@ -359,6 +372,10 @@ fun CrewPinApp(
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        ThemeQuickToggleButton(
+                            isSunny = CrewTheme.tokens.isSunny,
+                            reduceMotion = reduceMotion
+                        )
                         IconButton(
                             onClick = { showQuickJump = true },
                             modifier = Modifier.testTag("quick_jump_button")
@@ -374,6 +391,84 @@ fun CrewPinApp(
                             uiState = uiState,
                             onClick = { showProfileOverlay = true }
                         )
+                    }
+                }
+
+                // One-time banner for existing users introducing Sunny vs Midnight
+                val showNewLookBanner = !uiState.isGuestMode &&
+                    !uiState.needsProfileSetup &&
+                    uiState.profile != null &&
+                    !uiState.settings.welcomeBannerShown &&
+                    !uiState.settings.themePicked
+                AnimatedVisibility(
+                    visible = showNewLookBanner,
+                    enter = fadeIn(tween(220)) + expandVertically(),
+                    exit = fadeOut(tween(180)) + shrinkVertically()
+                ) {
+                    val tokens = CrewTheme.tokens
+                    val transitionController = LocalThemeTransition.current
+                    var switchBtnCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .testTag("new_look_banner"),
+                        shape = RoundedCornerShape(16.dp),
+                        color = tokens.softAccent,
+                        border = BorderStroke(1.dp, tokens.primary.copy(alpha = 0.25f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "We have a new look. Prefer the dark one?",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.text
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { viewModel.keepSunnyFromBanner() },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = tokens.primary,
+                                        contentColor = tokens.onPrimary
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("banner_keep_sunny_button")
+                                ) {
+                                    Text("Keep Sunny", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val origin = switchBtnCoords?.let { c ->
+                                            if (c.isAttached) {
+                                                c.positionInRoot() + Offset(c.size.width / 2f, c.size.height / 2f)
+                                            } else null
+                                        }
+                                        transitionController.requestThemeChange(false, origin)
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, tokens.primary),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .onGloballyPositioned { switchBtnCoords = it }
+                                        .testTag("banner_switch_midnight_button")
+                                ) {
+                                    Text(
+                                        text = "Switch to Midnight",
+                                        color = tokens.accentText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -649,12 +744,13 @@ private fun CrewAnimatedBottomNav(
     onSelectTab: (String) -> Unit
 ) {
     val activeIndex = tabs.indexOfFirst { it.route == activeRoute }.coerceAtLeast(0)
+    val tokens = CrewTheme.tokens
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
+            .background(tokens.navBg)
     ) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        HorizontalDivider(color = tokens.borderSubtle)
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
@@ -676,7 +772,7 @@ private fun CrewAnimatedBottomNav(
                     .width(pillWidth)
                     .height(32.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                    .background(tokens.softAccent)
             )
 
             Row(modifier = Modifier.fillMaxWidth()) {
@@ -702,8 +798,8 @@ private fun CrewAnimatedBottomNav(
                         }
                     }
 
-                    val activeTint = MaterialTheme.colorScheme.primary
-                    val inactiveTint = MaterialTheme.colorScheme.onSurfaceVariant
+                    val activeTint = tokens.accentText
+                    val inactiveTint = tokens.navInactiveIcon
                     val tint = if (isSelected) activeTint else inactiveTint
 
                     Column(

@@ -48,6 +48,7 @@ import com.example.data.music.MusicSearchResult
 import com.example.data.music.PreviewPlayerState
 import com.example.ui.ChillMusicUiState
 import com.example.ui.components.CrewAsyncImage
+import com.example.ui.theme.CrewTheme
 import com.example.ui.theme.SpotifyGreen
 
 data class ChillStation(
@@ -129,18 +130,54 @@ fun ChillMusicSection(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            CHILL_STATIONS.forEach { station ->
+            val tokens = CrewTheme.tokens
+            CHILL_STATIONS.forEachIndexed { idx, station ->
                 val selected = chillState.selectedStationId == station.id
+                val tileStyle = tokens.tileStyleForIndex(idx)
+                val cardBg = when {
+                    tokens.isSunny && selected -> tokens.primary
+                    tokens.isSunny -> tileStyle.background
+                    selected -> station.swatchColor
+                    else -> MaterialTheme.colorScheme.surfaceContainer
+                }
+                val cardBorder = when {
+                    tokens.isSunny && selected -> tokens.primary
+                    tokens.isSunny -> Color.Transparent
+                    selected -> SpotifyGreen
+                    else -> MaterialTheme.colorScheme.outlineVariant
+                }
+                val titleColor = when {
+                    tokens.isSunny && selected -> tokens.onPrimary
+                    tokens.isSunny -> tileStyle.content
+                    selected -> Color.White
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
+                val subtitleColor = when {
+                    tokens.isSunny && selected -> tokens.onPrimary.copy(alpha = 0.85f)
+                    tokens.isSunny -> tokens.text.copy(alpha = 0.72f)
+                    selected -> Color.White.copy(alpha = 0.8f)
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                val iconCircleBg = when {
+                    tokens.isSunny && selected -> tokens.onPrimary.copy(alpha = 0.2f)
+                    tokens.isSunny -> tokens.card.copy(alpha = 0.7f)
+                    selected -> SpotifyGreen
+                    else -> station.swatchColor
+                }
+                val iconTint = when {
+                    tokens.isSunny && selected -> tokens.onPrimary
+                    tokens.isSunny -> tileStyle.content
+                    else -> Color.White
+                }
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (selected) station.swatchColor else MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(
-                        width = if (selected) 1.5.dp else 1.dp,
-                        color = if (selected) SpotifyGreen else MaterialTheme.colorScheme.outlineVariant
-                    ),
+                    shape = RoundedCornerShape(tokens.tileRadius),
+                    color = cardBg,
+                    border = if (cardBorder != Color.Transparent) {
+                        BorderStroke(width = if (selected) 1.5.dp else 1.dp, color = cardBorder)
+                    } else null,
                     modifier = Modifier
                         .width(136.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(tokens.tileRadius))
                         .clickable { onSelectStation(station) }
                         .testTag("chill_station_${station.id}")
                 ) {
@@ -152,15 +189,13 @@ fun ChillMusicSection(
                             modifier = Modifier
                                 .size(24.dp)
                                 .clip(CircleShape)
-                                .background(
-                                    if (selected) SpotifyGreen else station.swatchColor
-                                ),
+                                .background(iconCircleBg),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.MusicNote,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = iconTint,
                                 modifier = Modifier.size(14.dp)
                             )
                         }
@@ -169,14 +204,14 @@ fun ChillMusicSection(
                             text = station.title,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                            color = titleColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = station.subtitle,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (selected) Color.White.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = subtitleColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -307,16 +342,17 @@ fun PersistentMiniPlayerBar(
     onOpenSoundtrip: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = CrewTheme.tokens
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(if (tokens.isSunny) 14.dp else 10.dp))
             .clickable { onOpenSoundtrip() }
             .testTag("persistent_mini_player"),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        tonalElevation = 4.dp
+        color = if (tokens.isSunny) tokens.softAccent else MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, if (tokens.isSunny) tokens.primary.copy(alpha = 0.22f) else MaterialTheme.colorScheme.outlineVariant),
+        tonalElevation = if (tokens.isSunny) 0.dp else 4.dp
     ) {
         Column {
             Row(
@@ -342,13 +378,13 @@ fun PersistentMiniPlayerBar(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(SpotifyGreen.copy(alpha = 0.2f)),
+                            .background(if (tokens.isSunny) tokens.card.copy(alpha = 0.75f) else SpotifyGreen.copy(alpha = 0.2f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.MusicNote,
                             contentDescription = null,
-                            tint = SpotifyGreen,
+                            tint = if (tokens.isSunny) tokens.accentText else SpotifyGreen,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -359,13 +395,14 @@ fun PersistentMiniPlayerBar(
                         text = title,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
+                        color = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = if (audioState.isBuffering) "Buffering…" else artist,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -377,7 +414,7 @@ fun PersistentMiniPlayerBar(
                             .padding(horizontal = 12.dp)
                             .size(20.dp),
                         strokeWidth = 2.dp,
-                        color = SpotifyGreen
+                        color = if (tokens.isSunny) tokens.primary else SpotifyGreen
                     )
                 } else {
                     IconButton(onClick = onTogglePlayPause) {

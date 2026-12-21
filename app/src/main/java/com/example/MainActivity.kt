@@ -3,52 +3,57 @@ package com.example
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.core.view.WindowCompat
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.firebase.authStateFlow
-import com.example.data.prefs.AppThemeMode
+import com.example.data.firebase.signOut
 import com.example.data.prefs.CrewPreferencesRepository
-import com.example.data.prefs.CrewSettings
 import com.example.data.repository.CrewPinRepository
 import com.example.data.repository.GUEST_USER_ID
 import com.example.data.repository.GuestCrewPinStore
 import com.example.ui.CrewPinApp
 import com.example.ui.CrewPinViewModel
 import com.example.ui.screens.CrewAuthScreen
-import com.example.ui.theme.CrewPinTheme
+import com.example.ui.screens.ProfileSetupScreen
+import com.example.ui.theme.MidnightTokens
+import com.example.ui.theme.SunnyTokens
+import com.example.ui.theme.ThemeTransitionHost
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.credentials.CredentialManager
-import com.example.data.firebase.signOut
-import com.example.ui.screens.ProfileSetupScreen
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import java.util.Currency
 import java.util.Locale
 
@@ -69,8 +74,24 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Read saved theme synchronously before super/first draw so there is zero flash of wrong colors
+        val syncPrefs = getSharedPreferences("crewpin_theme_sync", MODE_PRIVATE)
+        val initialIsSunny = syncPrefs.getBoolean("is_sunny", true)
+        val initialStatusBg = if (initialIsSunny) SunnyTokens.background.toArgb() else MidnightTokens.background.toArgb()
+        val initialNavBg = if (initialIsSunny) SunnyTokens.navBg.toArgb() else MidnightTokens.navBg.toArgb()
+        enableEdgeToEdge(
+            statusBarStyle = if (initialIsSunny) {
+                SystemBarStyle.light(initialStatusBg, initialStatusBg)
+            } else {
+                SystemBarStyle.dark(initialStatusBg)
+            },
+            navigationBarStyle = if (initialIsSunny) {
+                SystemBarStyle.light(initialNavBg, initialNavBg)
+            } else {
+                SystemBarStyle.dark(initialNavBg)
+            }
+        )
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
         handleIncomingSpotifyIntent(intent)
         runCatching {
             if (FirebaseApp.getApps(this).isEmpty()) {
@@ -79,11 +100,17 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val appPrefsRepo = remember(this) { CrewPreferencesRepository(applicationContext) }
-            val appSettings by appPrefsRepo.settings.collectAsStateWithLifecycle(initialValue = CrewSettings())
-            val useDarkTheme = when (appSettings.themeMode) {
-                AppThemeMode.SYSTEM -> isSystemInDarkTheme()
-                AppThemeMode.DARK -> true
-                AppThemeMode.LIGHT -> false
+            val initialSettings = remember(appPrefsRepo) { appPrefsRepo.initialSettingsSync() }
+            val appSettings by appPrefsRepo.settings.collectAsStateWithLifecycle(initialValue = initialSettings)
+            val appScope = rememberCoroutineScope()
+            val reduceMotion = remember(this) {
+                runCatching {
+                    Settings.Global.getFloat(
+                        contentResolver,
+                        Settings.Global.ANIMATOR_DURATION_SCALE,
+                        1f
+                    ) == 0f
+                }.getOrDefault(false)
             }
             val baseDensity = LocalDensity.current
             val scaledDensity = remember(baseDensity, appSettings.uiScale, appSettings.fontScale) {
@@ -92,140 +119,176 @@ class MainActivity : ComponentActivity() {
                     fontScale = (baseDensity.fontScale * appSettings.fontScale.coerceIn(0.85f, 1.30f))
                 )
             }
+
             CompositionLocalProvider(LocalDensity provides scaledDensity) {
-            CrewPinTheme(
-                darkTheme = useDarkTheme,
-                backgroundStyle = appSettings.backgroundStyle,
-                accentColorIndex = appSettings.accentColorIndex
-            ) {
-                val firebaseAuth = remember(this) {
-                    if (FirebaseApp.getApps(this).isNotEmpty()) {
-                        runCatching { Firebase.auth }.getOrNull()
-                    } else {
-                        null
-                    }
-                }
-                val currentUser by (firebaseAuth?.authStateFlow() ?: flowOf(null))
-                    .collectAsStateWithLifecycle(initialValue = firebaseAuth?.currentUser)
-                var isGuestMode by rememberSaveable { mutableStateOf(false) }
-
-                val user = currentUser
-                LaunchedEffect(user?.uid) {
-                    if (user != null) isGuestMode = false
-                }
-
-                when {
-                    user != null -> {
-                        key(user.uid) {
-                            val crewViewModel: CrewPinViewModel = viewModel(
-                                key = user.uid,
-                                factory = viewModelFactory {
-                                    initializer {
-                                        val app = checkNotNull(this[APPLICATION_KEY])
-                                        val db = FirebaseFirestore.getInstance(
-                                            app.getString(R.string.firestore_database_id)
-                                        )
-                                        CrewPinViewModel(
-                                            repository = CrewPinRepository(db),
-                                            currentUserId = user.uid,
-                                            initialDisplayName = user.displayName ?: "You",
-                                            initialEmail = user.email,
-                                            initialGooglePhotoUrl = user.photoUrl?.toString(),
-                                            prefsRepo = CrewPreferencesRepository(app),
-                                            spotifyTokenVault = com.example.data.music.SpotifyTokenVault(app)
-                                        )
-                                    }
-                                }
-                            )
-                            val signedInUiState by crewViewModel.uiState.collectAsStateWithLifecycle()
-                            val isSavingProfile by crewViewModel.profileSaveInProgress.collectAsStateWithLifecycle()
-                            val signOutScope = rememberCoroutineScope()
-                            val credManager = remember(this) { CredentialManager.create(this) }
-                            LaunchedEffect(pendingSpotifyCallbackUri) {
-                                val uri = pendingSpotifyCallbackUri ?: return@LaunchedEffect
-                                pendingSpotifyCallbackUri = null
-                                crewViewModel.handleSpotifyAuthCallback(uri)
+                val activeCommitCallback = remember { mutableStateOf<(Boolean) -> Unit>({ next ->
+                    appScope.launch { appPrefsRepo.setIsSunny(next) }
+                }) }
+                ThemeTransitionHost(
+                    isSunny = appSettings.isSunny,
+                    transitionMode = appSettings.transitionMode,
+                    reduceMotion = reduceMotion,
+                    onCommitTheme = { next -> activeCommitCallback.value(next) }
+                ) { activeIsSunny ->
+                    SideEffect {
+                        val barColor = if (activeIsSunny) SunnyTokens.background.toArgb() else MidnightTokens.background.toArgb()
+                        val navColor = if (activeIsSunny) SunnyTokens.navBg.toArgb() else MidnightTokens.navBg.toArgb()
+                        enableEdgeToEdge(
+                            statusBarStyle = if (activeIsSunny) {
+                                SystemBarStyle.light(barColor, barColor)
+                            } else {
+                                SystemBarStyle.dark(barColor)
+                            },
+                            navigationBarStyle = if (activeIsSunny) {
+                                SystemBarStyle.light(navColor, navColor)
+                            } else {
+                                SystemBarStyle.dark(navColor)
                             }
-                            when {
-                                signedInUiState.isLoading -> {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(MaterialTheme.colorScheme.background),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                                    }
-                                }
-                                signedInUiState.needsProfileSetup -> {
-                                    ProfileSetupScreen(
-                                        initialDisplayName = user.displayName ?: "",
-                                        googlePhotoUrl = user.photoUrl?.toString(),
-                                        isSaving = isSavingProfile,
-                                        errorMessage = signedInUiState.errorMessage,
-                                        onCheckUsername = { crewViewModel.checkUsernameAvailability(it) },
-                                        onContinue = { username, displayName, gender, avatarChoice ->
-                                            crewViewModel.completeProfileSetup(
-                                                username = username,
-                                                displayName = displayName,
-                                                gender = gender,
-                                                avatarChoice = avatarChoice
-                                            )
-                                        },
-                                        onSignOut = {
-                                            signOut(credManager, signOutScope)
-                                        }
-                                    )
-                                }
-                                else -> {
-                                    CrewPinApp(viewModel = crewViewModel)
-                                }
-                            }
-                        }
-                    }
-
-                    isGuestMode -> {
-                        key(GUEST_USER_ID) {
-                            val guestViewModel: CrewPinViewModel = viewModel(
-                                key = GUEST_USER_ID,
-                                factory = viewModelFactory {
-                                    initializer {
-                                        val app = checkNotNull(this[APPLICATION_KEY])
-                                        val symbol = runCatching {
-                                            Currency.getInstance(Locale.getDefault()).symbol
-                                        }.getOrDefault("$")
-                                        CrewPinViewModel(
-                                            repository = null,
-                                            currentUserId = GUEST_USER_ID,
-                                            initialDisplayName = "Guest",
-                                            initialEmail = null,
-                                            guestStore = GuestCrewPinStore(symbol),
-                                            prefsRepo = CrewPreferencesRepository(app),
-                                            spotifyTokenVault = com.example.data.music.SpotifyTokenVault(app)
-                                        )
-                                    }
-                                }
-                            )
-                            LaunchedEffect(pendingSpotifyCallbackUri) {
-                                val uri = pendingSpotifyCallbackUri ?: return@LaunchedEffect
-                                pendingSpotifyCallbackUri = null
-                                guestViewModel.handleSpotifyAuthCallback(uri)
-                            }
-                            CrewPinApp(
-                                viewModel = guestViewModel,
-                                onExitGuestMode = { isGuestMode = false }
-                            )
-                        }
-                    }
-
-                    else -> {
-                        CrewAuthScreen(
-                            onAuthSuccess = { isGuestMode = false },
-                            onContinueAsGuest = { isGuestMode = true }
                         )
+                        val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+                        insetsController.isAppearanceLightStatusBars = activeIsSunny
+                        insetsController.isAppearanceLightNavigationBars = activeIsSunny
+                    }
+
+                    val firebaseAuth = remember(this) {
+                        if (FirebaseApp.getApps(this).isNotEmpty()) {
+                            runCatching { Firebase.auth }.getOrNull()
+                        } else {
+                            null
+                        }
+                    }
+                    val currentUser by (firebaseAuth?.authStateFlow() ?: flowOf(null))
+                        .collectAsStateWithLifecycle(initialValue = firebaseAuth?.currentUser)
+                    var isGuestMode by rememberSaveable { mutableStateOf(false) }
+
+                    val user = currentUser
+                    LaunchedEffect(user?.uid) {
+                        if (user != null) isGuestMode = false
+                    }
+
+                    when {
+                        user != null -> {
+                            key(user.uid) {
+                                val crewViewModel: CrewPinViewModel = viewModel(
+                                    key = user.uid,
+                                    factory = viewModelFactory {
+                                        initializer {
+                                            val app = checkNotNull(this[APPLICATION_KEY])
+                                            val db = FirebaseFirestore.getInstance(
+                                                app.getString(R.string.firestore_database_id)
+                                            )
+                                            CrewPinViewModel(
+                                                repository = CrewPinRepository(db),
+                                                currentUserId = user.uid,
+                                                initialDisplayName = user.displayName ?: "You",
+                                                initialEmail = user.email,
+                                                initialGooglePhotoUrl = user.photoUrl?.toString(),
+                                                prefsRepo = CrewPreferencesRepository(app),
+                                                spotifyTokenVault = com.example.data.music.SpotifyTokenVault(app)
+                                            )
+                                        }
+                                    }
+                                )
+                                SideEffect {
+                                    activeCommitCallback.value = { next ->
+                                        crewViewModel.setIsSunny(next)
+                                    }
+                                }
+                                val signedInUiState by crewViewModel.uiState.collectAsStateWithLifecycle()
+                                val isSavingProfile by crewViewModel.profileSaveInProgress.collectAsStateWithLifecycle()
+                                val signOutScope = rememberCoroutineScope()
+                                val credManager = remember(this) { CredentialManager.create(this) }
+                                LaunchedEffect(pendingSpotifyCallbackUri) {
+                                    val uri = pendingSpotifyCallbackUri ?: return@LaunchedEffect
+                                    pendingSpotifyCallbackUri = null
+                                    crewViewModel.handleSpotifyAuthCallback(uri)
+                                }
+                                when {
+                                    signedInUiState.isLoading -> {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(MaterialTheme.colorScheme.background),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
+                                    signedInUiState.needsProfileSetup -> {
+                                        ProfileSetupScreen(
+                                            initialDisplayName = user.displayName ?: "",
+                                            googlePhotoUrl = user.photoUrl?.toString(),
+                                            isSaving = isSavingProfile,
+                                            errorMessage = signedInUiState.errorMessage,
+                                            isSunnySelected = activeIsSunny,
+                                            onCheckUsername = { crewViewModel.checkUsernameAvailability(it) },
+                                            onContinue = { username, displayName, gender, avatarChoice ->
+                                                crewViewModel.completeProfileSetup(
+                                                    username = username,
+                                                    displayName = displayName,
+                                                    gender = gender,
+                                                    avatarChoice = avatarChoice
+                                                )
+                                            },
+                                            onSignOut = {
+                                                signOut(credManager, signOutScope)
+                                            }
+                                        )
+                                    }
+                                    else -> {
+                                        CrewPinApp(viewModel = crewViewModel)
+                                    }
+                                }
+                            }
+                        }
+
+                        isGuestMode -> {
+                            key(GUEST_USER_ID) {
+                                val guestViewModel: CrewPinViewModel = viewModel(
+                                    key = GUEST_USER_ID,
+                                    factory = viewModelFactory {
+                                        initializer {
+                                            val app = checkNotNull(this[APPLICATION_KEY])
+                                            val symbol = runCatching {
+                                                Currency.getInstance(Locale.getDefault()).symbol
+                                            }.getOrDefault("$")
+                                            CrewPinViewModel(
+                                                repository = null,
+                                                currentUserId = GUEST_USER_ID,
+                                                initialDisplayName = "Guest",
+                                                initialEmail = null,
+                                                guestStore = GuestCrewPinStore(symbol),
+                                                prefsRepo = CrewPreferencesRepository(app),
+                                                spotifyTokenVault = com.example.data.music.SpotifyTokenVault(app)
+                                            )
+                                        }
+                                    }
+                                )
+                                SideEffect {
+                                    activeCommitCallback.value = { next ->
+                                        guestViewModel.setIsSunny(next)
+                                    }
+                                }
+                                LaunchedEffect(pendingSpotifyCallbackUri) {
+                                    val uri = pendingSpotifyCallbackUri ?: return@LaunchedEffect
+                                    pendingSpotifyCallbackUri = null
+                                    guestViewModel.handleSpotifyAuthCallback(uri)
+                                }
+                                CrewPinApp(
+                                    viewModel = guestViewModel,
+                                    onExitGuestMode = { isGuestMode = false }
+                                )
+                            }
+                        }
+
+                        else -> {
+                            CrewAuthScreen(
+                                onAuthSuccess = { isGuestMode = false },
+                                onContinueAsGuest = { isGuestMode = true }
+                            )
+                        }
                     }
                 }
-            }
             }
         }
     }

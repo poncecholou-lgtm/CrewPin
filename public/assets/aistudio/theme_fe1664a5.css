@@ -1,0 +1,19 @@
+/* Sunny (default) and Midnight (current dark look). Screens must use these names only. */
+:root, [data-theme="sunny"] {
+  --background:#FFF8F0; --card:#FFFFFF; --text:#2B2540; --muted:#7A7490;
+  --primary:#7C5CFF; --on-primary:#FFFFFF; --soft:#EDE7FF; --purple-text:#5B3FD6;
+  --yellow:#FFE9A8; --yellow-text:#7A5200; --badge-yellow-text:#8A5A00;
+  --pink:#FFDCEA; --pink-text:#A3245A; --mint:#D6F5E6; --mint-text:#0F6B45;
+  --live:#FF5C7A; --online:#3DDC97; --border:#EADFD2; --nav-bg:#FFFFFF; --nav-icon:#8B85A3;
+  --input-bg:#FFFFFF; --bubble-other:#FFFFFF; --bubble-other-border:transparent;
+  --shadow-card:0 1px 3px rgba(60,40,100,.08); --shadow-fab:0 6px 14px rgba(124,92,255,.35);
+}
+[data-theme="midnight"] {
+  --background:#0B0D0C; --card:#171B19; --text:#EAF0EC; --muted:#93A097;
+  --primary:#A78BFA; --on-primary:#1A1033; --soft:#2A2442; --purple-text:#C4B5FD;
+  --yellow:#1D2A22; --yellow-text:#8EE6B4; --badge-yellow-text:#F5C451;
+  --pink:#1D2420; --pink-text:#C9D3CD; --mint:#1D2420; --mint-text:#C9D3CD;
+  --live:#FF5C7A; --online:#22C55E; --border:#2A332E; --nav-bg:#121614; --nav-icon:#93A097;
+  --input-bg:#121614; --bubble-other:#171B19; --bubble-other-border:#222A25;
+  --shadow-card:none; --shadow-fab:none;
+}

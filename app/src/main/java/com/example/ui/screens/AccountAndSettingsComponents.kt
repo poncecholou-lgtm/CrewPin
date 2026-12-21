@@ -79,11 +79,15 @@ import com.example.data.prefs.AppBackgroundStyle
 import com.example.data.prefs.AppThemeMode
 import com.example.data.prefs.CrewSettings
 import com.example.ui.CrewPinUiState
+import com.example.ui.theme.CrewTheme
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
 import com.example.ui.theme.LavenderPop
+import com.example.ui.theme.LocalThemeTransition
 import com.example.ui.theme.MintPulse
 import com.example.ui.theme.SunsetCoral
+import com.example.ui.theme.ThemePreviewCardPair
+import com.example.ui.theme.ThemeTransitionMode
 import kotlin.math.roundToInt
 
 private val STATUS_PRESETS = listOf(
@@ -244,8 +248,10 @@ fun AccountProfileCard(
 @Composable
 fun AppSettingsCard(
     settings: CrewSettings,
-    onSelectThemeMode: (AppThemeMode) -> Unit,
+    onSelectThemeMode: (AppThemeMode) -> Unit = {},
     onSelectBackgroundStyle: (AppBackgroundStyle) -> Unit = {},
+    onSelectIsSunny: (Boolean) -> Unit = {},
+    onSelectTransitionMode: (String) -> Unit = {},
     onChangeUiScale: (Float) -> Unit = {},
     onChangeFontScale: (Float) -> Unit = {},
     onSelectChatBgPreset: (Int) -> Unit = {},
@@ -303,111 +309,29 @@ fun AppSettingsCard(
                 }
             }
 
-            // Theme Mode
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Theme Mode", style = MaterialTheme.typography.labelLarge)
+            // Appearance: Sunny & Midnight only (no System option)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Appearance", style = MaterialTheme.typography.labelLarge)
+                val transitionController = LocalThemeTransition.current
+                val currentIsSunny = CrewTheme.tokens.isSunny
+                ThemePreviewCardPair(
+                    isSunnySelected = currentIsSunny,
+                    onSelectTheme = { targetIsSunny, origin ->
+                        transitionController.requestThemeChange(targetIsSunny, origin)
+                    }
+                )
+                Text("Transition", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    AppThemeMode.entries.forEach { mode ->
-                        val icon = when (mode) {
-                            AppThemeMode.SYSTEM -> Icons.Default.SettingsBrightness
-                            AppThemeMode.DARK -> Icons.Default.DarkMode
-                            AppThemeMode.LIGHT -> Icons.Default.LightMode
-                        }
+                    ThemeTransitionMode.entries.forEach { mode ->
                         FilterChip(
-                            selected = settings.themeMode == mode,
-                            onClick = { onSelectThemeMode(mode) },
-                            leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            selected = settings.transitionMode.equals(mode.storageKey, ignoreCase = true),
+                            onClick = { onSelectTransitionMode(mode.storageKey) },
                             label = { Text(mode.label) },
-                            modifier = Modifier.testTag("theme_chip_${mode.name.lowercase()}")
+                            modifier = Modifier.testTag("transition_chip_${mode.storageKey}")
                         )
-                    }
-                }
-            }
-
-            // Background Color Swatches
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(Icons.Default.Palette, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text("Background Color", style = MaterialTheme.typography.labelLarge)
-                    Spacer(modifier = Modifier.weight(1f))
-                    Text(
-                        text = settings.backgroundStyle.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    AppBackgroundStyle.entries.forEach { style ->
-                        val selected = settings.backgroundStyle == style
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { onSelectBackgroundStyle(style) }
-                                .padding(horizontal = 4.dp, vertical = 4.dp)
-                                .testTag("bg_style_${style.name.lowercase()}")
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(style.swatchHex)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Transparent)
-                                )
-                                Surface(
-                                    shape = CircleShape,
-                                    color = Color(style.swatchHex),
-                                    border = BorderStroke(
-                                        width = if (selected) 2.5.dp else 1.dp,
-                                        color = if (selected) Color(style.accentHex) else MaterialTheme.colorScheme.outline
-                                    ),
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        if (selected) {
-                                            Icon(
-                                                imageVector = Icons.Default.Check,
-                                                contentDescription = "Selected ${style.label}",
-                                                tint = Color(style.accentHex),
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        } else {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(10.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color(style.accentHex))
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = style.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
                     }
                 }
             }

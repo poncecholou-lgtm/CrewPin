@@ -107,6 +107,10 @@ data class CrewSettings(
     val showNavLabels: Boolean = true,
     val hiddenNavRoutesCsv: String = "",
     val accentColorIndex: Int = 0,
+    val isSunny: Boolean = true,
+    val transitionMode: String = "ripple",
+    val welcomeBannerShown: Boolean = false,
+    val themePicked: Boolean = false,
     val streakCount: Int = 0,
     val lastCheckInDay: String = "",
     val bingoCheckedCsv: String = ""
@@ -119,6 +123,20 @@ private fun defaultCurrencySymbol(): String {
 }
 
 class CrewPreferencesRepository(private val context: Context) {
+    private val syncPrefs = context.getSharedPreferences("crewpin_theme_sync", Context.MODE_PRIVATE)
+
+    fun getIsSunnySync(): Boolean = syncPrefs.getBoolean("is_sunny", true)
+    fun getTransitionModeSync(): String = syncPrefs.getString("transition_mode", "ripple") ?: "ripple"
+    fun getWelcomeBannerShownSync(): Boolean = syncPrefs.getBoolean("welcome_banner_shown", false)
+    fun getThemePickedSync(): Boolean = syncPrefs.getBoolean("theme_picked", false)
+
+    fun initialSettingsSync(): CrewSettings = CrewSettings(
+        isSunny = getIsSunnySync(),
+        transitionMode = getTransitionModeSync(),
+        welcomeBannerShown = getWelcomeBannerShownSync(),
+        themePicked = getThemePickedSync()
+    )
+
     private object Keys {
         val CREW_NAME = stringPreferencesKey("crew_name")
         val MY_NAME = stringPreferencesKey("my_name")
@@ -165,6 +183,10 @@ class CrewPreferencesRepository(private val context: Context) {
         val SPOTIFY_PKCE_VERIFIER = stringPreferencesKey("spotify_pkce_verifier")
         val SPOTIFY_PKCE_STATE = stringPreferencesKey("spotify_pkce_state")
         val SPOTIFY_AUTO_STREAM_SYNC = booleanPreferencesKey("spotify_auto_stream_sync")
+        val IS_SUNNY = booleanPreferencesKey("is_sunny_theme")
+        val TRANSITION_MODE = stringPreferencesKey("app_transition_mode")
+        val WELCOME_BANNER_SHOWN = booleanPreferencesKey("welcome_banner_shown")
+        val THEME_PICKED = booleanPreferencesKey("theme_picked")
     }
 
     val settings: Flow<CrewSettings> = context.crewDataStore.data.map { prefs ->
@@ -208,10 +230,43 @@ class CrewPreferencesRepository(private val context: Context) {
             showNavLabels = prefs[Keys.SHOW_NAV_LABELS] ?: true,
             hiddenNavRoutesCsv = prefs[Keys.HIDDEN_NAV_ROUTES_CSV] ?: "",
             accentColorIndex = (prefs[Keys.ACCENT_COLOR_INDEX] ?: 0).coerceIn(0, 5),
+            isSunny = prefs[Keys.IS_SUNNY] ?: getIsSunnySync(),
+            transitionMode = prefs[Keys.TRANSITION_MODE] ?: getTransitionModeSync(),
+            welcomeBannerShown = prefs[Keys.WELCOME_BANNER_SHOWN] ?: getWelcomeBannerShownSync(),
+            themePicked = prefs[Keys.THEME_PICKED] ?: getThemePickedSync(),
             streakCount = (prefs[Keys.STREAK_COUNT] ?: 0).coerceAtLeast(0),
             lastCheckInDay = prefs[Keys.LAST_CHECK_IN_DAY] ?: "",
             bingoCheckedCsv = prefs[Keys.BINGO_CHECKED_CSV] ?: ""
         )
+    }
+
+    suspend fun setIsSunny(isSunny: Boolean) {
+        syncPrefs.edit().putBoolean("is_sunny", isSunny).apply()
+        context.crewDataStore.edit { prefs ->
+            prefs[Keys.IS_SUNNY] = isSunny
+        }
+    }
+
+    suspend fun setTransitionMode(mode: String) {
+        val clean = if (mode.equals("fade", ignoreCase = true)) "fade" else "ripple"
+        syncPrefs.edit().putString("transition_mode", clean).apply()
+        context.crewDataStore.edit { prefs ->
+            prefs[Keys.TRANSITION_MODE] = clean
+        }
+    }
+
+    suspend fun setWelcomeBannerShown(shown: Boolean) {
+        syncPrefs.edit().putBoolean("welcome_banner_shown", shown).apply()
+        context.crewDataStore.edit { prefs ->
+            prefs[Keys.WELCOME_BANNER_SHOWN] = shown
+        }
+    }
+
+    suspend fun setThemePicked(picked: Boolean) {
+        syncPrefs.edit().putBoolean("theme_picked", picked).apply()
+        context.crewDataStore.edit { prefs ->
+            prefs[Keys.THEME_PICKED] = picked
+        }
     }
 
     suspend fun setPetKind(petKind: CrewPetKind) {
@@ -392,6 +447,9 @@ class CrewPreferencesRepository(private val context: Context) {
             val current = CrewSettings(
                 crewName = prefs[Keys.CREW_NAME] ?: "My Crew",
                 myName = prefs[Keys.MY_NAME] ?: "You",
+                myUsername = prefs[Keys.MY_USERNAME] ?: "",
+                myGender = prefs[Keys.MY_GENDER] ?: "",
+                myShowGender = prefs[Keys.MY_SHOW_GENDER] ?: false,
                 myEmoji = prefs[Keys.MY_EMOJI] ?: "😎",
                 profilePhotoUri = prefs[Keys.PROFILE_PHOTO_URI] ?: "",
                 defaultAvatarChoice = prefs[Keys.DEFAULT_AVATAR_CHOICE] ?: "",
@@ -420,6 +478,10 @@ class CrewPreferencesRepository(private val context: Context) {
                 showNavLabels = prefs[Keys.SHOW_NAV_LABELS] ?: true,
                 hiddenNavRoutesCsv = prefs[Keys.HIDDEN_NAV_ROUTES_CSV] ?: "",
                 accentColorIndex = (prefs[Keys.ACCENT_COLOR_INDEX] ?: 0).coerceIn(0, 5),
+                isSunny = prefs[Keys.IS_SUNNY] ?: getIsSunnySync(),
+                transitionMode = prefs[Keys.TRANSITION_MODE] ?: getTransitionModeSync(),
+                welcomeBannerShown = prefs[Keys.WELCOME_BANNER_SHOWN] ?: getWelcomeBannerShownSync(),
+                themePicked = prefs[Keys.THEME_PICKED] ?: getThemePickedSync(),
                 streakCount = (prefs[Keys.STREAK_COUNT] ?: 0).coerceAtLeast(0),
                 lastCheckInDay = prefs[Keys.LAST_CHECK_IN_DAY] ?: "",
                 bingoCheckedCsv = prefs[Keys.BINGO_CHECKED_CSV] ?: ""
@@ -427,6 +489,9 @@ class CrewPreferencesRepository(private val context: Context) {
             val next = transform(current)
             prefs[Keys.CREW_NAME] = next.crewName
             prefs[Keys.MY_NAME] = next.myName
+            prefs[Keys.MY_USERNAME] = next.myUsername
+            prefs[Keys.MY_GENDER] = next.myGender
+            prefs[Keys.MY_SHOW_GENDER] = next.myShowGender
             prefs[Keys.MY_EMOJI] = next.myEmoji
             prefs[Keys.PROFILE_PHOTO_URI] = next.profilePhotoUri
             prefs[Keys.DEFAULT_AVATAR_CHOICE] = next.defaultAvatarChoice
@@ -455,9 +520,19 @@ class CrewPreferencesRepository(private val context: Context) {
             prefs[Keys.SHOW_NAV_LABELS] = next.showNavLabels
             prefs[Keys.HIDDEN_NAV_ROUTES_CSV] = next.hiddenNavRoutesCsv
             prefs[Keys.ACCENT_COLOR_INDEX] = next.accentColorIndex.coerceIn(0, 5)
+            prefs[Keys.IS_SUNNY] = next.isSunny
+            prefs[Keys.TRANSITION_MODE] = next.transitionMode
+            prefs[Keys.WELCOME_BANNER_SHOWN] = next.welcomeBannerShown
+            prefs[Keys.THEME_PICKED] = next.themePicked
             prefs[Keys.STREAK_COUNT] = next.streakCount.coerceAtLeast(0)
             prefs[Keys.LAST_CHECK_IN_DAY] = next.lastCheckInDay
             prefs[Keys.BINGO_CHECKED_CSV] = next.bingoCheckedCsv
+            syncPrefs.edit()
+                .putBoolean("is_sunny", next.isSunny)
+                .putString("transition_mode", next.transitionMode)
+                .putBoolean("welcome_banner_shown", next.welcomeBannerShown)
+                .putBoolean("theme_picked", next.themePicked)
+                .apply()
         }
     }
 

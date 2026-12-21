@@ -1287,6 +1287,9 @@ class CrewPinRepository(
                     "email" to email?.trim()?.takeIf { it.isNotBlank() }?.take(160),
                     "blockedUids" to emptyList<String>(),
                     "mutedUids" to emptyList<String>(),
+                    "theme" to (existingUserSnap.getString("theme") ?: "sunny"),
+                    "themeTransition" to (existingUserSnap.getString("themeTransition") ?: "ripple"),
+                    "themePicked" to true,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 userPayload["createdAt"] = if (existingUserSnap.exists()) {
@@ -1342,6 +1345,38 @@ class CrewPinRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateThemePreferences(
+        theme: String? = null,
+        themeTransition: String? = null,
+        themePicked: Boolean? = null
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val userRef = db.collection("users").document(uid)
+            docPath = userRef.path
+            val payload = mutableMapOf<String, Any>(
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (theme != null) {
+                payload["theme"] = if (theme.equals("midnight", ignoreCase = true)) "midnight" else "sunny"
+            }
+            if (themeTransition != null) {
+                payload["themeTransition"] = if (themeTransition.equals("fade", ignoreCase = true)) "fade" else "ripple"
+            }
+            if (themePicked != null) {
+                payload["themePicked"] = themePicked
+            }
+            userRef.update(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }

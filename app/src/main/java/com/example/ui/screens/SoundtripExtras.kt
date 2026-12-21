@@ -99,6 +99,7 @@ import com.example.ui.LinkImportUiState
 import com.example.ui.LiveStreamUiState
 import com.example.ui.MusicSearchUiState
 import com.example.ui.SpotifyAuthUiState
+import com.example.ui.theme.CrewTheme
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
 import com.example.ui.theme.LavenderPop
@@ -209,11 +210,12 @@ fun LiveStreamRoomCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val liveTokens = CrewTheme.tokens
                 Button(
                     onClick = { onToggleTuneIn(!liveState.tunedInLive) },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (liveState.tunedInLive) SpotifyGreen else YouTubeRed,
-                        contentColor = if (liveState.tunedInLive) Color(0xFF002411) else Color.White
+                        containerColor = if (liveState.tunedInLive) liveTokens.primary else liveTokens.liveCoral,
+                        contentColor = if (liveState.tunedInLive) liveTokens.onPrimary else liveTokens.onLiveCoral
                     ),
                     modifier = Modifier.testTag("live_stream_toggle_button")
                 ) {
@@ -1015,8 +1017,8 @@ fun ConnectMusicAccountsDialog(
                             }
                         },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = SpotifyGreen,
-                            contentColor = Color(0xFF00210E)
+                            containerColor = CrewTheme.tokens.statusHomeBg,
+                            contentColor = CrewTheme.tokens.statusHomeText
                         ),
                         modifier = Modifier
                             .weight(1f)

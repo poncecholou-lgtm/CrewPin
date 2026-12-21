@@ -86,6 +86,7 @@ import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
 import com.example.ui.components.CrewAsyncImage
+import com.example.ui.theme.CrewTheme
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
 import com.example.ui.theme.LavenderPop
@@ -326,11 +327,12 @@ fun VaultScreen(
                             if (uiState.memories.size >= 2 && selectedMemoryTag == null) {
                                 val oldest = uiState.memories.last()
                                 item {
+                                    val spotTokens = CrewTheme.tokens
                                     Card(
                                         colors = CardDefaults.cardColors(
-                                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                                            containerColor = if (spotTokens.isSunny) spotTokens.badgeBg else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
                                         ),
-                                        border = BorderStroke(1.dp, GoldenAmber.copy(alpha = 0.35f)),
+                                        border = if (spotTokens.isSunny) null else BorderStroke(1.dp, GoldenAmber.copy(alpha = 0.35f)),
                                         shape = MaterialTheme.shapes.medium
                                     ) {
                                         Row(
@@ -340,10 +342,15 @@ fun VaultScreen(
                                             Text("🕰️")
                                             Spacer(modifier = Modifier.width(10.dp))
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text("Throwback Spotlight", style = MaterialTheme.typography.labelLarge, color = GoldenAmber)
+                                                Text(
+                                                    text = "Throwback Spotlight",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = if (spotTokens.isSunny) spotTokens.badgeText else GoldenAmber
+                                                )
                                                 Text(
                                                     text = "${oldest.title} • ${formatDateShort(oldest.createdAtMs)}",
-                                                    style = MaterialTheme.typography.bodySmall
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = if (spotTokens.isSunny) spotTokens.promptCardTitle else MaterialTheme.colorScheme.onSurface
                                                 )
                                             }
                                         }

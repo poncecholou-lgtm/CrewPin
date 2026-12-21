@@ -59,12 +59,14 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.AlertDialog
@@ -131,6 +133,7 @@ import com.example.ui.components.CrewAsyncImage
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
+import com.example.ui.theme.CrewTheme
 import com.example.ui.theme.CrewPalette
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
@@ -148,13 +151,27 @@ private val STARTER_CHIPS = listOf(
 )
 
 @Composable
-private fun chatBackgroundTint(preset: Int): Color = when (preset) {
-    1 -> Color(0xFF1F332B).copy(alpha = 0.22f)
-    2 -> Color(0xFF1D2939).copy(alpha = 0.24f)
-    3 -> Color(0xFF332D22).copy(alpha = 0.22f)
-    4 -> Color(0xFF362421).copy(alpha = 0.22f)
-    5 -> Color(0xFF35212B).copy(alpha = 0.22f)
-    else -> Color.Transparent
+private fun chatBackgroundTint(preset: Int): Color {
+    val tokens = CrewTheme.tokens
+    return if (tokens.isSunny) {
+        when (preset) {
+            1 -> tokens.noteMint.background.copy(alpha = 0.45f)
+            2 -> tokens.softAccent.copy(alpha = 0.45f)
+            3 -> tokens.noteYellow.background.copy(alpha = 0.35f)
+            4 -> tokens.notePink.background.copy(alpha = 0.35f)
+            5 -> tokens.cardAlt.copy(alpha = 0.65f)
+            else -> Color.Transparent
+        }
+    } else {
+        when (preset) {
+            1 -> Color(0xFF1F332B).copy(alpha = 0.22f)
+            2 -> Color(0xFF1D2939).copy(alpha = 0.24f)
+            3 -> Color(0xFF332D22).copy(alpha = 0.22f)
+            4 -> Color(0xFF362421).copy(alpha = 0.22f)
+            5 -> Color(0xFF35212B).copy(alpha = 0.22f)
+            else -> Color.Transparent
+        }
+    }
 }
 
 @Composable
@@ -187,9 +204,12 @@ fun CrewChatScreen(
     val voicePlayer = remember { VoiceMessagePlayer() }
     val isRecording by voiceRecorder.isRecording.collectAsStateWithLifecycle()
     val playingVoiceUri by voicePlayer.activeUri.collectAsStateWithLifecycle()
+    val isVoiceLoading by voicePlayer.isLoading.collectAsStateWithLifecycle()
     val isVoicePlaying by voicePlayer.isPlaying.collectAsStateWithLifecycle()
     val voiceProgress by voicePlayer.progress.collectAsStateWithLifecycle()
     val voicePositionSec by voicePlayer.positionSec.collectAsStateWithLifecycle()
+    val voiceErrorUri by voicePlayer.errorUri.collectAsStateWithLifecycle()
+    val voiceErrorMessage by voicePlayer.errorMessage.collectAsStateWithLifecycle()
     val spotifyAuthState by viewModel.spotifyAuthState.collectAsStateWithLifecycle()
     val noteMusicPickerState by viewModel.noteMusicPickerState.collectAsStateWithLifecycle()
     val noteAudioState by viewModel.audioPlayerState.collectAsStateWithLifecycle()
@@ -594,9 +614,11 @@ fun CrewChatScreen(
                                         heldMemberTarget = senderTarget
                                     }
                                 } else null,
+                                isVoiceLoading = attachment != null && playingVoiceUri == attachment.uriString && isVoiceLoading,
                                 isVoiceActive = attachment != null && playingVoiceUri == attachment.uriString && isVoicePlaying,
                                 voiceProgress = if (attachment != null && playingVoiceUri == attachment.uriString) voiceProgress else 0f,
                                 voicePositionSec = if (attachment != null && playingVoiceUri == attachment.uriString) voicePositionSec else 0,
+                                voiceErrorMessage = if (attachment != null && voiceErrorUri == attachment.uriString) voiceErrorMessage else null,
                                 onReact = { emoji ->
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                     viewModel.toggleReaction(msg, emoji)
@@ -1208,6 +1230,13 @@ private fun PendingChatUploadRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (isFailed) {
+                    Modifier.clickable(onClick = onRetry)
+                } else {
+                    Modifier
+                }
+            )
             .padding(horizontal = 10.dp, vertical = 6.dp)
             .testTag("pending_chat_upload_${pending.id}"),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1241,9 +1270,16 @@ private fun PendingChatUploadRow(
                         modifier = Modifier.size(12.dp),
                         strokeWidth = 1.8.dp
                     )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.ErrorOutline,
+                        contentDescription = "Failed to send",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(14.dp)
+                    )
                 }
                 Text(
-                    text = if (isFailed) "Failed to send" else pending.statusText,
+                    text = if (isFailed) "Failed to send. Tap to retry." else "Sending...",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
@@ -1265,7 +1301,11 @@ private fun PendingChatUploadRow(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Surface(
-                        color = Color.Black.copy(alpha = 0.65f),
+                        color = if (isFailed) {
+                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.92f)
+                        } else {
+                            Color.Black.copy(alpha = 0.65f)
+                        },
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .align(Alignment.BottomStart)
@@ -1282,11 +1322,18 @@ private fun PendingChatUploadRow(
                                     strokeWidth = 2.dp,
                                     color = Color.White
                                 )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "Retry upload",
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(14.dp)
+                                )
                             }
                             Text(
-                                text = if (isFailed) "Upload failed" else "Sending...",
+                                text = if (isFailed) "Failed to send. Tap to retry." else "Sending...",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White
+                                color = if (isFailed) MaterialTheme.colorScheme.onErrorContainer else Color.White
                             )
                         }
                     }
@@ -1294,8 +1341,11 @@ private fun PendingChatUploadRow(
             } else {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    color = if (isFailed) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isFailed) MaterialTheme.colorScheme.error.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant
+                    ),
                     modifier = Modifier.widthIn(max = 280.dp)
                 ) {
                     Row(
@@ -1305,11 +1355,19 @@ private fun PendingChatUploadRow(
                     ) {
                         if (!isFailed) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Retry upload",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp)
+                            )
                         }
                         Text(
-                            text = "${pending.label} • ${pending.statusText}",
+                            text = if (isFailed) "${pending.label} • Failed to send. Tap to retry." else "${pending.label} • Sending...",
                             style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
+                            color = if (isFailed) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -1349,11 +1407,12 @@ private fun CrewServerRail(
     onSelectCrew: (String) -> Unit,
     onAddCrewClick: () -> Unit
 ) {
+    val railTokens = CrewTheme.tokens
     Column(
         modifier = Modifier
             .width(56.dp)
             .fillMaxHeight()
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+            .background(if (railTokens.isSunny) railTokens.cardAlt else MaterialTheme.colorScheme.surfaceContainerLowest)
             .verticalScroll(rememberScrollState())
             .padding(vertical = 8.dp)
             .testTag("discord_server_rail"),
@@ -1565,9 +1624,11 @@ private fun DiscordMessageRow(
     onLongClickMessage: () -> Unit,
     onOpenProfile: (() -> Unit)? = null,
     onLongClickProfile: (() -> Unit)?,
+    isVoiceLoading: Boolean,
     isVoiceActive: Boolean,
     voiceProgress: Float,
     voicePositionSec: Int,
+    voiceErrorMessage: String?,
     onReact: (String) -> Unit,
     onOpenFullEmojiPicker: () -> Unit,
     onImageClick: (String) -> Unit,
@@ -1707,16 +1768,17 @@ private fun DiscordMessageRow(
                     } else Modifier
                 )
                 if (isAdminSender) {
+                    val tokens = CrewTheme.tokens
                     Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = GoldenAmber.copy(alpha = 0.22f)
+                        shape = RoundedCornerShape(6.dp),
+                        color = tokens.badgeBg
                     ) {
                         Text(
                             text = "ADMIN",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = GoldenAmber,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            color = tokens.badgeText,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                         )
                     }
                 }
@@ -1796,46 +1858,123 @@ private fun DiscordMessageRow(
                 }
 
                 ChatMediaType.VOICE -> {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.widthIn(min = 180.dp, max = 260.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(end = 10.dp, top = 2.dp, bottom = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    val hasVoiceError = !voiceErrorMessage.isNullOrBlank()
+                    if (hasVoiceError) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.65f)),
+                            modifier = Modifier
+                                .widthIn(min = 190.dp, max = 280.dp)
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onVoiceToggle(attachment) }
+                                .testTag("voice_error_${message.id}")
                         ) {
-                            IconButton(
-                                onClick = { onVoiceToggle(attachment) },
-                                modifier = Modifier.size(48.dp)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Icon(
-                                    imageVector = if (isVoiceActive) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = if (isVoiceActive) "Pause voice message" else "Play voice message",
-                                    tint = MaterialTheme.colorScheme.primary
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "Retry voice message",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(20.dp)
                                 )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "Couldn't play. Tap to retry.",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                    val detail = voiceErrorMessage.orEmpty()
+                                    if (detail.isNotBlank() && detail != "Couldn't play. Tap to retry.") {
+                                        Text(
+                                            text = detail,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f),
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
                             }
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                LinearProgressIndicator(
-                                    progress = { if (isVoiceActive) voiceProgress else 0f },
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .widthIn(min = 190.dp, max = 260.dp)
+                                .testTag("voice_message_${message.id}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(end = 10.dp, top = 2.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                IconButton(
+                                    onClick = { onVoiceToggle(attachment) },
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(4.dp)
-                                        .clip(RoundedCornerShape(4.dp)),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                                )
-                                Text(
-                                    text = if (isVoiceActive) {
-                                        ChatMediaHelper.formatDuration(voicePositionSec)
+                                        .size(48.dp)
+                                        .testTag("voice_toggle_${message.id}")
+                                ) {
+                                    if (isVoiceLoading) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(20.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
                                     } else {
-                                        ChatMediaHelper.formatDuration(attachment.durationSec)
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                        Icon(
+                                            imageVector = if (isVoiceActive) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                            contentDescription = if (isVoiceActive) "Pause voice message" else "Play voice message",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (isVoiceLoading) {
+                                        LinearProgressIndicator(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(4.dp)
+                                                .clip(RoundedCornerShape(4.dp)),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                                        )
+                                    } else {
+                                        LinearProgressIndicator(
+                                            progress = { if (isVoiceActive) voiceProgress else 0f },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(4.dp)
+                                                .clip(RoundedCornerShape(4.dp)),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                                        )
+                                    }
+                                    Text(
+                                        text = when {
+                                            isVoiceLoading -> "Loading..."
+                                            isVoiceActive && attachment.durationSec > 0 ->
+                                                "${ChatMediaHelper.formatDuration(voicePositionSec)} / ${ChatMediaHelper.formatDuration(attachment.durationSec)}"
+                                            isVoiceActive -> ChatMediaHelper.formatDuration(voicePositionSec)
+                                            else -> ChatMediaHelper.formatDuration(attachment.durationSec)
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }

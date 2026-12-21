@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TagFaces
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -77,6 +78,7 @@ import com.example.data.media.ChatMediaHelper
 import com.example.data.media.normalizeDirectGifOrMediaUrl
 import com.example.ui.components.CrewAsyncImage
 import com.example.ui.theme.DiscordBlurple
+import com.example.ui.theme.CrewTheme
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
 import com.example.ui.theme.LavenderPop
@@ -305,9 +307,10 @@ fun MemeCard(
                             modifier = Modifier.fillMaxSize()
                         )
                         if (parsed.kind == MemeMediaKind.GIF) {
+                            val gifTokens = CrewTheme.tokens
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
-                                color = Color.Black.copy(alpha = 0.72f),
+                                color = if (gifTokens.isSunny) gifTokens.softAccent else Color.Black.copy(alpha = 0.72f),
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
                                     .padding(8.dp)
@@ -316,7 +319,7 @@ fun MemeCard(
                                     text = "GIF",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = Color.White,
+                                    color = if (gifTokens.isSunny) gifTokens.accentText else Color.White,
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                 )
                             }
@@ -351,8 +354,13 @@ fun MemeCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val laughTokens = CrewTheme.tokens
                     FilledTonalButton(
                         onClick = onPlusOne,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = laughTokens.softAccent,
+                            contentColor = laughTokens.accentText
+                        ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Text("+1 Laugh", maxLines = 1)

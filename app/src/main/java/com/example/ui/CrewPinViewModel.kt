@@ -585,6 +585,16 @@ class CrewPinViewModel(
             showNavLabels = ax.showNavLabels,
             hiddenNavRoutesCsv = ax.hiddenNavRoutesCsv,
             accentColorIndex = ax.accentColorIndex,
+            isSunny = when {
+                profile?.theme != null && profile.themePicked -> !profile.theme.equals("midnight", ignoreCase = true)
+                else -> ax.isSunny
+            },
+            transitionMode = when {
+                profile?.themeTransition != null -> if (profile.themeTransition.equals("fade", ignoreCase = true)) "fade" else "ripple"
+                else -> ax.transitionMode
+            },
+            welcomeBannerShown = ax.welcomeBannerShown || (profile?.themePicked == true),
+            themePicked = ax.themePicked || (profile?.themePicked == true),
             streakCount = ax.streakCount,
             lastCheckInDay = ax.lastCheckInDay,
             bingoCheckedCsv = ax.bingoCheckedCsv
@@ -656,6 +666,14 @@ class CrewPinViewModel(
             }
         }
         if (prefsRepo != null) {
+            appSettingsFlow.update {
+                it.copy(
+                    isSunny = prefsRepo.getIsSunnySync(),
+                    transitionMode = prefsRepo.getTransitionModeSync(),
+                    welcomeBannerShown = prefsRepo.getWelcomeBannerShownSync(),
+                    themePicked = prefsRepo.getThemePickedSync()
+                )
+            }
             viewModelScope.launch {
                 prefsRepo.settings.collect { prefs ->
                     selectedPetFlow.value = prefs.petKind
@@ -689,6 +707,10 @@ class CrewPinViewModel(
                         showNavLabels = prefs.showNavLabels,
                         hiddenNavRoutesCsv = prefs.hiddenNavRoutesCsv,
                         accentColorIndex = prefs.accentColorIndex,
+                        isSunny = prefs.isSunny,
+                        transitionMode = prefs.transitionMode,
+                        welcomeBannerShown = prefs.welcomeBannerShown,
+                        themePicked = prefs.themePicked,
                         streakCount = prefs.streakCount,
                         lastCheckInDay = prefs.lastCheckInDay,
                         bingoCheckedCsv = prefs.bingoCheckedCsv
@@ -721,6 +743,26 @@ class CrewPinViewModel(
             }
         }
         if (repository != null) {
+            viewModelScope.launch {
+                profileFlow.collect { profile ->
+                    if (profile != null && profile.themePicked) {
+                        val remoteSunny = !profile.theme.equals("midnight", ignoreCase = true)
+                        val remoteTransition = if (profile.themeTransition.equals("fade", ignoreCase = true)) "fade" else "ripple"
+                        appSettingsFlow.update {
+                            it.copy(
+                                isSunny = remoteSunny,
+                                transitionMode = remoteTransition,
+                                themePicked = true,
+                                welcomeBannerShown = true
+                            )
+                        }
+                        prefsRepo?.setIsSunny(remoteSunny)
+                        prefsRepo?.setTransitionMode(remoteTransition)
+                        prefsRepo?.setThemePicked(true)
+                        prefsRepo?.setWelcomeBannerShown(true)
+                    }
+                }
+            }
             viewModelScope.launch {
                 // Wait briefly for the first Firestore profile snapshot without auto-creating an incomplete profile doc.
                 delay(450L)
@@ -761,6 +803,52 @@ class CrewPinViewModel(
             viewModelScope.launch { repo.setThemeMode(mode) }
         }
         snackbarFlow.value = "Theme set to ${mode.label}"
+    }
+
+    fun setIsSunny(isSunny: Boolean, showSnackbar: Boolean = false) {
+        val themeKey = if (isSunny) "sunny" else "midnight"
+        appSettingsFlow.update {
+            it.copy(isSunny = isSunny, themePicked = true, welcomeBannerShown = true)
+        }
+        prefsRepo?.let { repo ->
+            viewModelScope.launch {
+                repo.setIsSunny(isSunny)
+                repo.setThemePicked(true)
+                repo.setWelcomeBannerShown(true)
+            }
+        }
+        repository?.let { repo ->
+            viewModelScope.launch {
+                repo.updateThemePreferences(theme = themeKey, themePicked = true)
+            }
+        }
+        if (showSnackbar) {
+            snackbarFlow.value = if (isSunny) "Switched to Sunny theme" else "Switched to Midnight theme"
+        }
+    }
+
+    fun setTransitionMode(mode: String) {
+        val clean = if (mode.equals("fade", ignoreCase = true)) "fade" else "ripple"
+        appSettingsFlow.update { it.copy(transitionMode = clean) }
+        prefsRepo?.let { repo ->
+            viewModelScope.launch { repo.setTransitionMode(clean) }
+        }
+        repository?.let { repo ->
+            viewModelScope.launch {
+                repo.updateThemePreferences(themeTransition = clean)
+            }
+        }
+    }
+
+    fun setWelcomeBannerShown(shown: Boolean) {
+        appSettingsFlow.update { it.copy(welcomeBannerShown = shown) }
+        prefsRepo?.let { repo ->
+            viewModelScope.launch { repo.setWelcomeBannerShown(shown) }
+        }
+    }
+
+    fun keepSunnyFromBanner() {
+        setIsSunny(isSunny = true, showSnackbar = false)
     }
 
     fun setBackgroundStyle(style: AppBackgroundStyle) {
@@ -2849,6 +2937,10 @@ class CrewPinViewModel(
                 label = label,
                 localPreviewUri = sourceUriString,
                 senderName = sender,
+                extensionHint = extensionHint,
+                mimeTypeHint = mimeTypeHint,
+                sizeBytes = sizeBytes,
+                durationSec = durationSec,
                 statusText = "Sending...",
                 errorMessage = null
             )
@@ -2884,7 +2976,7 @@ class CrewPinViewModel(
                 }.onFailure { err ->
                     val msg = err.message ?: "Failed to attach media"
                     _pendingChatUploads.update { list ->
-                        list.map { if (it.id == uploadId) it.copy(statusText = "Failed to send", errorMessage = msg) else it }
+                        list.map { if (it.id == uploadId) it.copy(statusText = "Failed to send. Tap to retry.", errorMessage = msg) else it }
                     }
                     snackbarFlow.value = msg
                 }
@@ -2896,7 +2988,7 @@ class CrewPinViewModel(
             if (crewId == null || repo == null) {
                 val errMsg = "Join or select a crew before sending media."
                 _pendingChatUploads.update { list ->
-                    list.map { if (it.id == uploadId) it.copy(statusText = "Failed to send", errorMessage = errMsg) else it }
+                    list.map { if (it.id == uploadId) it.copy(statusText = "Failed to send. Tap to retry.", errorMessage = errMsg) else it }
                 }
                 return@launch
             }
@@ -2942,7 +3034,7 @@ class CrewPinViewModel(
                 }.onFailure { err ->
                     val msg = err.message ?: "Failed to save message"
                     _pendingChatUploads.update { list ->
-                        list.map { if (it.id == uploadId) it.copy(statusText = "Failed to send", errorMessage = msg) else it }
+                        list.map { if (it.id == uploadId) it.copy(statusText = "Failed to send. Tap to retry.", errorMessage = msg) else it }
                     }
                     errorFlow.value = msg
                 }
@@ -2950,7 +3042,7 @@ class CrewPinViewModel(
                 // Upload failed: DO NOT create Firestore message!
                 val msg = err.message ?: "Upload failed"
                 _pendingChatUploads.update { list ->
-                    list.map { if (it.id == uploadId) it.copy(statusText = "Failed to send", errorMessage = msg) else it }
+                    list.map { if (it.id == uploadId) it.copy(statusText = "Failed to send. Tap to retry.", errorMessage = msg) else it }
                 }
                 snackbarFlow.value = msg
             }
@@ -2965,7 +3057,11 @@ class CrewPinViewModel(
             type = pending.type,
             label = pending.label,
             sourceUriString = pending.localPreviewUri,
-            senderName = pending.senderName
+            senderName = pending.senderName,
+            extensionHint = pending.extensionHint,
+            mimeTypeHint = pending.mimeTypeHint,
+            sizeBytes = pending.sizeBytes,
+            durationSec = pending.durationSec
         )
     }
 
@@ -3429,6 +3525,10 @@ class CrewPinViewModel(
         val showNavLabels: Boolean = true,
         val hiddenNavRoutesCsv: String = "",
         val accentColorIndex: Int = 0,
+        val isSunny: Boolean = true,
+        val transitionMode: String = "ripple",
+        val welcomeBannerShown: Boolean = false,
+        val themePicked: Boolean = false,
         val streakCount: Int = 0,
         val lastCheckInDay: String = "",
         val bingoCheckedCsv: String = ""

@@ -108,6 +108,7 @@ import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
 import com.example.ui.MusicSearchUiState
 import com.example.ui.theme.ElectricSky
+import com.example.ui.theme.CrewTheme
 import com.example.ui.theme.GoldenAmber
 import com.example.ui.theme.LavenderPop
 import com.example.ui.theme.MintPulse
@@ -866,12 +867,20 @@ private fun NowPlayingJamCard(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val playTokens = CrewTheme.tokens
                 Button(
                     onClick = onToggleAudio,
-                    colors = ButtonDefaults.buttonColors(containerColor = GoldenAmber, contentColor = Color(0xFF231600))
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (playTokens.isSunny) playTokens.primary else GoldenAmber,
+                        contentColor = if (playTokens.isSunny) playTokens.onPrimary else Color(0xFF231600)
+                    )
                 ) {
                     if (isBufferingAudio) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF231600))
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = if (playTokens.isSunny) playTokens.onPrimary else Color(0xFF231600)
+                        )
                     } else {
                         Icon(
                             imageVector = if (isPlayingAudio) Icons.Default.Pause else Icons.Default.PlayArrow,
