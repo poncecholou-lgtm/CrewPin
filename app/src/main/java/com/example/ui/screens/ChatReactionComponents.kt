@@ -35,12 +35,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 
 internal val QUICK_CHAT_REACTIONS = listOf("❤️", "😂", "🔥", "👍", "😮", "😭")
 
@@ -57,16 +65,16 @@ fun ChatQuickReactionBar(
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 4.dp,
-        shadowElevation = 4.dp,
+        shadowElevation = 6.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier.testTag("chat_quick_reaction_bar_$messageId")
+        modifier = modifier.widthIn(max = 360.dp).testTag("chat_quick_reaction_bar_$messageId")
     ) {
         Row(
             modifier = Modifier
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 6.dp, vertical = 2.dp),
+                .padding(horizontal = 5.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+            horizontalArrangement = Arrangement.spacedBy(1.dp)
         ) {
             QUICK_CHAT_REACTIONS.forEach { emoji ->
                 val active = emoji in activeSet
@@ -78,11 +86,11 @@ fun ChatQuickReactionBar(
                         BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
                     } else null,
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
+                        .size(48.dp)
                         .testTag("chat_quick_react_${messageId}_$emoji")
                 ) {
                     Box(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(text = emoji, fontSize = 18.sp)
@@ -95,11 +103,11 @@ fun ChatQuickReactionBar(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
+                    .size(48.dp)
                     .testTag("chat_more_reactions_$messageId")
             ) {
                 Box(
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                    modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -111,6 +119,52 @@ fun ChatQuickReactionBar(
                 }
             }
         }
+    }
+}
+
+/**
+ * Shows the quick reaction bar as a floating popup above the message row.
+ * The popup does not take layout space, so opening it no longer shifts the message list.
+ */
+@Composable
+fun MessageQuickReactionPopup(
+    visible: Boolean,
+    messageId: String,
+    activeReactions: List<String>,
+    onReact: (String) -> Unit,
+    onMoreReactions: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (!visible) return
+    val density = LocalDensity.current
+    val gapPx = with(density) { 6.dp.roundToPx() }
+    val marginPx = with(density) { 8.dp.roundToPx() }
+    Popup(
+        popupPositionProvider = remember(gapPx, marginPx) {
+            object : PopupPositionProvider {
+                override fun calculatePosition(
+                    anchorBounds: IntRect,
+                    windowSize: IntSize,
+                    layoutDirection: LayoutDirection,
+                    popupContentSize: IntSize
+                ): IntOffset {
+                    val x = (anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2)
+                        .coerceIn(marginPx, (windowSize.width - popupContentSize.width - marginPx).coerceAtLeast(marginPx))
+                    val aboveY = anchorBounds.top - popupContentSize.height - gapPx
+                    val y = if (aboveY >= marginPx) aboveY else anchorBounds.bottom + gapPx
+                    return IntOffset(x, y)
+                }
+            }
+        },
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true, dismissOnClickOutside = true)
+    ) {
+        ChatQuickReactionBar(
+            messageId = messageId,
+            activeReactions = activeReactions,
+            onReact = onReact,
+            onMoreReactions = onMoreReactions
+        )
     }
 }
 
