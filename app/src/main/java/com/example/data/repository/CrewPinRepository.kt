@@ -1234,8 +1234,12 @@ class CrewPinRepository(
         googlePhotoUrl: String?,
         email: String?,
         visibleToUids: List<String> = emptyList(),
-        crewIds: List<String> = emptyList()
+        crewIds: List<String> = emptyList(),
+        theme: String = "sunny",
+        themeTransition: String = "ripple"
     ): Result<UserProfileDoc> {
+        val normalizedTheme = if (theme.equals("midnight", ignoreCase = true)) "midnight" else "sunny"
+        val normalizedTransition = if (themeTransition.equals("fade", ignoreCase = true)) "fade" else "ripple"
         val cleanUsername = normalizeUsernameInput(rawUsername)
         val validation = validateUsername(cleanUsername)
         if (validation is UsernameValidationResult.Invalid) {
@@ -1293,8 +1297,8 @@ class CrewPinRepository(
                     "email" to email?.trim()?.takeIf { it.isNotBlank() }?.take(160),
                     "blockedUids" to emptyList<String>(),
                     "mutedUids" to emptyList<String>(),
-                    "theme" to (existingUserSnap.getString("theme") ?: "sunny"),
-                    "themeTransition" to (existingUserSnap.getString("themeTransition") ?: "ripple"),
+                    "theme" to normalizedTheme,
+                    "themeTransition" to normalizedTransition,
                     "themePicked" to true,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )

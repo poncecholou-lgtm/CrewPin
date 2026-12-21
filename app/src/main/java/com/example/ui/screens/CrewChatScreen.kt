@@ -245,6 +245,12 @@ fun CrewChatScreen(
         }
     }
 
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) {
+            expandedReactionMsgId = null
+        }
+    }
+
     LaunchedEffect(shownMessages.size, pendingUploads.size) {
         val total = shownMessages.size + pendingUploads.size
         if (total > 0) {
@@ -1832,6 +1838,7 @@ private fun DiscordMessageRow(
     val timestampLabel = if (message.isEdited) "$baseTimestamp (edited)" else baseTimestamp
 
     if (isEvent) {
+        Box(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1868,20 +1875,21 @@ private fun DiscordMessageRow(
                     color = tokens.muted
                 )
             }
-            if (showReactionPicker) {
-                ChatQuickReactionBar(
-                    messageId = message.id,
-                    activeReactions = message.reactions,
-                    onReact = onReact,
-                    onMoreReactions = onOpenFullEmojiPicker
-                )
-            }
             ChatReactionsRow(
                 messageId = message.id,
                 reactions = message.reactions,
                 onToggleReaction = onReact,
                 onOpenQuickBar = onToggleReactionPicker
             )
+        }
+        MessageQuickReactionPopup(
+            visible = showReactionPicker,
+            messageId = message.id,
+            activeReactions = message.reactions,
+            onReact = onReact,
+            onMoreReactions = onOpenFullEmojiPicker,
+            onDismiss = onToggleReactionPicker
+        )
         }
         return
     }
@@ -1893,6 +1901,7 @@ private fun DiscordMessageRow(
         } else {
             RoundedCornerShape(topStart = 4.dp, topEnd = 16.dp, bottomEnd = 16.dp, bottomStart = 16.dp)
         }
+        Box(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1903,16 +1912,6 @@ private fun DiscordMessageRow(
                 ),
             horizontalAlignment = if (isMe) Alignment.End else Alignment.Start
         ) {
-            if (showReactionPicker) {
-                ChatQuickReactionBar(
-                    messageId = message.id,
-                    activeReactions = message.reactions,
-                    onReact = onReact,
-                    onMoreReactions = onOpenFullEmojiPicker,
-                    modifier = Modifier.padding(bottom = 4.dp)
-                )
-            }
-
             if (!isMe) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1927,9 +1926,7 @@ private fun DiscordMessageRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = if (onOpenProfile != null) {
-                            Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .clickable(onClick = onOpenProfile)
+                            Modifier.clickable(onClick = onOpenProfile)
                         } else Modifier
                     )
                     if (isAdminSender) {
@@ -2196,20 +2193,21 @@ private fun DiscordMessageRow(
                 )
             }
         }
+        MessageQuickReactionPopup(
+            visible = showReactionPicker,
+            messageId = message.id,
+            activeReactions = message.reactions,
+            onReact = onReact,
+            onMoreReactions = onOpenFullEmojiPicker,
+            onDismiss = onToggleReactionPicker
+        )
+        }
         return
     }
 
     // Midnight theme: preserve exact existing Discord-style message row
+    Box(modifier = Modifier.fillMaxWidth()) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        if (showReactionPicker) {
-            ChatQuickReactionBar(
-                messageId = message.id,
-                activeReactions = message.reactions,
-                onReact = onReact,
-                onMoreReactions = onOpenFullEmojiPicker,
-                modifier = Modifier.padding(start = 54.dp, end = 10.dp, top = 4.dp, bottom = 2.dp)
-            )
-        }
         if (message.hasReply) {
             MidnightQuotedReplyRow(
                 messageId = message.id,
@@ -2267,9 +2265,7 @@ private fun DiscordMessageRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = if (onOpenProfile != null) {
-                        Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable(onClick = onOpenProfile)
+                        Modifier.clickable(onClick = onOpenProfile)
                     } else Modifier
                 )
                 if (isAdminSender) {
@@ -2500,6 +2496,15 @@ private fun DiscordMessageRow(
             )
             }
         }
+    }
+    MessageQuickReactionPopup(
+        visible = showReactionPicker,
+        messageId = message.id,
+        activeReactions = message.reactions,
+        onReact = onReact,
+        onMoreReactions = onOpenFullEmojiPicker,
+        onDismiss = onToggleReactionPicker
+    )
     }
 }
 

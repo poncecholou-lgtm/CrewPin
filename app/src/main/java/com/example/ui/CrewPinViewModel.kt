@@ -586,13 +586,12 @@ class CrewPinViewModel(
             hiddenNavRoutesCsv = ax.hiddenNavRoutesCsv,
             accentColorIndex = ax.accentColorIndex,
             isSunny = when {
+                // A theme picked on this device is authoritative; use the cloud value only before any local pick.
+                ax.themePicked -> ax.isSunny
                 profile?.theme != null && profile.themePicked -> !profile.theme.equals("midnight", ignoreCase = true)
                 else -> ax.isSunny
             },
-            transitionMode = when {
-                profile?.themeTransition != null -> if (profile.themeTransition.equals("fade", ignoreCase = true)) "fade" else "ripple"
-                else -> ax.transitionMode
-            },
+            transitionMode = ax.transitionMode,
             welcomeBannerShown = ax.welcomeBannerShown || (profile?.themePicked == true),
             themePicked = ax.themePicked || (profile?.themePicked == true),
             streakCount = ax.streakCount,
@@ -745,7 +744,10 @@ class CrewPinViewModel(
         if (repository != null) {
             viewModelScope.launch {
                 profileFlow.collect { profile ->
-                    if (profile != null && profile.themePicked) {
+                    // Adopt the cloud theme only once, before a local pick exists, so a stale profile snapshot
+                    // cannot revert a theme change that is still being saved.
+                    val localThemePicked = appSettingsFlow.value.themePicked
+                    if (profile != null && profile.themePicked && !localThemePicked) {
                         val remoteSunny = !profile.theme.equals("midnight", ignoreCase = true)
                         val remoteTransition = if (profile.themeTransition.equals("fade", ignoreCase = true)) "fade" else "ripple"
                         appSettingsFlow.update {
@@ -3313,7 +3315,9 @@ class CrewPinViewModel(
                 googlePhotoUrl = initialGooglePhotoUrl,
                 email = userEmail,
                 visibleToUids = visiblePeers,
-                crewIds = crewIds
+                crewIds = crewIds,
+                theme = if (appSettingsFlow.value.isSunny) "sunny" else "midnight",
+                themeTransition = appSettingsFlow.value.transitionMode
             )
             _profileSaveInProgress.value = false
             res.onSuccess {
