@@ -85,9 +85,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -102,6 +104,7 @@ import com.example.data.prefs.CrewPetKind
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
+import com.example.ui.theme.BadgeTextStyle
 import com.example.ui.theme.CrewTheme
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
@@ -109,6 +112,7 @@ import com.example.ui.theme.LavenderPop
 import com.example.ui.theme.MintPulse
 import com.example.ui.theme.SoftRose
 import com.example.ui.theme.SunsetCoral
+import com.example.ui.theme.crewCardShadow
 import kotlin.math.roundToInt
 
 private data class MapPinNode(
@@ -123,12 +127,25 @@ private data class MapPinNode(
     val lng: Double?,
     val badge: String,
     val isPulsing: Boolean = false,
+    val isSelfLive: Boolean = false,
     val isMemberPin: Boolean = false,
+    val isSpotPin: Boolean = false,
+    val isAvoidPin: Boolean = false,
+    val shortLabel: String = "",
     val memberUserId: String = "",
     val memberName: String = "",
     val memberAvatarChoice: String = "",
     val memberPhotoUrl: String? = null
 )
+
+private fun pinInitials(name: String): String {
+    val parts = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    return when {
+        parts.isEmpty() -> "CR"
+        parts.size == 1 -> parts[0].take(2).uppercase()
+        else -> "${parts.first().first()}${parts.last().first()}".uppercase()
+    }
+}
 
 @Composable
 fun MapScreen(
@@ -200,7 +217,9 @@ fun MapScreen(
                         lng = live.longitude,
                         badge = live.expiresAtMs?.let { formatRemaining(it) } ?: "LIVE",
                         isPulsing = true,
+                        isSelfLive = true,
                         isMemberPin = true,
+                        shortLabel = pinInitials(live.friendName),
                         memberUserId = live.userId.ifBlank { uiState.currentUserId },
                         memberName = live.friendName,
                         memberAvatarChoice = uiState.resolveMemberAvatarChoice(live.userId, live.friendName),
@@ -223,6 +242,7 @@ fun MapScreen(
                         badge = ct.expiresAtMs?.let { formatRemaining(it) } ?: "NOW",
                         isPulsing = true,
                         isMemberPin = true,
+                        shortLabel = pinInitials(ct.friendName),
                         memberUserId = ct.userId,
                         memberName = ct.friendName,
                         memberAvatarChoice = uiState.resolveMemberAvatarChoice(ct.userId, ct.friendName),
@@ -242,7 +262,8 @@ fun MapScreen(
                         mapY = mem.mapY.toFloat(),
                         lat = mem.latitude,
                         lng = mem.longitude,
-                        badge = mem.tag
+                        badge = mem.tag,
+                        shortLabel = "Mem"
                     )
                 )
             }
@@ -258,7 +279,10 @@ fun MapScreen(
                         mapY = spot.mapY.toFloat(),
                         lat = spot.latitude,
                         lng = spot.longitude,
-                        badge = "${spot.ratingInt}★"
+                        badge = "${spot.ratingInt}★",
+                        isSpotPin = true,
+                        isAvoidPin = spot.spotCategory == SpotCategory.AVOID,
+                        shortLabel = if (spot.spotCategory == SpotCategory.AVOID) "Avoid" else "Spot"
                     )
                 )
             }
@@ -288,8 +312,12 @@ fun MapScreen(
         }
     }
 
+    val mapTokens = CrewTheme.tokens
+
     Box(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .then(if (mapTokens.isSunny) Modifier.background(mapTokens.background) else Modifier),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
@@ -305,8 +333,8 @@ fun MapScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(308.dp)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .height(if (mapTokens.isSunny) 300.dp else 308.dp)
+                        .background(if (mapTokens.isSunny) mapTokens.mapBg else MaterialTheme.colorScheme.surfaceContainerHigh)
                 ) {
                     InteractiveCrewMap(
                         pins = filteredPins,
@@ -315,112 +343,238 @@ fun MapScreen(
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    // Top overlay: Synced green-dot pill
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("live" to "Live", "memories" to "Memories", "spots" to "Spots").forEach { (key, label) ->
-                                val selected = mapFilter == key
-                                Surface(
-                                    onClick = { mapFilter = if (selected) "all" else key },
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.primaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
-                                    },
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                                    ),
-                                    modifier = Modifier.minimumInteractiveComponentSize()
+                    if (mapTokens.isSunny) {
+                        // Top overlay row matching map-sunny.png: "Map" title left + "Synced" chip right
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Map",
+                                fontSize = 17.sp,
+                                lineHeight = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = mapTokens.text
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = mapTokens.card,
+                                border = BorderStroke(1.dp, mapTokens.border)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isOnline) mapTokens.onlineDot else mapTokens.liveCoral)
+                                    )
                                     Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        text = if (isOnline) "Synced" else "Offline",
+                                        fontSize = 12.sp,
+                                        lineHeight = 15.sp,
+                                        color = mapTokens.muted
                                     )
                                 }
                             }
                         }
 
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        // Filter chips row below title matching map-sunny.png (top = 50.dp visually)
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(start = 14.dp, end = 14.dp, top = 40.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            listOf("live" to "Live", "memories" to "Memories", "spots" to "Spots").forEach { (key, label) ->
+                                val selected = mapFilter == key
+                                Surface(
+                                    onClick = { mapFilter = if (selected) "all" else key },
+                                    shape = RoundedCornerShape(50),
+                                    color = mapTokens.card,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) mapTokens.primary else mapTokens.border
+                                    ),
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontSize = 12.sp,
+                                        lineHeight = 15.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (selected) mapTokens.accentText else mapTokens.muted,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        // Midnight top overlay (exact existing look)
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("live" to "Live", "memories" to "Memories", "spots" to "Spots").forEach { (key, label) ->
+                                    val selected = mapFilter == key
+                                    Surface(
+                                        onClick = { mapFilter = if (selected) "all" else key },
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+                                        },
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                        ),
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(if (isOnline) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
-                                )
-                                Text(
-                                    text = if (isOnline) "Synced" else "Offline",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isOnline) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                                    )
+                                    Text(
+                                        text = if (isOnline) "Synced" else "Offline",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
 
-                    // Safety banner with countdown + red Stop button while sharing live
+                    // Safety banner with countdown + coral/red Stop button while sharing live
                     if (activeLive != null) {
                         val remainingLabel = activeLive.expiresAtMs?.let { formatRemaining(it) } ?: "Live"
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .padding(start = 14.dp, end = 14.dp, bottom = 26.dp)
-                                .testTag("live_sharing_banner")
-                        ) {
-                            Row(
+                        if (mapTokens.isSunny) {
+                            val liveShape = RoundedCornerShape(14.dp)
+                            Surface(
+                                shape = liveShape,
+                                color = mapTokens.card,
                                 modifier = Modifier
+                                    .align(Alignment.BottomCenter)
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    .padding(start = 14.dp, end = 14.dp, bottom = 26.dp)
+                                    .crewCardShadow(liveShape, mapTokens)
+                                    .testTag("live_sharing_banner")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.MyLocation,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = "Sharing live · $remainingLabel",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                TextButton(
-                                    onClick = { viewModel.stopLiveOut() },
-                                    modifier = Modifier.testTag("map_stop_live_button")
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text(
-                                        text = "Stop",
-                                        color = MaterialTheme.colorScheme.error,
-                                        fontWeight = FontWeight.SemiBold
+                                    CrewIcon(
+                                        name = "live",
+                                        contentDescription = null,
+                                        tint = mapTokens.primary,
+                                        size = 18.dp
                                     )
+                                    Text(
+                                        text = "Sharing live · $remainingLabel",
+                                        fontSize = 13.sp,
+                                        lineHeight = 17.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        color = mapTokens.text,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    TextButton(
+                                        onClick = { viewModel.stopLiveOut() },
+                                        modifier = Modifier.testTag("map_stop_live_button")
+                                    ) {
+                                        Text(
+                                            text = "Stop",
+                                            fontSize = 13.sp,
+                                            color = mapTokens.liveCoral,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(start = 14.dp, end = 14.dp, bottom = 26.dp)
+                                    .testTag("live_sharing_banner")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.MyLocation,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Sharing live · $remainingLabel",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    TextButton(
+                                        onClick = { viewModel.stopLiveOut() },
+                                        modifier = Modifier.testTag("map_stop_live_button")
+                                    ) {
+                                        Text(
+                                            text = "Stop",
+                                            color = MaterialTheme.colorScheme.error,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -433,7 +587,7 @@ fun MapScreen(
                 val activeLive = uiState.activeLiveOut
                 Surface(
                     shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                    color = MaterialTheme.colorScheme.surface,
+                    color = if (mapTokens.isSunny) mapTokens.background else MaterialTheme.colorScheme.surface,
                     modifier = Modifier
                         .fillMaxWidth()
                         .offset(y = (-16).dp)
@@ -450,15 +604,17 @@ fun MapScreen(
                                 .width(36.dp)
                                 .height(4.dp)
                                 .clip(RoundedCornerShape(2.dp))
-                                .background(MaterialTheme.colorScheme.outline)
+                                .background(if (mapTokens.isSunny) mapTokens.border else MaterialTheme.colorScheme.outline)
                         )
 
                         AnimatedVisibility(visible = selectedPin != null) {
                             selectedPin?.let { pin ->
+                                val pinCardShape = RoundedCornerShape(if (mapTokens.isSunny) 16.dp else 12.dp)
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    shape = pinCardShape,
+                                    color = if (mapTokens.isSunny) mapTokens.card else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    border = if (mapTokens.isSunny) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = if (mapTokens.isSunny) Modifier.crewCardShadow(pinCardShape, mapTokens) else Modifier
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -479,7 +635,7 @@ fun MapScreen(
                                                     }
                                                 } else Modifier
                                             )
-                                            .padding(10.dp),
+                                            .padding(12.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         if (pin.isMemberPin) {
@@ -492,6 +648,22 @@ fun MapScreen(
                                                 displayName = pin.memberName,
                                                 defaultAvatarChoice = pin.memberAvatarChoice
                                             )
+                                        } else if (mapTokens.isSunny) {
+                                            val tile = if (pin.isAvoidPin) mapTokens.tilePink else if (pin.isSpotPin) mapTokens.tileYellow else mapTokens.tilePurple
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(40.dp)
+                                                    .clip(RoundedCornerShape(mapTokens.tileRadius))
+                                                    .background(tile.background),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                CrewIcon(
+                                                    name = if (pin.isAvoidPin) "warning" else if (pin.isSpotPin) "nav-map" else "memories",
+                                                    contentDescription = null,
+                                                    tint = tile.content,
+                                                    size = 20.dp
+                                                )
+                                            }
                                         } else {
                                             Text(pin.emoji, fontSize = 22.sp)
                                         }
@@ -500,13 +672,14 @@ fun MapScreen(
                                             Text(
                                                 text = pin.title,
                                                 style = MaterialTheme.typography.titleSmall,
+                                                color = mapTokens.text,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
                                                 text = if (pin.isMemberPin) "${pin.subtitle} • Tap for profile" else pin.subtitle,
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = mapTokens.muted,
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -514,7 +687,11 @@ fun MapScreen(
                                         IconButton(
                                             onClick = { CrewShareHelper.openInMaps(context, pin.lat, pin.lng, pin.title) }
                                         ) {
-                                            Icon(Icons.Default.Navigation, contentDescription = "Open in Maps")
+                                            if (mapTokens.isSunny) {
+                                                CrewIcon("my-location", contentDescription = "Open in Maps", tint = mapTokens.muted, size = 18.dp)
+                                            } else {
+                                                Icon(Icons.Default.Navigation, contentDescription = "Open in Maps")
+                                            }
                                         }
                                         IconButton(
                                             onClick = {
@@ -526,14 +703,18 @@ fun MapScreen(
                                                 )
                                             }
                                         ) {
-                                            Icon(Icons.Default.Share, contentDescription = "Share pin")
+                                            if (mapTokens.isSunny) {
+                                                CrewIcon("share", contentDescription = "Share pin", tint = mapTokens.muted, size = 18.dp)
+                                            } else {
+                                                Icon(Icons.Default.Share, contentDescription = "Share pin")
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
 
-                        // Primary green "I'm out" + neutral secondary "Home safe"
+                        // Primary "I'm out" + Mint "Home safe" buttons
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -546,13 +727,24 @@ fun MapScreen(
                                         containerColor = MaterialTheme.colorScheme.primary,
                                         contentColor = MaterialTheme.colorScheme.onPrimary
                                     ),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                                     modifier = Modifier
                                         .weight(1f)
+                                        .minimumInteractiveComponentSize()
                                         .testTag("map_im_out_button")
                                 ) {
-                                    Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    if (mapTokens.isSunny) {
+                                        CrewIcon("im-out", contentDescription = null, tint = mapTokens.onPrimary, size = 17.dp)
+                                    } else {
+                                        Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    }
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("I'm out", maxLines = 1, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        "I'm out",
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                 }
                             } else {
                                 FilledTonalButton(
@@ -569,15 +761,29 @@ fun MapScreen(
                                         )
                                     },
                                     shape = RoundedCornerShape(22.dp),
-                                    modifier = Modifier.weight(1f)
+                                    colors = if (mapTokens.isSunny) {
+                                        ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = mapTokens.softAccent,
+                                            contentColor = mapTokens.accentText
+                                        )
+                                    } else {
+                                        ButtonDefaults.filledTonalButtonColors()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
                                 ) {
-                                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    if (mapTokens.isSunny) {
+                                        CrewIcon("share", contentDescription = null, tint = mapTokens.accentText, size = 17.dp)
+                                    } else {
+                                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    }
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Share link", maxLines = 1)
+                                    Text("Share link", fontSize = 14.sp, maxLines = 1, fontWeight = FontWeight.SemiBold)
                                 }
                             }
 
-                            val mapTokens = CrewTheme.tokens
                             FilledTonalButton(
                                 onClick = {
                                     viewModel.checkInHomeSafe()
@@ -592,13 +798,24 @@ fun MapScreen(
                                     containerColor = if (mapTokens.isSunny) mapTokens.statusHomeBg else MaterialTheme.colorScheme.surfaceContainerHigh,
                                     contentColor = if (mapTokens.isSunny) mapTokens.statusHomeText else MaterialTheme.colorScheme.onSurface
                                 ),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .minimumInteractiveComponentSize()
                                     .testTag("map_home_safe_button")
                             ) {
-                                Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                if (mapTokens.isSunny) {
+                                    CrewIcon("home-safe", contentDescription = null, tint = mapTokens.statusHomeText, size = 17.dp)
+                                } else {
+                                    Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Home safe", maxLines = 1)
+                                Text(
+                                    "Home safe",
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
 
@@ -613,53 +830,82 @@ fun MapScreen(
                                 .testTag("map_come_through_button")
                         ) {
                             Row(
-                                modifier = Modifier.padding(vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 2.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.NearMe,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                if (mapTokens.isSunny) {
+                                    CrewIcon(
+                                        name = "meetup-pin",
+                                        contentDescription = null,
+                                        tint = mapTokens.muted,
+                                        size = 17.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.NearMe,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                                 Text(
                                     text = "Drop a meetup pin",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 13.sp,
+                                    color = if (mapTokens.isSunny) mapTokens.muted else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f)
                                 )
+                                if (mapTokens.isSunny) {
+                                    CrewIcon(
+                                        name = "chevron-right",
+                                        contentDescription = null,
+                                        tint = mapTokens.muted,
+                                        size = 16.dp
+                                    )
+                                }
                             }
                         }
 
                         // Latest Home Safe check-in
                         uiState.recentHomeSafe.firstOrNull()?.let { latest ->
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = if (mapTokens.isSunny) mapTokens.border else MaterialTheme.colorScheme.outlineVariant
+                            )
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 6.dp),
+                                    .padding(horizontal = 2.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                if (mapTokens.isSunny) {
+                                    CrewIcon(
+                                        name = "success",
+                                        contentDescription = null,
+                                        tint = mapTokens.onlineDot,
+                                        size = 17.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                                 Text(
                                     text = "${latest.friendName} made it home safe",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 13.sp,
+                                    color = if (mapTokens.isSunny) mapTokens.text else MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.weight(1f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = formatTimeOnly(latest.createdAtMs),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    fontSize = 12.sp,
+                                    color = if (mapTokens.isSunny) mapTokens.muted else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -679,7 +925,8 @@ fun MapScreen(
                     Text(
                         text = "Our Spots",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = if (mapTokens.isSunny) FontWeight.Bold else FontWeight.SemiBold,
+                        color = mapTokens.text,
                         modifier = Modifier.weight(1f)
                     )
                     if (uiState.spots.isNotEmpty()) {
@@ -687,7 +934,11 @@ fun MapScreen(
                             onClick = { openWithLocation("spot") { showSpotDialog = true } },
                             modifier = Modifier.testTag("add_spot_button")
                         ) {
-                            Text("Add Spot", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text(
+                                "Add Spot",
+                                color = if (mapTokens.isSunny) mapTokens.accentText else MaterialTheme.colorScheme.onPrimaryContainer,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }
@@ -696,13 +947,72 @@ fun MapScreen(
             if (uiState.spots.isEmpty()) {
                 item {
                     Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        CrewEmptyCard(
-                            icon = Icons.Default.Place,
-                            title = "No spots yet",
-                            subtitle = "Save favorite hangouts to pin them on the map.",
-                            ctaLabel = "Add Spot",
-                            onCta = { openWithLocation("spot") { showSpotDialog = true } }
-                        )
+                        if (mapTokens.isSunny) {
+                            val emptyShape = RoundedCornerShape(mapTokens.cardRadius)
+                            Surface(
+                                shape = emptyShape,
+                                color = mapTokens.card,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .crewCardShadow(emptyShape, mapTokens)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(mapTokens.tileRadius))
+                                            .background(mapTokens.tilePurple.background),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        CrewIcon(
+                                            name = "nav-map",
+                                            contentDescription = null,
+                                            tint = mapTokens.tilePurple.content,
+                                            size = 20.dp
+                                        )
+                                    }
+                                    Text(
+                                        text = "No spots yet",
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = mapTokens.text
+                                    )
+                                    Text(
+                                        text = "Save favorite hangouts to pin them on the map.",
+                                        fontSize = 12.sp,
+                                        color = mapTokens.muted
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Button(
+                                        onClick = { openWithLocation("spot") { showSpotDialog = true } },
+                                        shape = RoundedCornerShape(22.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = mapTokens.primary,
+                                            contentColor = mapTokens.onPrimary
+                                        ),
+                                        modifier = Modifier.testTag("add_spot_button")
+                                    ) {
+                                        CrewIcon("add", contentDescription = null, tint = mapTokens.onPrimary, size = 16.dp)
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Add Spot", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        } else {
+                            CrewEmptyCard(
+                                icon = Icons.Default.Place,
+                                title = "No spots yet",
+                                subtitle = "Save favorite hangouts to pin them on the map.",
+                                ctaLabel = "Add Spot",
+                                onCta = { openWithLocation("spot") { showSpotDialog = true } }
+                            )
+                        }
                     }
                 }
             } else {
@@ -805,79 +1115,145 @@ private fun InteractiveCrewMap(
     val roadColor = if (mapTokens.isSunny) mapTokens.mapRoad else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
     val parkColor = if (mapTokens.isSunny) mapTokens.mapPark else MintPulse.copy(alpha = 0.08f)
     val waterColor = if (mapTokens.isSunny) mapTokens.mapWater else ElectricSky.copy(alpha = 0.10f)
+    val density = LocalDensity.current
+    val halfPinPx = with(density) { 24.dp.roundToPx() }
+    val pinSizePx = with(density) { 48.dp.roundToPx() }
 
-    BoxWithConstraints(modifier = modifier.clip(RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))) {
+    BoxWithConstraints(
+        modifier = modifier.then(
+            if (mapTokens.isSunny) Modifier else Modifier.clip(RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))
+        )
+    ) {
         val widthPx = constraints.maxWidth.toFloat()
         val heightPx = constraints.maxHeight.toFloat()
 
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawRect(color = bg)
-            // Park patches
-            drawRoundRect(
-                color = parkColor,
-                topLeft = Offset(size.width * 0.06f, size.height * 0.12f),
-                size = Size(size.width * 0.26f, size.height * 0.30f),
-                cornerRadius = CornerRadius(24f, 24f)
-            )
-            drawRoundRect(
-                color = parkColor,
-                topLeft = Offset(size.width * 0.64f, size.height * 0.52f),
-                size = Size(size.width * 0.28f, size.height * 0.34f),
-                cornerRadius = CornerRadius(28f, 28f)
-            )
-            // Stylized winding river
-            val river = Path().apply {
-                moveTo(0f, size.height * 0.72f)
-                cubicTo(
-                    size.width * 0.28f, size.height * 0.58f,
-                    size.width * 0.56f, size.height * 0.88f,
-                    size.width, size.height * 0.42f
+            if (mapTokens.isSunny) {
+                // Exact parks, curving river, and bold white roads matching map-sunny.png / design-source.html
+                val parkRadius = 12.dp.toPx()
+                drawRoundRect(
+                    color = parkColor,
+                    topLeft = Offset(size.width * 0.633f, size.height * 0.233f),
+                    size = Size(size.width * 0.267f, size.height * 0.20f),
+                    cornerRadius = CornerRadius(parkRadius, parkRadius)
+                )
+                drawRoundRect(
+                    color = parkColor,
+                    topLeft = Offset(size.width * 0.067f, size.height * 0.633f),
+                    size = Size(size.width * 0.233f, size.height * 0.167f),
+                    cornerRadius = CornerRadius(parkRadius, parkRadius)
+                )
+
+                val river = Path().apply {
+                    moveTo(-size.width * 0.033f, size.height * 0.40f)
+                    cubicTo(
+                        size.width * 0.20f, size.height * 0.333f,
+                        size.width * 0.367f, size.height * 0.50f,
+                        size.width * 0.567f, size.height * 0.433f
+                    )
+                    cubicTo(
+                        size.width * 0.767f, size.height * 0.367f,
+                        size.width * 0.90f, size.height * 0.30f,
+                        size.width * 1.067f, size.height * 0.367f
+                    )
+                }
+                drawPath(river, color = waterColor, style = Stroke(width = 16.dp.toPx(), cap = StrokeCap.Round))
+
+                val roadStroke = 8.dp.toPx()
+                drawLine(roadColor, Offset(0f, size.height * 0.283f), Offset(size.width, size.height * 0.283f), strokeWidth = roadStroke)
+                drawLine(roadColor, Offset(0f, size.height * 0.717f), Offset(size.width, size.height * 0.717f), strokeWidth = roadStroke)
+                drawLine(roadColor, Offset(size.width * 0.267f, 0f), Offset(size.width * 0.267f, size.height), strokeWidth = roadStroke)
+                drawLine(roadColor, Offset(size.width * 0.717f, 0f), Offset(size.width * 0.717f, size.height), strokeWidth = roadStroke)
+                drawLine(roadColor, Offset(0f, size.height * 0.133f), Offset(size.width, size.height * 0.833f), strokeWidth = 5.dp.toPx())
+            } else {
+                // Midnight park patches
+                drawRoundRect(
+                    color = parkColor,
+                    topLeft = Offset(size.width * 0.06f, size.height * 0.12f),
+                    size = Size(size.width * 0.26f, size.height * 0.30f),
+                    cornerRadius = CornerRadius(24f, 24f)
+                )
+                drawRoundRect(
+                    color = parkColor,
+                    topLeft = Offset(size.width * 0.64f, size.height * 0.52f),
+                    size = Size(size.width * 0.28f, size.height * 0.34f),
+                    cornerRadius = CornerRadius(28f, 28f)
+                )
+                val river = Path().apply {
+                    moveTo(0f, size.height * 0.72f)
+                    cubicTo(
+                        size.width * 0.28f, size.height * 0.58f,
+                        size.width * 0.56f, size.height * 0.88f,
+                        size.width, size.height * 0.42f
+                    )
+                }
+                drawPath(river, color = waterColor, style = Stroke(width = 28f))
+
+                for (i in 1..5) {
+                    val x = size.width * (i / 6f)
+                    drawLine(roadColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 2f)
+                }
+                for (j in 1..4) {
+                    val y = size.height * (j / 5f)
+                    drawLine(roadColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 2f)
+                }
+                drawLine(
+                    color = roadColor.copy(alpha = 0.45f),
+                    start = Offset(0f, size.height * 0.24f),
+                    end = Offset(size.width, size.height * 0.78f),
+                    strokeWidth = 6f
                 )
             }
-            drawPath(river, color = waterColor, style = Stroke(width = 28f))
-
-            // Subtle city grid
-            for (i in 1..5) {
-                val x = size.width * (i / 6f)
-                drawLine(roadColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 2f)
-            }
-            for (j in 1..4) {
-                val y = size.height * (j / 5f)
-                drawLine(roadColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 2f)
-            }
-            // Diagonal boulevard
-            drawLine(
-                color = roadColor.copy(alpha = 0.45f),
-                start = Offset(0f, size.height * 0.24f),
-                end = Offset(size.width, size.height * 0.78f),
-                strokeWidth = 6f
-            )
 
             // Pulsing beacon rings for live pins
             pins.filter { it.isPulsing }.forEach { pin ->
                 val center = Offset(pin.mapX * size.width, pin.mapY * size.height)
-                drawCircle(
-                    color = pin.accent.copy(alpha = pulseAlpha),
-                    radius = 22f * pulseScale,
-                    center = center
-                )
+                if (mapTokens.isSunny) {
+                    val baseR = 14.dp.toPx()
+                    drawCircle(
+                        color = mapTokens.primary.copy(alpha = 0.22f),
+                        radius = baseR * 1.35f,
+                        center = center
+                    )
+                    drawCircle(
+                        color = mapTokens.primary.copy(alpha = pulseAlpha * 0.8f),
+                        radius = baseR * pulseScale,
+                        center = center
+                    )
+                } else {
+                    drawCircle(
+                        color = pin.accent.copy(alpha = pulseAlpha),
+                        radius = 22f * pulseScale,
+                        center = center
+                    )
+                }
             }
         }
 
         if (pins.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Default.LocationOn,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                        modifier = Modifier.size(34.dp)
-                    )
+                    if (mapTokens.isSunny) {
+                        CrewIcon(
+                            name = "nav-map",
+                            contentDescription = null,
+                            tint = mapTokens.muted.copy(alpha = 0.7f),
+                            size = 30.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.LocationOn,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Tap \"I'm Out\", add a Spot, or pin a Memory to light up the map.",
+                        text = "Tap \"I'm out\", add a Spot, or pin a Memory to light up the map.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (mapTokens.isSunny) mapTokens.muted else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 24.dp)
                     )
                 }
@@ -885,52 +1261,143 @@ private fun InteractiveCrewMap(
         } else {
             pins.forEach { pin ->
                 val isSelected = pin.id == selectedPinId
-                val xPx = (pin.mapX * widthPx).roundToInt() - 42
-                val yPx = (pin.mapY * heightPx).roundToInt() - 42
+                val maxX = (constraints.maxWidth - pinSizePx).coerceAtLeast(0)
+                val maxY = (constraints.maxHeight - pinSizePx).coerceAtLeast(0)
+                val xPx = ((pin.mapX * widthPx).roundToInt() - halfPinPx).coerceIn(0, maxX)
+                val yPx = ((pin.mapY * heightPx).roundToInt() - halfPinPx).coerceIn(0, maxY)
                 Box(
                     modifier = Modifier
-                        .offset { IntOffset(xPx.coerceAtLeast(0), yPx.coerceAtLeast(0)) }
+                        .offset { IntOffset(xPx, yPx) }
                         .size(48.dp)
                         .clip(CircleShape)
                         .clickable { onSelectPin(pin) },
                     contentAlignment = Alignment.Center
                 ) {
-                    if (pin.isMemberPin) {
-                        Box(
-                            modifier = Modifier
-                                .size(if (isSelected) 40.dp else 34.dp)
-                                .clip(CircleShape)
-                                .border(
-                                    width = if (isSelected) 2.5.dp else 1.5.dp,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.White,
-                                    shape = CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            EmojiAvatar(
-                                emoji = pin.emoji,
-                                colorIndex = (pin.memberName.hashCode() and 0x7fffffff) % 6,
-                                size = if (isSelected) 36.dp else 30.dp,
-                                photoUri = pin.memberPhotoUrl,
-                                userId = pin.memberUserId,
-                                displayName = pin.memberName,
-                                defaultAvatarChoice = pin.memberAvatarChoice
-                            )
+                    if (mapTokens.isSunny) {
+                        when {
+                            pin.isSelfLive -> {
+                                Box(
+                                    modifier = Modifier
+                                        .size(if (isSelected) 22.dp else 18.dp)
+                                        .clip(CircleShape)
+                                        .background(mapTokens.primary)
+                                        .border(
+                                            width = 3.5.dp,
+                                            color = mapTokens.whiteOnMedia,
+                                            shape = CircleShape
+                                        )
+                                )
+                            }
+                            pin.isMemberPin && !pin.memberPhotoUrl.isNullOrBlank() -> {
+                                Box(
+                                    modifier = Modifier
+                                        .size(if (isSelected) 38.dp else 32.dp)
+                                        .clip(CircleShape)
+                                        .border(
+                                            width = if (isSelected) 3.dp else 2.5.dp,
+                                            color = if (isSelected) mapTokens.primary else mapTokens.whiteOnMedia,
+                                            shape = CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    EmojiAvatar(
+                                        emoji = pin.emoji,
+                                        colorIndex = (pin.memberName.hashCode() and 0x7fffffff) % 6,
+                                        size = if (isSelected) 32.dp else 27.dp,
+                                        photoUri = pin.memberPhotoUrl,
+                                        userId = pin.memberUserId,
+                                        displayName = pin.memberName,
+                                        defaultAvatarChoice = pin.memberAvatarChoice
+                                    )
+                                }
+                            }
+                            pin.isMemberPin -> {
+                                Box(
+                                    modifier = Modifier
+                                        .size(if (isSelected) 34.dp else 30.dp)
+                                        .clip(CircleShape)
+                                        .background(mapTokens.notePink.background)
+                                        .border(
+                                            width = 3.dp,
+                                            color = if (isSelected) mapTokens.primary else mapTokens.whiteOnMedia,
+                                            shape = CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = pin.shortLabel.ifBlank { pinInitials(pin.memberName) },
+                                        fontSize = 11.sp,
+                                        lineHeight = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = mapTokens.notePink.text,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            else -> {
+                                val bgColor = if (pin.isAvoidPin || !pin.isSpotPin) mapTokens.notePink.background else mapTokens.noteYellow.background
+                                val fgColor = if (pin.isAvoidPin || !pin.isSpotPin) mapTokens.notePink.text else mapTokens.noteYellow.text
+                                Box(
+                                    modifier = Modifier
+                                        .size(if (isSelected) 34.dp else 30.dp)
+                                        .clip(CircleShape)
+                                        .background(bgColor)
+                                        .border(
+                                            width = 3.dp,
+                                            color = if (isSelected) mapTokens.primary else mapTokens.whiteOnMedia,
+                                            shape = CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = pin.shortLabel.ifBlank { "Spot" },
+                                        fontSize = 9.sp,
+                                        lineHeight = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = fgColor,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
                     } else {
-                        Box(
-                            modifier = Modifier
-                                .size(if (isSelected) 38.dp else 32.dp)
-                                .clip(CircleShape)
-                                .background(pin.accent.copy(alpha = if (isSelected) 0.95f else 0.85f))
-                                .border(
-                                    width = if (isSelected) 2.5.dp else 1.5.dp,
-                                    color = Color.White,
-                                    shape = CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(pin.emoji, fontSize = 15.sp)
+                        if (pin.isMemberPin) {
+                            Box(
+                                modifier = Modifier
+                                    .size(if (isSelected) 40.dp else 34.dp)
+                                    .clip(CircleShape)
+                                    .border(
+                                        width = if (isSelected) 2.5.dp else 1.5.dp,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else mapTokens.whiteOnMedia,
+                                        shape = CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                EmojiAvatar(
+                                    emoji = pin.emoji,
+                                    colorIndex = (pin.memberName.hashCode() and 0x7fffffff) % 6,
+                                    size = if (isSelected) 36.dp else 30.dp,
+                                    photoUri = pin.memberPhotoUrl,
+                                    userId = pin.memberUserId,
+                                    displayName = pin.memberName,
+                                    defaultAvatarChoice = pin.memberAvatarChoice
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(if (isSelected) 38.dp else 32.dp)
+                                    .clip(CircleShape)
+                                    .background(pin.accent.copy(alpha = if (isSelected) 0.95f else 0.85f))
+                                    .border(
+                                        width = if (isSelected) 2.5.dp else 1.5.dp,
+                                        color = mapTokens.whiteOnMedia,
+                                        shape = CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(pin.emoji, fontSize = 15.sp)
+                            }
                         }
                     }
                 }
@@ -946,6 +1413,102 @@ private fun SpotCard(
     onShare: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val tokens = CrewTheme.tokens
+    if (tokens.isSunny) {
+        val isAvoid = spot.spotCategory == SpotCategory.AVOID
+        val tile = if (isAvoid) tokens.tilePink else tokens.tileYellow
+        val cardShape = RoundedCornerShape(tokens.cardRadius)
+        Surface(
+            shape = cardShape,
+            color = tokens.card,
+            modifier = Modifier
+                .fillMaxWidth()
+                .crewCardShadow(cardShape, tokens)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(tokens.tileRadius))
+                        .background(tile.background),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CrewIcon(
+                        name = if (isAvoid) "warning" else "nav-map",
+                        contentDescription = null,
+                        tint = tile.content,
+                        size = 20.dp
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = spot.name,
+                            fontSize = 13.sp,
+                            lineHeight = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = tile.background
+                        ) {
+                            Text(
+                                text = spot.spotCategory.label,
+                                style = BadgeTextStyle,
+                                color = tile.content,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "${spot.ratingInt}/5 · by ${spot.addedBy}",
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
+                        color = tokens.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (spot.note.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = spot.note,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            color = tokens.muted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                IconButton(onClick = onNavigate) {
+                    CrewIcon("my-location", contentDescription = "Open spot in Maps", tint = tokens.muted, size = 18.dp)
+                }
+                IconButton(onClick = onShare) {
+                    CrewIcon("share", contentDescription = "Share spot", tint = tokens.muted, size = 18.dp)
+                }
+                IconButton(onClick = onDelete) {
+                    CrewIcon("delete", contentDescription = "Delete spot", tint = tokens.muted, size = 18.dp)
+                }
+            }
+        }
+        return
+    }
+
     val accent = if (spot.spotCategory == SpotCategory.AVOID) SoftRose else GoldenAmber
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),

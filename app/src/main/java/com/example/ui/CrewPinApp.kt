@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -344,53 +345,58 @@ fun CrewPinApp(
                     }
                 }
 
-                // Persistent compact header with global top-right tappable Profile & Settings trigger
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.background)
-                        .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        AnimatedContent(
-                            targetState = topBarTitle,
-                            transitionSpec = {
-                                (fadeIn(tween(200)) + slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 10 })
-                                    .togetherWith(fadeOut(tween(150)))
-                            },
-                            label = "top_bar_title"
-                        ) { title ->
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        ThemeQuickToggleButton(
-                            isSunny = CrewTheme.tokens.isSunny,
-                            reduceMotion = reduceMotion
-                        )
-                        IconButton(
-                            onClick = { showQuickJump = true },
-                            modifier = Modifier.testTag("quick_jump_button")
+                // Header matching reference screenshots: padding 16/16/8, title left (17 bold), search (20) + 10 gap + avatar (34) right
+                // Sunny Map overlays its own "Map" title and "Synced" pill directly over the top edge of the map canvas.
+                if (!(CrewTheme.tokens.isSunny && activeRoute == ROUTE_MAP)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(CrewTheme.tokens.background)
+                            .padding(start = 16.dp, end = 9.dp, top = 8.dp, bottom = 0.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(vertical = 8.dp)
                         ) {
-                            CrewIcon(
-                                name = "search",
-                                contentDescription = "Quick jump",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                size = 24.dp
+                            AnimatedContent(
+                                targetState = topBarTitle,
+                                transitionSpec = {
+                                    (fadeIn(tween(200)) + slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 10 })
+                                        .togetherWith(fadeOut(tween(150)))
+                                },
+                                label = "top_bar_title"
+                            ) { title ->
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = CrewTheme.tokens.text,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { showQuickJump = true },
+                                modifier = Modifier.testTag("quick_jump_button")
+                            ) {
+                                CrewIcon(
+                                    name = "search",
+                                    contentDescription = "Quick jump",
+                                    tint = CrewTheme.tokens.muted,
+                                    size = 20.dp
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(0.dp))
+                            ProfileAvatarTrigger(
+                                uiState = uiState,
+                                onClick = { showProfileOverlay = true }
                             )
                         }
-                        ProfileAvatarTrigger(
-                            uiState = uiState,
-                            onClick = { showProfileOverlay = true }
-                        )
                     }
                 }
 
@@ -750,11 +756,11 @@ private fun CrewAnimatedBottomNav(
             .fillMaxWidth()
             .background(tokens.navBg)
     ) {
-        HorizontalDivider(color = tokens.borderSubtle)
+        HorizontalDivider(thickness = 1.dp, color = tokens.border)
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 8.dp)
+                .padding(top = 8.dp, bottom = 10.dp)
         ) {
             val tabCount = tabs.size.coerceAtLeast(1)
             val slotWidth = maxWidth / tabCount
@@ -770,8 +776,8 @@ private fun CrewAnimatedBottomNav(
                 modifier = Modifier
                     .offset(x = pillOffset)
                     .width(pillWidth)
-                    .height(32.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(15.dp))
                     .background(tokens.softAccent)
             )
 
@@ -819,7 +825,7 @@ private fun CrewAnimatedBottomNav(
                         verticalArrangement = Arrangement.Center
                     ) {
                         Box(
-                            modifier = Modifier.height(32.dp),
+                            modifier = Modifier.height(30.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             CrewIcon(
@@ -834,6 +840,7 @@ private fun CrewAnimatedBottomNav(
                             )
                         }
                         if (showLabels) {
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = tab.label,
                                 fontSize = 11.sp,

@@ -426,4 +426,43 @@ class CrewPinDomainTest {
         assertEquals(com.example.data.media.ChatMediaType.IMAGE, brokenParsed?.type)
         assertEquals("", brokenParsed?.uriString)
     }
+
+    @Test
+    fun chatReplyMetadataAndPreviewWorkCorrectly() {
+        val textMsg = CrewMessageEntity(id = "m1", senderName = "Maya", content = "  Line one\nLine two   ")
+        assertEquals("Line one Line two", com.example.ui.screens.buildReplyPreviewText(textMsg))
+        org.junit.Assert.assertFalse(textMsg.hasReply)
+
+        val (imgRef, imgContent) = com.example.data.media.encodeChatMedia(
+            type = com.example.data.media.ChatMediaType.IMAGE,
+            label = "party.gif",
+            uriString = "https://media.giphy.com/media/abc/giphy.gif"
+        )
+        val gifMsg = CrewMessageEntity(id = "m2", senderName = "Sam", refLabel = imgRef, content = imgContent)
+        assertEquals("GIF", com.example.ui.screens.buildReplyPreviewText(gifMsg))
+
+        val (voiceRef, voiceContent) = com.example.data.media.encodeChatMedia(
+            type = com.example.data.media.ChatMediaType.VOICE,
+            label = "Voice Message",
+            uriString = "file:///tmp/v.m4a",
+            durationSec = 9
+        )
+        val voiceMsg = CrewMessageEntity(id = "m3", senderName = "Priya", refLabel = voiceRef, content = voiceContent)
+        assertEquals("Voice message (0:09)", com.example.ui.screens.buildReplyPreviewText(voiceMsg))
+
+        val store = com.example.data.repository.GuestCrewPinStore(defaultCurrency = "$")
+        store.postChat(
+            senderName = "Guest",
+            senderEmoji = "😎",
+            content = "I'm in!",
+            replyToId = "msg1",
+            replyToSender = "Maya",
+            replyToPreview = "Anyone free for iced coffee before 5?"
+        )
+        val latest = store.messages.value.last()
+        assertTrue(latest.hasReply)
+        assertEquals("msg1", latest.replyToId)
+        assertEquals("Maya", latest.replyToSender)
+        assertEquals("Anyone free for iced coffee before 5?", latest.replyToPreview)
+    }
 }

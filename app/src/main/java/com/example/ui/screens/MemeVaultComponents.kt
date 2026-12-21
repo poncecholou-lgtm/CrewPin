@@ -51,6 +51,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -68,6 +69,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -77,14 +79,16 @@ import com.example.data.local.InsideJokeEntity
 import com.example.data.media.ChatMediaHelper
 import com.example.data.media.normalizeDirectGifOrMediaUrl
 import com.example.ui.components.CrewAsyncImage
-import com.example.ui.theme.DiscordBlurple
+import com.example.ui.theme.BadgeTextStyle
 import com.example.ui.theme.CrewTheme
+import com.example.ui.theme.DiscordBlurple
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
 import com.example.ui.theme.LavenderPop
 import com.example.ui.theme.MintPulse
 import com.example.ui.theme.SoftRose
 import com.example.ui.theme.SunsetCoral
+import com.example.ui.theme.crewCardShadow
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -202,6 +206,7 @@ fun MemeCard(
 ) {
     val parsed = remember(meme.backstory) { parseMemeBackstory(meme.backstory) }
     var previewMediaUri by remember { mutableStateOf<String?>(null) }
+    val tokens = CrewTheme.tokens
 
     val badgeText = when (parsed.kind) {
         MemeMediaKind.STICKER -> "STICKER"
@@ -209,191 +214,421 @@ fun MemeCard(
         MemeMediaKind.GIF -> "GIF"
         MemeMediaKind.PLAIN -> "MEME"
     }
-    val badgeAccent = when (parsed.kind) {
-        MemeMediaKind.STICKER -> SoftRose
-        MemeMediaKind.PHOTO -> ElectricSky
-        MemeMediaKind.GIF -> LavenderPop
-        MemeMediaKind.PLAIN -> GoldenAmber
-    }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shape = MaterialTheme.shapes.large,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("meme_card_${meme.id}")
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+    if (tokens.isSunny) {
+        val cardShape = RoundedCornerShape(tokens.cardRadius)
+        val kindBadgeBg = when (parsed.kind) {
+            MemeMediaKind.STICKER -> tokens.notePink.background
+            MemeMediaKind.PHOTO -> tokens.noteMint.background
+            MemeMediaKind.GIF -> tokens.softAccent
+            MemeMediaKind.PLAIN -> tokens.softAccent
+        }
+        val kindBadgeFg = when (parsed.kind) {
+            MemeMediaKind.STICKER -> tokens.notePink.text
+            MemeMediaKind.PHOTO -> tokens.noteMint.text
+            MemeMediaKind.GIF -> tokens.accentText
+            MemeMediaKind.PLAIN -> tokens.accentText
+        }
+
+        Surface(
+            shape = cardShape,
+            color = tokens.card,
+            modifier = Modifier
+                .fillMaxWidth()
+                .crewCardShadow(cardShape, tokens)
+                .testTag("meme_card_${meme.id}")
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = meme.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                )
-                TagPill(text = badgeText, accent = badgeAccent)
-                TagPill(text = "${meme.useCount}x", accent = GoldenAmber)
-            }
-
-            when (parsed.kind) {
-                MemeMediaKind.STICKER -> {
-                    val accent = MEME_STICKER_PACK.firstOrNull { it.emoji == parsed.mediaValue }?.accent ?: SoftRose
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = meme.title,
+                        fontSize = 14.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = accent.copy(alpha = 0.14f),
-                        border = BorderStroke(1.2.dp, accent.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth()
+                        shape = RoundedCornerShape(50),
+                        color = kindBadgeBg
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        Text(
+                            text = badgeText,
+                            style = BadgeTextStyle,
+                            color = kindBadgeFg,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = tokens.noteYellow.background
+                    ) {
+                        Text(
+                            text = "${meme.useCount}x",
+                            style = BadgeTextStyle,
+                            color = tokens.badgeYellowText,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+
+                when (parsed.kind) {
+                    MemeMediaKind.STICKER -> {
+                        Surface(
+                            shape = RoundedCornerShape(tokens.imageRadius),
+                            color = tokens.notePink.background.copy(alpha = 0.55f),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(text = parsed.mediaValue, fontSize = 44.sp)
-                            Column(modifier = Modifier.weight(1f)) {
-                                if (parsed.stickerTag.isNotBlank()) {
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = accent
-                                    ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(text = parsed.mediaValue, fontSize = 40.sp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    if (parsed.stickerTag.isNotBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = tokens.notePink.background
+                                        ) {
+                                            Text(
+                                                text = parsed.stickerTag.uppercase(),
+                                                style = BadgeTextStyle,
+                                                color = tokens.notePink.text,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                    }
+                                    if (parsed.caption.isNotBlank()) {
                                         Text(
-                                            text = parsed.stickerTag.uppercase(),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = Color.White,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            text = parsed.caption,
+                                            fontSize = 13.sp,
+                                            lineHeight = 18.sp,
+                                            color = tokens.text
                                         )
                                     }
-                                    Spacer(modifier = Modifier.height(6.dp))
                                 }
-                                if (parsed.caption.isNotBlank()) {
+                            }
+                        }
+                    }
+
+                    MemeMediaKind.PHOTO, MemeMediaKind.GIF -> {
+                        val isGif = parsed.kind == MemeMediaKind.GIF || parsed.mediaValue.lowercase().contains(".gif")
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(170.dp)
+                                .clip(RoundedCornerShape(tokens.imageRadius))
+                        ) {
+                            MemeMediaImage(
+                                uriString = parsed.mediaValue,
+                                thumbnailModel = meme.thumbUri,
+                                useThumbnailForDisplay = !isGif,
+                                isGif = isGif,
+                                contentDescription = meme.title,
+                                aspectRatio = null,
+                                shape = RoundedCornerShape(tokens.imageRadius),
+                                onClickLoaded = { previewMediaUri = parsed.mediaValue },
+                                errorTag = "meme_media_error_${meme.id}",
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            if (parsed.kind == MemeMediaKind.GIF) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = tokens.mediaBadgeBg,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(8.dp)
+                                ) {
                                     Text(
-                                        text = parsed.caption,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        text = "GIF",
+                                        style = BadgeTextStyle,
+                                        color = tokens.whiteOnMedia,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                     )
                                 }
                             }
                         }
-                    }
-                }
-
-                MemeMediaKind.PHOTO, MemeMediaKind.GIF -> {
-                    val isGif = parsed.kind == MemeMediaKind.GIF || parsed.mediaValue.lowercase().contains(".gif")
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(4f / 3f)
-                            .clip(RoundedCornerShape(14.dp))
-                    ) {
-                        MemeMediaImage(
-                            uriString = parsed.mediaValue,
-                            thumbnailModel = meme.thumbUri,
-                            useThumbnailForDisplay = !isGif,
-                            isGif = isGif,
-                            contentDescription = meme.title,
-                            aspectRatio = 4f / 3f,
-                            shape = RoundedCornerShape(14.dp),
-                            onClickLoaded = { previewMediaUri = parsed.mediaValue },
-                            errorTag = "meme_media_error_${meme.id}",
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        if (parsed.kind == MemeMediaKind.GIF) {
-                            val gifTokens = CrewTheme.tokens
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = if (gifTokens.isSunny) gifTokens.softAccent else Color.Black.copy(alpha = 0.72f),
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(8.dp)
-                            ) {
-                                Text(
-                                    text = "GIF",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (gifTokens.isSunny) gifTokens.accentText else Color.White,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                )
-                            }
+                        if (parsed.caption.isNotBlank()) {
+                            Text(
+                                text = parsed.caption,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                color = tokens.muted
+                            )
                         }
                     }
-                    if (parsed.caption.isNotBlank()) {
-                        Text(
-                            text = parsed.caption,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+
+                    MemeMediaKind.PLAIN -> {
+                        if (parsed.caption.isNotBlank()) {
+                            Text(
+                                text = parsed.caption,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                color = tokens.muted
+                            )
+                        }
                     }
                 }
 
-                MemeMediaKind.PLAIN -> {
-                    if (parsed.caption.isNotBlank()) {
-                        Text(
-                            text = parsed.caption,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val laughTokens = CrewTheme.tokens
-                    FilledTonalButton(
+                    Surface(
                         onClick = onPlusOne,
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = laughTokens.softAccent,
-                            contentColor = laughTokens.accentText
-                        ),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                        shape = RoundedCornerShape(16.dp),
+                        color = tokens.softAccent,
+                        modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
-                        Text("+1 Laugh", maxLines = 1)
+                        Text(
+                            text = "+1 Laugh",
+                            fontSize = 13.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.accentText,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
                     }
                     if (meme.startedBy.isNotBlank()) {
                         Text(
                             text = "by ${meme.startedBy}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            color = tokens.muted,
                             maxLines = 1,
-                            modifier = if (onOpenAuthor != null) {
-                                Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable(onClick = onOpenAuthor)
-                                    .padding(horizontal = 4.dp, vertical = 8.dp)
-                            } else Modifier
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(
+                                    if (onOpenAuthor != null) {
+                                        Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable(onClick = onOpenAuthor)
+                                            .padding(horizontal = 2.dp, vertical = 6.dp)
+                                    } else Modifier
+                                )
                         )
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onShare) {
-                        Icon(
-                            imageVector = Icons.Default.Share,
+                        CrewIcon(
+                            name = "share",
                             contentDescription = "Share meme",
-                            modifier = Modifier.size(20.dp)
+                            tint = tokens.muted,
+                            size = 18.dp
                         )
                     }
                     IconButton(onClick = onDelete) {
-                        Icon(
-                            imageVector = Icons.Default.DeleteOutline,
+                        CrewIcon(
+                            name = "delete",
                             contentDescription = "Delete meme",
-                            modifier = Modifier.size(20.dp)
+                            tint = tokens.muted,
+                            size = 18.dp
                         )
+                    }
+                }
+            }
+        }
+    } else {
+        val badgeAccent = when (parsed.kind) {
+            MemeMediaKind.STICKER -> SoftRose
+            MemeMediaKind.PHOTO -> ElectricSky
+            MemeMediaKind.GIF -> LavenderPop
+            MemeMediaKind.PLAIN -> GoldenAmber
+        }
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("meme_card_${meme.id}")
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = meme.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TagPill(text = badgeText, accent = badgeAccent)
+                    TagPill(text = "${meme.useCount}x", accent = GoldenAmber)
+                }
+
+                when (parsed.kind) {
+                    MemeMediaKind.STICKER -> {
+                        val accent = MEME_STICKER_PACK.firstOrNull { it.emoji == parsed.mediaValue }?.accent ?: SoftRose
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = accent.copy(alpha = 0.14f),
+                            border = BorderStroke(1.2.dp, accent.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Text(text = parsed.mediaValue, fontSize = 44.sp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    if (parsed.stickerTag.isNotBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = accent
+                                        ) {
+                                            Text(
+                                                text = parsed.stickerTag.uppercase(),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = tokens.whiteOnMedia,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                    }
+                                    if (parsed.caption.isNotBlank()) {
+                                        Text(
+                                            text = parsed.caption,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    MemeMediaKind.PHOTO, MemeMediaKind.GIF -> {
+                        val isGif = parsed.kind == MemeMediaKind.GIF || parsed.mediaValue.lowercase().contains(".gif")
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(4f / 3f)
+                                .clip(RoundedCornerShape(14.dp))
+                        ) {
+                            MemeMediaImage(
+                                uriString = parsed.mediaValue,
+                                thumbnailModel = meme.thumbUri,
+                                useThumbnailForDisplay = !isGif,
+                                isGif = isGif,
+                                contentDescription = meme.title,
+                                aspectRatio = 4f / 3f,
+                                shape = RoundedCornerShape(14.dp),
+                                onClickLoaded = { previewMediaUri = parsed.mediaValue },
+                                errorTag = "meme_media_error_${meme.id}",
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            if (parsed.kind == MemeMediaKind.GIF) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = tokens.mediaBadgeBg,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(8.dp)
+                                ) {
+                                    Text(
+                                        text = "GIF",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = tokens.whiteOnMedia,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (parsed.caption.isNotBlank()) {
+                            Text(
+                                text = parsed.caption,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    MemeMediaKind.PLAIN -> {
+                        if (parsed.caption.isNotBlank()) {
+                            Text(
+                                text = parsed.caption,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = onPlusOne,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = tokens.softAccent,
+                                contentColor = tokens.accentText
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Text("+1 Laugh", maxLines = 1)
+                        }
+                        if (meme.startedBy.isNotBlank()) {
+                            Text(
+                                text = "by ${meme.startedBy}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier = if (onOpenAuthor != null) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(onClick = onOpenAuthor)
+                                        .padding(horizontal = 4.dp, vertical = 8.dp)
+                                } else Modifier
+                            )
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onShare) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = "Share meme",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(onClick = onDelete) {
+                            Icon(
+                                imageVector = Icons.Default.DeleteOutline,
+                                contentDescription = "Delete meme",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -409,7 +644,7 @@ fun MemeCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.94f))
+                    .background(tokens.fullscreenScrim.copy(alpha = 0.94f))
                     .clickable { previewMediaUri = null },
                 contentAlignment = Alignment.Center
             ) {
@@ -426,7 +661,7 @@ fun MemeCard(
                         .align(Alignment.TopEnd)
                         .padding(16.dp)
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "Close preview", tint = Color.White)
+                    Icon(Icons.Default.Close, contentDescription = "Close preview", tint = tokens.whiteOnMedia)
                 }
             }
         }
@@ -772,7 +1007,7 @@ fun AddMemeDialog(
                                     onClick = { pickedMediaUri = null },
                                     modifier = Modifier.align(Alignment.TopEnd)
                                 ) {
-                                    Icon(Icons.Default.Close, contentDescription = "Remove image", tint = Color.White)
+                                    Icon(Icons.Default.Close, contentDescription = "Remove image", tint = CrewTheme.tokens.whiteOnMedia)
                                 }
                             }
                         }

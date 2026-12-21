@@ -49,15 +49,20 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -75,7 +80,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.InsideJokeEntity
 import com.example.data.local.MemoryEntity
@@ -86,12 +93,15 @@ import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
 import com.example.ui.components.CrewAsyncImage
+import com.example.ui.theme.BadgeTextStyle
 import com.example.ui.theme.CrewTheme
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
 import com.example.ui.theme.LavenderPop
 import com.example.ui.theme.MintPulse
 import com.example.ui.theme.SunsetCoral
+import com.example.ui.theme.crewCardShadow
+import com.example.ui.theme.crewFabShadow
 import kotlinx.coroutines.launch
 
 private val VAULT_TAGS = listOf("#CoreMemory", "#FoodTrip", "#Roadtrip", "#LateNight", "#Chaotic")
@@ -119,8 +129,15 @@ fun VaultScreen(
     var revealCapsule by remember { mutableStateOf<TimeCapsuleEntity?>(null) }
     var selectedNoteCategory by remember { mutableStateOf<String?>(null) }
     var selectedMemoryTag by remember { mutableStateOf<String?>(null) }
+    var selectedMemeFilter by remember { mutableStateOf("all") }
+    val tokens = CrewTheme.tokens
 
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .then(if (tokens.isSunny) Modifier.background(tokens.background) else Modifier),
+        contentAlignment = Alignment.TopCenter
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -129,8 +146,23 @@ fun VaultScreen(
             ScrollableTabRow(
                 selectedTabIndex = tabIndex,
                 edgePadding = 16.dp,
-                containerColor = MaterialTheme.colorScheme.background,
-                divider = { androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
+                containerColor = if (tokens.isSunny) tokens.background else MaterialTheme.colorScheme.background,
+                contentColor = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.primary,
+                indicator = { tabPositions ->
+                    if (tabIndex in tabPositions.indices) {
+                        TabRowDefaults.SecondaryIndicator(
+                            modifier = Modifier.tabIndicatorOffset(tabPositions[tabIndex]),
+                            height = if (tokens.isSunny) 3.dp else 2.dp,
+                            color = if (tokens.isSunny) tokens.primary else MaterialTheme.colorScheme.primary
+                        )
+                    }
+                },
+                divider = {
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = if (tokens.isSunny) tokens.border else MaterialTheme.colorScheme.outlineVariant
+                    )
+                }
             ) {
                 tabs.forEachIndexed { idx, title ->
                     val count = when (idx) {
@@ -140,8 +172,9 @@ fun VaultScreen(
                         3 -> uiState.jokes.size
                         else -> uiState.capsules.size
                     }
+                    val selected = tabIndex == idx
                     Tab(
-                        selected = tabIndex == idx,
+                        selected = selected,
                         onClick = { tabIndex = idx },
                         text = {
                             Row(
@@ -150,18 +183,25 @@ fun VaultScreen(
                             ) {
                                 Text(
                                     text = title,
+                                    fontSize = if (tokens.isSunny) 14.sp else 14.sp,
                                     maxLines = 1,
                                     softWrap = false,
-                                    fontWeight = if (tabIndex == idx) FontWeight.SemiBold else FontWeight.Normal
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (tokens.isSunny) {
+                                        if (selected) tokens.accentText else tokens.muted
+                                    } else {
+                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
                                 )
                                 if (count > 0) {
                                     Text(
                                         text = count.toString(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (tabIndex == idx) {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        fontSize = 11.sp,
+                                        fontWeight = if (selected && tokens.isSunny) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (tokens.isSunny) {
+                                            if (selected) tokens.accentText else tokens.muted
                                         } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                            if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                                         }
                                     )
                                 }
@@ -211,21 +251,38 @@ fun VaultScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                FilterChip(
-                                    selected = selectedNoteCategory == null,
-                                    onClick = { selectedNoteCategory = null },
-                                    label = { Text("All (${uiState.crewNotes.size})", maxLines = 1) }
-                                )
-                                NOTE_CATEGORIES.forEach { cat ->
-                                    FilterChip(
-                                        selected = selectedNoteCategory == cat,
-                                        onClick = {
-                                            selectedNoteCategory = if (selectedNoteCategory == cat) null else cat
-                                        },
-                                        label = { Text(noteCategoryDisplay(cat), maxLines = 1) }
+                                if (tokens.isSunny) {
+                                    VaultSunnyChip(
+                                        label = "All (${uiState.crewNotes.size})",
+                                        selected = selectedNoteCategory == null,
+                                        onClick = { selectedNoteCategory = null }
                                     )
+                                    NOTE_CATEGORIES.forEach { cat ->
+                                        VaultSunnyChip(
+                                            label = noteCategoryDisplay(cat),
+                                            selected = selectedNoteCategory == cat,
+                                            onClick = {
+                                                selectedNoteCategory = if (selectedNoteCategory == cat) null else cat
+                                            }
+                                        )
+                                    }
+                                } else {
+                                    FilterChip(
+                                        selected = selectedNoteCategory == null,
+                                        onClick = { selectedNoteCategory = null },
+                                        label = { Text("All (${uiState.crewNotes.size})", maxLines = 1) }
+                                    )
+                                    NOTE_CATEGORIES.forEach { cat ->
+                                        FilterChip(
+                                            selected = selectedNoteCategory == cat,
+                                            onClick = {
+                                                selectedNoteCategory = if (selectedNoteCategory == cat) null else cat
+                                            },
+                                            label = { Text(noteCategoryDisplay(cat), maxLines = 1) }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -303,23 +360,40 @@ fun VaultScreen(
                         } else {
                             // Tag filter chips for easy browsing
                             item {
-                                androidx.compose.foundation.layout.FlowRow(
+                                FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    FilterChip(
-                                        selected = selectedMemoryTag == null,
-                                        onClick = { selectedMemoryTag = null },
-                                        label = { Text("All (${uiState.memories.size})") }
-                                    )
-                                    VAULT_TAGS.forEach { tag ->
-                                        FilterChip(
-                                            selected = selectedMemoryTag == tag,
-                                            onClick = {
-                                                selectedMemoryTag = if (selectedMemoryTag == tag) null else tag
-                                            },
-                                            label = { Text(tag) }
+                                    if (tokens.isSunny) {
+                                        VaultSunnyChip(
+                                            label = "All (${uiState.memories.size})",
+                                            selected = selectedMemoryTag == null,
+                                            onClick = { selectedMemoryTag = null }
                                         )
+                                        VAULT_TAGS.forEach { tag ->
+                                            VaultSunnyChip(
+                                                label = tag,
+                                                selected = selectedMemoryTag == tag,
+                                                onClick = {
+                                                    selectedMemoryTag = if (selectedMemoryTag == tag) null else tag
+                                                }
+                                            )
+                                        }
+                                    } else {
+                                        FilterChip(
+                                            selected = selectedMemoryTag == null,
+                                            onClick = { selectedMemoryTag = null },
+                                            label = { Text("All (${uiState.memories.size})") }
+                                        )
+                                        VAULT_TAGS.forEach { tag ->
+                                            FilterChip(
+                                                selected = selectedMemoryTag == tag,
+                                                onClick = {
+                                                    selectedMemoryTag = if (selectedMemoryTag == tag) null else tag
+                                                },
+                                                label = { Text(tag) }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -339,7 +413,16 @@ fun VaultScreen(
                                             modifier = Modifier.padding(14.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text("🕰️")
+                                            if (spotTokens.isSunny) {
+                                                CrewIcon(
+                                                    name = "time",
+                                                    contentDescription = null,
+                                                    tint = spotTokens.badgeText,
+                                                    size = 20.dp
+                                                )
+                                            } else {
+                                                Text("🕰️")
+                                            }
                                             Spacer(modifier = Modifier.width(10.dp))
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
@@ -455,7 +538,35 @@ fun VaultScreen(
                                 )
                             }
                         } else {
-                            items(uiState.jokes, key = { it.id }) { joke ->
+                            if (tokens.isSunny) {
+                                item {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 2.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        listOf("all" to "All", "funny" to "Funny", "mine" to "Mine").forEach { (key, label) ->
+                                            VaultSunnyChip(
+                                                label = label,
+                                                selected = selectedMemeFilter == key,
+                                                onClick = { selectedMemeFilter = key }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            val shownJokes = when (if (tokens.isSunny) selectedMemeFilter else "all") {
+                                "funny" -> uiState.jokes.filter { joke ->
+                                    joke.useCount > 0 || parseMemeBackstory(joke.backstory).kind != MemeMediaKind.PLAIN
+                                }
+                                "mine" -> uiState.jokes.filter { joke ->
+                                    joke.startedBy.equals(uiState.settings.myName, ignoreCase = true)
+                                }
+                                else -> uiState.jokes
+                            }
+                            items(shownJokes, key = { it.id }) { joke ->
                                 val parsedMeme = remember(joke.backstory) { parseMemeBackstory(joke.backstory) }
                                 MemeCard(
                                     meme = joke,
@@ -524,23 +635,55 @@ fun VaultScreen(
         }
 
         if (tabIndex != 0) {
-            FloatingActionButton(
-                onClick = {
-                    when (tabIndex) {
-                        1 -> showMemoryDialog = true
-                        2 -> showQuoteDialog = true
-                        3 -> showJokeDialog = true
-                        else -> showCapsuleDialog = true
+            if (tokens.isSunny) {
+                val fabShape = RoundedCornerShape(16.dp)
+                Surface(
+                    onClick = {
+                        when (tabIndex) {
+                            1 -> showMemoryDialog = true
+                            2 -> showQuoteDialog = true
+                            3 -> showJokeDialog = true
+                            else -> showCapsuleDialog = true
+                        }
+                    },
+                    shape = fabShape,
+                    color = tokens.primary,
+                    contentColor = tokens.onPrimary,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 16.dp, bottom = 16.dp)
+                        .size(52.dp)
+                        .crewFabShadow(fabShape, tokens)
+                        .testTag("vault_add_fab")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        CrewIcon(
+                            name = "add",
+                            contentDescription = "Add to Vault",
+                            tint = tokens.onPrimary,
+                            size = 24.dp
+                        )
                     }
-                },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(20.dp)
-                    .testTag("vault_add_fab")
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Add to Vault")
+                }
+            } else {
+                FloatingActionButton(
+                    onClick = {
+                        when (tabIndex) {
+                            1 -> showMemoryDialog = true
+                            2 -> showQuoteDialog = true
+                            3 -> showJokeDialog = true
+                            else -> showCapsuleDialog = true
+                        }
+                    },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(20.dp)
+                        .testTag("vault_add_fab")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Add to Vault")
+                }
             }
         }
     }
@@ -713,12 +856,137 @@ fun VaultScreen(
 }
 
 @Composable
+private fun VaultSunnyChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val tokens = CrewTheme.tokens
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (selected) tokens.softAccent else tokens.card,
+        border = if (selected) null else BorderStroke(1.dp, tokens.border),
+        modifier = Modifier.minimumInteractiveComponentSize()
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            lineHeight = 15.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = if (selected) tokens.accentText else tokens.muted,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
 private fun MemoryCard(
     memory: MemoryEntity,
     onOpenAuthor: (() -> Unit)? = null,
     onShare: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val tokens = CrewTheme.tokens
+    if (tokens.isSunny) {
+        val cardShape = RoundedCornerShape(tokens.cardRadius)
+        Surface(
+            shape = cardShape,
+            color = tokens.card,
+            modifier = Modifier
+                .fillMaxWidth()
+                .crewCardShadow(cardShape, tokens)
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (!memory.photoUri.isNullOrBlank()) {
+                    CrewAsyncImage(
+                        model = memory.photoUri,
+                        thumbnailModel = memory.thumbUri,
+                        useThumbnailForDisplay = true,
+                        contentDescription = memory.title,
+                        contentScale = ContentScale.Crop,
+                        aspectRatio = 16f / 10f,
+                        shape = RoundedCornerShape(tokens.imageRadius),
+                        errorTag = "memory_image_error_${memory.id}",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = tokens.notePink.background
+                    ) {
+                        Text(
+                            text = memory.tag,
+                            style = BadgeTextStyle,
+                            color = tokens.notePink.text,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                    Text(
+                        text = formatDateShort(memory.createdAtMs),
+                        fontSize = 11.sp,
+                        color = tokens.muted
+                    )
+                }
+                Text(
+                    text = memory.title,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.text
+                )
+                if (memory.story.isNotBlank()) {
+                    Text(
+                        text = memory.story,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = tokens.muted
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = buildString {
+                            if (memory.locationLabel.isNotBlank()) append("${memory.locationLabel} · ")
+                            append("by ${memory.addedBy}")
+                        },
+                        fontSize = 12.sp,
+                        color = tokens.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(
+                                if (onOpenAuthor != null && memory.addedBy.isNotBlank()) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(onClick = onOpenAuthor)
+                                } else Modifier
+                            )
+                    )
+                    IconButton(onClick = onShare) {
+                        CrewIcon("share", contentDescription = "Share memory", tint = tokens.muted, size = 18.dp)
+                    }
+                    IconButton(onClick = onDelete) {
+                        CrewIcon("delete", contentDescription = "Delete memory", tint = tokens.muted, size = 18.dp)
+                    }
+                }
+            }
+        }
+        return
+    }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -805,6 +1073,58 @@ private fun QuoteCard(
     onShare: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val tokens = CrewTheme.tokens
+    if (tokens.isSunny) {
+        val cardShape = RoundedCornerShape(tokens.cardRadius)
+        Surface(
+            shape = cardShape,
+            color = tokens.card,
+            modifier = Modifier
+                .fillMaxWidth()
+                .crewCardShadow(cardShape, tokens)
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "“${quote.quoteText}”",
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontStyle = FontStyle.Italic,
+                    color = tokens.text
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "— ${quote.speakerName}",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.accentText,
+                            modifier = if (onOpenAuthor != null && quote.speakerName.isNotBlank()) {
+                                Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(onClick = onOpenAuthor)
+                            } else Modifier
+                        )
+                        val meta = listOf(quote.contextNote, quote.locationLabel, formatDateShort(quote.createdAtMs))
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · ")
+                        Text(text = meta, fontSize = 11.sp, color = tokens.muted)
+                    }
+                    IconButton(onClick = onShare) {
+                        CrewIcon("share", contentDescription = "Share quote", tint = tokens.muted, size = 18.dp)
+                    }
+                    IconButton(onClick = onDelete) {
+                        CrewIcon("delete", contentDescription = "Delete quote", tint = tokens.muted, size = 18.dp)
+                    }
+                }
+            }
+        }
+        return
+    }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -912,6 +1232,90 @@ private fun TimeCapsuleCard(
     onDelete: () -> Unit
 ) {
     val canUnlock = System.currentTimeMillis() >= capsule.unlockAtMs
+    val tokens = CrewTheme.tokens
+    if (tokens.isSunny) {
+        val cardShape = RoundedCornerShape(tokens.cardRadius)
+        val tile = when {
+            capsule.opened -> tokens.tileMint
+            canUnlock -> tokens.tileYellow
+            else -> tokens.tilePurple
+        }
+        Surface(
+            shape = cardShape,
+            color = tokens.card,
+            modifier = Modifier
+                .fillMaxWidth()
+                .crewCardShadow(cardShape, tokens)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(tokens.tileRadius))
+                        .background(tile.background),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CrewIcon(
+                        name = if (capsule.opened || canUnlock) "time" else "lock",
+                        contentDescription = null,
+                        tint = tile.content,
+                        size = 20.dp
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = capsule.title,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = when {
+                            capsule.opened -> "Opened · by ${capsule.createdBy}"
+                            canUnlock -> "Ready to unlock!"
+                            else -> "Unlocks ${formatDateTimeShort(capsule.unlockAtMs)}"
+                        },
+                        fontSize = 12.sp,
+                        color = tokens.muted,
+                        modifier = if (onOpenAuthor != null && capsule.createdBy.isNotBlank()) {
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onOpenAuthor)
+                        } else Modifier
+                    )
+                }
+                if (canUnlock || capsule.opened) {
+                    Surface(
+                        onClick = onOpen,
+                        shape = RoundedCornerShape(16.dp),
+                        color = tokens.softAccent,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Text(
+                            text = if (capsule.opened) "View" else "Open",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.accentText,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+                IconButton(onClick = onDelete) {
+                    CrewIcon("delete", contentDescription = "Delete capsule", tint = tokens.muted, size = 18.dp)
+                }
+            }
+        }
+        return
+    }
+
     val accent = when {
         capsule.opened -> MintPulse
         canUnlock -> GoldenAmber

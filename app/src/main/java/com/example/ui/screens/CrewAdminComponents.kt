@@ -591,7 +591,7 @@ fun MemberProfileActionSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.45f))
+                .background(com.example.ui.theme.CrewTheme.tokens.overlayScrim)
                 .clickable(onClick = onDismiss),
             contentAlignment = if (confirmBan) Alignment.Center else Alignment.BottomCenter
         ) {
@@ -767,6 +767,35 @@ fun SheetActionRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = tint
+        )
+    }
+}
+
+@Composable
+fun SheetActionRow(
+    crewIconName: String,
+    label: String,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    testTag: String? = null,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        CrewIcon(name = crewIconName, contentDescription = null, tint = tint, size = 20.dp)
         Text(
             text = label,
             style = MaterialTheme.typography.bodyLarge,

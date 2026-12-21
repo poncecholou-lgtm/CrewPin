@@ -327,6 +327,9 @@
         "kind": { "type": "string", "enum": ["TEXT", "HOME_SAFE", "COME_THROUGH", "MEMORY", "JAM", "MOVIE", "EXPENSE"] },
         "refLabel": { "type": "string" },
         "reactions": { "type": "array" },
+        "replyToId": { "type": "string" },
+        "replyToSender": { "type": "string" },
+        "replyToPreview": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

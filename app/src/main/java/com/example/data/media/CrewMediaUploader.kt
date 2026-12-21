@@ -52,7 +52,10 @@ data class PendingChatUpload(
     val sizeBytes: Long = 0L,
     val durationSec: Int = 0,
     val statusText: String = "Sending...",
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val replyToId: String? = null,
+    val replyToSender: String? = null,
+    val replyToPreview: String? = null
 )
 
 data class PreparedImagePayload(

@@ -222,7 +222,7 @@ fun ChatEmojiPickerDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.45f))
+                .background(com.example.ui.theme.CrewTheme.tokens.overlayScrim)
                 .clickable(onClick = onDismiss),
             contentAlignment = Alignment.BottomCenter
         ) {

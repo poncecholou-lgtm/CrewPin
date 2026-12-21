@@ -87,6 +87,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.ui.theme.crewCardShadow
 import com.example.data.local.JamTrackEntity
 import com.example.ui.components.CrewAsyncImage
 import com.example.data.music.ChartHitTrack
@@ -141,6 +143,138 @@ fun LiveStreamRoomCard(
         label = "dot_alpha"
     )
     val isLiveActive = nowPlaying != null && (liveState.tunedInLive || audioState.isPlaying)
+
+    val liveTokens = CrewTheme.tokens
+    if (liveTokens.isSunny) {
+        val cardShape = RoundedCornerShape(liveTokens.cardRadius)
+        Surface(
+            modifier = modifier
+                .fillMaxWidth()
+                .crewCardShadow(cardShape, liveTokens)
+                .testTag("live_stream_room_card"),
+            color = liveTokens.card,
+            shape = cardShape
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = if (nowPlaying != null) "LIVE CREW STREAM" else "LISTENING ROOM",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.5.sp,
+                            color = liveTokens.liveCoral
+                        )
+                        Text(
+                            text = if (nowPlaying != null) {
+                                "Streaming \"${nowPlaying.title}\" · DJ ${liveState.currentStreamerName ?: nowPlaying.addedBy}"
+                            } else {
+                                "Tune in to what your crew plays"
+                            },
+                            fontSize = 13.sp,
+                            lineHeight = 17.sp,
+                            color = liveTokens.text,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = if (liveState.tunedInLive) liveTokens.primary else liveTokens.liveCoral,
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable { onToggleTuneIn(!liveState.tunedInLive) }
+                            .testTag("live_stream_toggle_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            CrewIcon(
+                                name = if (liveState.tunedInLive) "check" else "live",
+                                contentDescription = null,
+                                tint = liveTokens.onLiveCoral,
+                                size = 15.dp
+                            )
+                            Text(
+                                text = if (liveState.tunedInLive) "Tuned in" else "Live",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = liveTokens.onLiveCoral,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(thickness = 1.dp, color = liveTokens.border)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = liveTokens.softAccent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { onGoLiveClick() }
+                            .testTag("go_live_listening_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            CrewIcon(name = "listening", contentDescription = null, tint = liveTokens.accentText, size = 14.dp)
+                            Text(
+                                text = "Go live",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = liveTokens.accentText
+                            )
+                        }
+                    }
+                    if (queueSize > 1) {
+                        IconButton(
+                            onClick = onNextTrack,
+                            modifier = Modifier.testTag("live_next_track_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SkipNext,
+                                contentDescription = "Skip to next song in live stream",
+                                tint = liveTokens.accentText
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    Text(
+                        text = "Auto-play",
+                        fontSize = 12.sp,
+                        color = liveTokens.muted
+                    )
+                    Switch(
+                        checked = liveState.autoPlayQueue,
+                        onCheckedChange = onToggleAutoPlay
+                    )
+                }
+            }
+        }
+        return
+    }
 
     Card(
         modifier = modifier
@@ -210,7 +344,6 @@ fun LiveStreamRoomCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val liveTokens = CrewTheme.tokens
                 Button(
                     onClick = { onToggleTuneIn(!liveState.tunedInLive) },
                     colors = ButtonDefaults.buttonColors(
@@ -407,6 +540,251 @@ fun MusicTasteAndConnectCard(
         spotifyState.displayName.isNotBlank() -> "Spotify: ${spotifyState.displayName}"
         settings.spotifyAccount.isNotBlank() -> "Spotify: ${settings.spotifyAccount}"
         else -> "Connect Spotify"
+    }
+
+    val tokens = CrewTheme.tokens
+    if (tokens.isSunny) {
+        val cardShape = RoundedCornerShape(tokens.cardRadius)
+        Surface(
+            modifier = modifier
+                .fillMaxWidth()
+                .crewCardShadow(cardShape, tokens)
+                .testTag("music_taste_card"),
+            color = tokens.card,
+            shape = cardShape
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(tokens.tileRadius))
+                            .background(tokens.softAccent),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CrewIcon(name = "song", contentDescription = null, tint = tokens.accentText, size = 18.dp)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Your music taste & accounts",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Connect Spotify & YouTube for your crew",
+                            fontSize = 12.sp,
+                            color = tokens.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = tokens.card,
+                        border = BorderStroke(1.dp, tokens.border),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable(onClick = onEditConnectClick)
+                            .testTag("connect_music_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            CrewIcon(name = "invite-link", contentDescription = null, tint = tokens.text, size = 14.dp)
+                            Text(
+                                text = if (spotifyLinked || youtubeLinked) "Edit" else "Connect",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.text
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = tokens.noteMint.background,
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { if (spotifyLinked) onOpenSpotifyAccount() else onEditConnectClick() }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            CrewIcon(
+                                name = if (spotifyLinked) "check" else "invite-link",
+                                contentDescription = "Spotify connection",
+                                tint = tokens.noteMint.text,
+                                size = 14.dp
+                            )
+                            Text(
+                                text = spotifyLabel,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.noteMint.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = tokens.notePink.background,
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { if (youtubeLinked) onOpenYouTubeAccount() else onEditConnectClick() }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            CrewIcon(
+                                name = if (youtubeLinked) "check" else "invite-link",
+                                contentDescription = "YouTube connection",
+                                tint = tokens.notePink.text,
+                                size = 14.dp
+                            )
+                            Text(
+                                text = if (youtubeLinked) "YouTube: ${settings.youtubeAccount}" else "Connect YouTube",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.notePink.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                spotifyState.currentlyPlaying?.let { liveSp ->
+                    if (liveSp.isPlaying) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = tokens.noteMint.background,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CrewIcon(name = "listening", contentDescription = null, tint = tokens.noteMint.text, size = 16.dp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Streaming on Spotify · Auto-synced",
+                                        fontSize = 11.sp,
+                                        color = tokens.noteMint.text,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "${liveSp.title} — ${liveSp.artist}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = tokens.text,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (settings.favoriteGenres.isNotBlank() || settings.favoriteArtists.isNotBlank() || settings.signatureAnthem.isNotBlank()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        if (settings.favoriteGenres.isNotBlank()) {
+                            Text(
+                                text = "Vibes: ${settings.favoriteGenres}",
+                                fontSize = 12.sp,
+                                color = tokens.muted
+                            )
+                        }
+                        if (settings.favoriteArtists.isNotBlank()) {
+                            Text(
+                                text = "Top artists: ${settings.favoriteArtists}",
+                                fontSize = 12.sp,
+                                color = tokens.muted
+                            )
+                        }
+                        if (settings.signatureAnthem.isNotBlank()) {
+                            Text(
+                                text = "On repeat: ${settings.signatureAnthem}",
+                                fontSize = 12.sp,
+                                color = tokens.accentText,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = tokens.softAccent,
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable(onClick = onShareTasteInApp)
+                            .testTag("share_taste_chat_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            CrewIcon(name = "nav-chat", contentDescription = null, tint = tokens.accentText, size = 14.dp)
+                            Text("Post taste in chat", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.accentText)
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = tokens.card,
+                        border = BorderStroke(1.dp, tokens.border),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable(onClick = onShareTasteExternal)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            CrewIcon(name = "share", contentDescription = null, tint = tokens.text, size = 14.dp)
+                            Text("Share taste card", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.text)
+                        }
+                    }
+                }
+            }
+        }
+        return
     }
 
     Card(

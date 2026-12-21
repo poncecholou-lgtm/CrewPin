@@ -134,9 +134,13 @@ fun ThemeTransitionHost(
 
     val startTransition: (Boolean, Offset?) -> Unit = { targetIsSunny, originInRoot ->
         if (!isTransitioning && targetIsSunny != displayIsSunny) {
+            val mode = ThemeTransitionMode.fromStorageKey(transitionMode)
+            if (mode == ThemeTransitionMode.OFF) {
+                displayIsSunny = targetIsSunny
+                onCommitTheme(targetIsSunny)
+            } else {
             isTransitioning = true
-            val resolvedFade = reduceMotion ||
-                ThemeTransitionMode.fromStorageKey(transitionMode) == ThemeTransitionMode.FADE
+            val resolvedFade = reduceMotion || mode == ThemeTransitionMode.FADE
             useFadeForCurrent = resolvedFade
 
             val localOrigin = if (originInRoot != null && originInRoot != Offset.Unspecified) {
@@ -182,6 +186,7 @@ fun ThemeTransitionHost(
                     isTransitioning = false
                     onCommitTheme(targetIsSunny)
                 }
+            }
             }
         }
     }
@@ -495,19 +500,19 @@ private fun ThemePreviewCard(
                                 modifier = Modifier
                                     .size(18.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0xFFC4ECF8))
+                                    .background(previewTokens.previewAvatarBlue)
                             )
                             Box(
                                 modifier = Modifier
                                     .size(18.dp)
                                     .clip(CircleShape)
-                                    .background(if (choice.isSunny) Color(0xFFEFC9F7) else Color(0xFF9ED4E8))
+                                    .background(previewTokens.previewAvatarPurple)
                             )
                             Box(
                                 modifier = Modifier
                                     .size(18.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0xFFC4ECF8))
+                                    .background(previewTokens.previewAvatarBlue)
                             )
                         }
                         Spacer(modifier = Modifier.height(10.dp))

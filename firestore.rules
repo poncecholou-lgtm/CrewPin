@@ -313,6 +313,9 @@ service cloud.firestore {
         data.kind in ['TEXT', 'HOME_SAFE', 'COME_THROUGH', 'MEMORY', 'JAM', 'MOVIE', 'EXPENSE'] &&
         data.refLabel is string && data.refLabel.size() <= 60 &&
         (!('thumbUri' in data) || (data.thumbUri is string && data.thumbUri.size() <= 800)) &&
+        (!('replyToId' in data) || (data.replyToId is string && data.replyToId.size() <= 128)) &&
+        (!('replyToSender' in data) || (data.replyToSender is string && data.replyToSender.size() <= 50)) &&
+        (!('replyToPreview' in data) || (data.replyToPreview is string && data.replyToPreview.size() <= 140)) &&
         data.reactions is list && data.reactions.size() <= 20 &&
         (data.reactions.size() == 0 || data.reactions[0] is string) &&
         isValidTimestamp(data.createdAt) &&
@@ -743,7 +746,7 @@ service cloud.firestore {
         allow create: if isSignedIn() && isValidId(messageId) && isValidMessage(incoming()) &&
           incoming().userId == request.auth.uid &&
           incoming().keys().hasAll(['userId', 'senderName', 'senderEmoji', 'content', 'kind', 'refLabel', 'reactions', 'createdAt', 'updatedAt']) &&
-          incoming().keys().hasOnly(['userId', 'senderName', 'senderEmoji', 'content', 'thumbUri', 'kind', 'refLabel', 'reactions', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'senderName', 'senderEmoji', 'content', 'thumbUri', 'kind', 'refLabel', 'reactions', 'replyToId', 'replyToSender', 'replyToPreview', 'createdAt', 'updatedAt']) &&
           isCrewMember(crewId);
         allow update: if isSignedIn() && isValidId(messageId) && isValidMessage(incoming()) &&
           incoming().userId == existing().userId &&

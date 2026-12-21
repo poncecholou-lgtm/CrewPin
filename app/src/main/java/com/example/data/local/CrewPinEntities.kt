@@ -326,8 +326,15 @@ data class CrewMessageEntity(
     val refLabel: String = "",
     val reactions: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+    val replyToId: String? = null,
+    val replyToSender: String? = null,
+    val replyToPreview: String? = null
 ) {
+    @get:Exclude
+    val hasReply: Boolean
+        get() = !replyToId.isNullOrBlank() || !replyToSender.isNullOrBlank()
+
     @get:Exclude
     val chatKind: ChatKind
         get() = enumValues<ChatKind>().firstOrNull { it.name == kind } ?: ChatKind.TEXT

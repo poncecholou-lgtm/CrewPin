@@ -219,10 +219,28 @@ class GuestCrewPinStore(defaultCurrency: String) {
         content: String,
         kind: ChatKind,
         refLabel: String = "",
-        thumbUri: String? = null
+        thumbUri: String? = null,
+        replyToId: String? = null,
+        replyToSender: String? = null,
+        replyToPreview: String? = null
     ) {
         _messages.update { list ->
-            list + CrewMessageEntity(newId("msg"), GUEST_USER_ID, senderName, senderEmoji, content, thumbUri, kind.name, refLabel, emptyList(), ts(0), ts(0))
+            list + CrewMessageEntity(
+                id = newId("msg"),
+                userId = GUEST_USER_ID,
+                senderName = senderName,
+                senderEmoji = senderEmoji,
+                content = content,
+                thumbUri = thumbUri,
+                kind = kind.name,
+                refLabel = refLabel,
+                reactions = emptyList(),
+                createdAt = ts(0),
+                updatedAt = ts(0),
+                replyToId = replyToId?.trim()?.takeIf { it.isNotBlank() }?.take(128),
+                replyToSender = replyToSender?.trim()?.takeIf { it.isNotBlank() }?.take(50),
+                replyToPreview = replyToPreview?.trim()?.takeIf { it.isNotBlank() }?.take(140)
+            )
         }
     }
 
@@ -526,8 +544,28 @@ class GuestCrewPinStore(defaultCurrency: String) {
 
     fun deleteCountdown(id: String) = _countdowns.update { list -> list.filterNot { it.id == id } }
 
-    fun postChat(senderName: String, senderEmoji: String, content: String, kind: ChatKind = ChatKind.TEXT, refLabel: String = "", thumbUri: String? = null) {
-        appendChat(senderName, senderEmoji, content.trim(), kind, refLabel, thumbUri)
+    fun postChat(
+        senderName: String,
+        senderEmoji: String,
+        content: String,
+        kind: ChatKind = ChatKind.TEXT,
+        refLabel: String = "",
+        thumbUri: String? = null,
+        replyToId: String? = null,
+        replyToSender: String? = null,
+        replyToPreview: String? = null
+    ) {
+        appendChat(
+            senderName = senderName,
+            senderEmoji = senderEmoji,
+            content = content.trim(),
+            kind = kind,
+            refLabel = refLabel,
+            thumbUri = thumbUri,
+            replyToId = replyToId,
+            replyToSender = replyToSender,
+            replyToPreview = replyToPreview
+        )
     }
 
     fun toggleReaction(messageId: String, emoji: String) = _messages.update { list ->

@@ -82,10 +82,12 @@ fun crewIconDrawable(name: String): Int = when (name) {
     "chevron-down" -> R.drawable.ic_crew_chevron_down
     "share" -> R.drawable.ic_crew_share
     "copy" -> R.drawable.ic_crew_copy
+    "qr" -> R.drawable.ic_crew_qr
     "delete" -> R.drawable.ic_crew_delete
     "edit" -> R.drawable.ic_crew_edit
     "invite-link" -> R.drawable.ic_crew_invite_link
     "undo" -> R.drawable.ic_crew_undo
+    "reply" -> R.drawable.ic_crew_reply
 
     // Status and map
     "im-out" -> R.drawable.ic_crew_im_out

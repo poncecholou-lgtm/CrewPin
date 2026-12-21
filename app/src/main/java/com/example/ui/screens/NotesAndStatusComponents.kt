@@ -84,14 +84,16 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.CrewMessageEntity
 import com.example.data.prefs.PresenceStatus
 import com.example.ui.CrewMemberPresence
-import com.example.ui.theme.DiscordBlurple
+import com.example.ui.theme.BadgeTextStyle
 import com.example.ui.theme.CrewTheme
+import com.example.ui.theme.DiscordBlurple
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
 import com.example.ui.theme.LavenderPop
 import com.example.ui.theme.MintPulse
 import com.example.ui.theme.SpotifyGreen
 import com.example.ui.theme.SunsetCoral
+import com.example.ui.theme.crewCardShadow
 
 val NOTE_CATEGORIES = listOf("Rant", "Life", "Doing", "Win")
 private val QUICK_NOTE_REACTIONS = listOf("🔥", "❤️", "🫂", "😭", "😂")
@@ -184,50 +186,53 @@ fun ActiveStatusRowBar(
         ordered.count { it.thoughtBubble.isNotBlank() }
     }
 
+    val tokens = CrewTheme.tokens
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .minimumInteractiveComponentSize()
-                .clip(RoundedCornerShape(8.dp))
-                .clickable { isExpanded = !isExpanded }
-                .padding(horizontal = 4.dp, vertical = 2.dp)
-                .testTag("notes_toggle_row"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = if (activeCount > 0) "NOTES · $activeCount" else "NOTES",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 1.sp,
-                    fontFeatureSettings = "tnum"
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Medium
-            )
+        if (!tokens.isSunny) {
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { isExpanded = !isExpanded }
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                    .testTag("notes_toggle_row"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = if (isExpanded) "Hide" else "Show",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = if (activeCount > 0) "NOTES · $activeCount" else "NOTES",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 1.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Medium
                 )
-                Icon(
-                    imageVector = Icons.Default.KeyboardArrowUp,
-                    contentDescription = if (isExpanded) "Hide notes" else "Show notes",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .rotate(arrowRotation)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = if (isExpanded) "Hide" else "Show",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowUp,
+                        contentDescription = if (isExpanded) "Hide notes" else "Show notes",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .rotate(arrowRotation)
+                    )
+                }
             }
         }
 
         AnimatedVisibility(
-            visible = isExpanded,
+            visible = isExpanded || tokens.isSunny,
             enter = expandVertically(animationSpec = spring()) + fadeIn(),
             exit = shrinkVertically(animationSpec = spring()) + fadeOut()
         ) {
@@ -235,202 +240,241 @@ fun ActiveStatusRowBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(top = 2.dp, bottom = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(
+                        start = if (tokens.isSunny) 16.dp else 0.dp,
+                        end = if (tokens.isSunny) 16.dp else 0.dp,
+                        top = if (tokens.isSunny) 4.dp else 2.dp,
+                        bottom = if (tokens.isSunny) 12.dp else 4.dp
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(if (tokens.isSunny) 12.dp else 8.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
-        ordered.forEachIndexed { idx, presence ->
-            val isMe = presence.name == myName
-            val isLastPlayed = presence.isLastPlayed || presence.thoughtBubble.startsWith("Last played:", ignoreCase = true)
-            val hasMusic = presence.thoughtBubble.contains("🎵") ||
-                presence.thoughtBubble.startsWith("Listening now:", ignoreCase = true) ||
-                isLastPlayed ||
-                presence.status == PresenceStatus.LISTENING
-            val accent = if (hasMusic && !isLastPlayed) {
-                MaterialTheme.colorScheme.primary
-            } else if (hasMusic && isLastPlayed) {
-                MaterialTheme.colorScheme.outline
-            } else {
-                statusAccentColor(presence.status)
-            }
-            val bubbleText = when {
-                presence.thoughtBubble.isNotBlank() -> presence.thoughtBubble
-                isMe -> "Ready for…"
-                else -> presence.status.hint
-            }
-            val isPlaceholder = isMe && presence.thoughtBubble.isBlank()
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .width(74.dp)
-                    .alpha(if (isLastPlayed) 0.62f else 1f)
-                    .minimumInteractiveComponentSize()
-                    .then(
-                        if (isMe) Modifier.testTag("my_active_status_chip")
-                        else Modifier.testTag("member_status_chip_${presence.name}")
-                    )
-                    .combinedClickable(
-                        onClick = {
-                            if (isMe) {
-                                onUpdateMyStatus()
-                            } else if (onReplyToFriendNote != null) {
-                                replyingFriend = presence
-                            }
-                        },
-                        onLongClick = if (!isMe && onLongClickMember != null) {
-                            { onLongClickMember(presence) }
-                        } else null
-                    )
-            ) {
-                // Compact floating rounded thought bubble stacked smoothly over avatar
-                val tokens = CrewTheme.tokens
-                val noteStyle = tokens.noteStyleForIndex(idx)
-                val usePastelNote = tokens.isSunny && !isLastPlayed && !isPlaceholder
-                val bubbleBg = when {
-                    usePastelNote -> noteStyle.background
-                    tokens.isSunny -> tokens.card
-                    else -> MaterialTheme.colorScheme.surfaceContainerHigh
-                }
-                val bubbleBorder = when {
-                    hasMusic && !isLastPlayed && !tokens.isSunny -> MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
-                    hasMusic && !isLastPlayed && tokens.isSunny -> tokens.primary.copy(alpha = 0.35f)
-                    usePastelNote -> noteStyle.border
-                    isMe && !isPlaceholder && !tokens.isSunny -> accent.copy(alpha = 0.65f)
-                    else -> tokens.borderSubtle
-                }
-                val bubbleTextColor = when {
-                    usePastelNote -> noteStyle.text
-                    hasMusic && !isLastPlayed -> MaterialTheme.colorScheme.onPrimaryContainer
-                    isPlaceholder || isLastPlayed -> tokens.muted
-                    else -> tokens.text
-                }
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Bottom,
-                    modifier = Modifier.padding(top = 2.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(if (tokens.isSunny) 14.dp else 11.dp),
-                        color = bubbleBg,
-                        border = if (bubbleBorder != Color.Transparent) {
-                            BorderStroke(
-                                width = if (hasMusic || (isMe && !isPlaceholder)) 1.dp else 0.75.dp,
-                                color = bubbleBorder
-                            )
-                        } else null,
-                        modifier = Modifier
-                            .padding(horizontal = 1.dp)
-                            .width(74.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp)
-                        ) {
-                            if (hasMusic && !presence.artworkUrl.isNullOrBlank()) {
-                                CrewAsyncImage(
-                                    model = presence.artworkUrl,
-                                    contentDescription = "Album art",
-                                    contentScale = ContentScale.Crop,
-                                    aspectRatio = 1f,
-                                    shape = RoundedCornerShape(4.dp),
-                                    showRetryText = false,
-                                    compactFallback = true,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(3.dp))
-                            } else if (hasMusic) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Headphones,
-                                    contentDescription = "Listening note",
-                                    tint = bubbleTextColor,
-                                    modifier = Modifier
-                                        .size(12.dp)
-                                        .padding(end = 1.dp)
-                                )
-                                Spacer(modifier = Modifier.width(2.dp))
-                            }
-                            Text(
-                                text = if (hasMusic && bubbleText.startsWith("🎵 ")) bubbleText.removePrefix("🎵 ") else bubbleText,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 9.5.sp,
-                                    lineHeight = 11.sp
-                                ),
-                                color = bubbleTextColor,
-                                fontWeight = if (hasMusic && !isLastPlayed) FontWeight.SemiBold else if (isPlaceholder) FontWeight.Normal else FontWeight.Medium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
-                        }
+                ordered.forEachIndexed { idx, presence ->
+                    val isMe = presence.name == myName
+                    val isLastPlayed = presence.isLastPlayed || presence.thoughtBubble.startsWith("Last played:", ignoreCase = true)
+                    val hasMusic = presence.thoughtBubble.contains("🎵") ||
+                        presence.thoughtBubble.startsWith("Listening now:", ignoreCase = true) ||
+                        isLastPlayed ||
+                        presence.status == PresenceStatus.LISTENING
+                    val accent = if (hasMusic && !isLastPlayed) {
+                        tokens.primary
+                    } else if (hasMusic && isLastPlayed) {
+                        tokens.border
+                    } else {
+                        statusAccentColor(presence.status)
+                    }
+                    val bubbleText = when {
+                        presence.thoughtBubble.isNotBlank() -> presence.thoughtBubble
+                        isMe -> "Ready for…"
+                        else -> presence.status.hint
+                    }
+                    val isPlaceholder = isMe && presence.thoughtBubble.isBlank()
+                    val noteStyle = if (tokens.isSunny) {
+                        if (isMe) tokens.noteYellow
+                        else tokens.chatNoteStyleForUser(presence.userId, presence.name, idx)
+                    } else {
+                        tokens.noteStyleForIndex(idx)
+                    }
+                    val usePastelNote = tokens.isSunny && !isLastPlayed && !isPlaceholder
+                    val bubbleBg = when {
+                        usePastelNote -> noteStyle.background
+                        tokens.isSunny -> tokens.card
+                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    }
+                    val bubbleBorder = when {
+                        hasMusic && !isLastPlayed && !tokens.isSunny -> MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
+                        usePastelNote -> Color.Transparent
+                        isMe && !isPlaceholder && !tokens.isSunny -> accent.copy(alpha = 0.65f)
+                        tokens.isSunny -> tokens.border
+                        else -> tokens.borderSubtle
+                    }
+                    val bubbleTextColor = when {
+                        usePastelNote -> noteStyle.text
+                        hasMusic && !isLastPlayed -> MaterialTheme.colorScheme.onPrimaryContainer
+                        isPlaceholder || isLastPlayed -> tokens.muted
+                        else -> tokens.text
                     }
 
-                    // Small thought-bubble connector dot bridging bubble to avatar
-                    Box(
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
-                            .padding(end = 16.dp)
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(bubbleBg)
+                            .width(if (tokens.isSunny) if (isMe) 78.dp else 64.dp else 74.dp)
+                            .alpha(if (isLastPlayed) 0.62f else 1f)
+                            .minimumInteractiveComponentSize()
                             .then(
-                                if (bubbleBorder != Color.Transparent) {
-                                    Modifier.border(0.75.dp, bubbleBorder, CircleShape)
-                                } else Modifier
+                                if (isMe) Modifier.testTag("my_active_status_chip")
+                                else Modifier.testTag("member_status_chip_${presence.name}")
                             )
-                    )
-
-                    // Circular avatar anchored right beneath connector dot
-                    Box(contentAlignment = Alignment.BottomEnd) {
-                        EmojiAvatar(
-                            emoji = presence.emoji,
-                            colorIndex = idx % 6,
-                            size = 46.dp,
-                            photoUri = resolvePhotoUrl?.invoke(presence) ?: presence.photoUri,
-                            userId = presence.userId,
-                            displayName = presence.name,
-                            defaultAvatarChoice = resolveAvatarChoice?.invoke(presence).orEmpty()
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(16.dp)
-                                .clip(CircleShape)
-                                .background(accent)
-                                .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape),
-                            contentAlignment = Alignment.Center
+                            .combinedClickable(
+                                onClick = {
+                                    if (isMe) {
+                                        onUpdateMyStatus()
+                                    } else if (onReplyToFriendNote != null) {
+                                        replyingFriend = presence
+                                    }
+                                },
+                                onLongClick = if (!isMe && onLongClickMember != null) {
+                                    { onLongClickMember(presence) }
+                                } else null
+                            )
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Bottom,
+                            modifier = Modifier.padding(top = 2.dp)
                         ) {
-                            when {
-                                hasMusic -> Icon(
-                                    imageVector = Icons.Rounded.Headphones,
-                                    contentDescription = if (isLastPlayed) "Last played" else "Listening now",
-                                    tint = if (isLastPlayed) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(10.dp)
-                                )
-                                isMe -> Text(
-                                    text = "+",
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    lineHeight = 10.sp
+                            Surface(
+                                shape = RoundedCornerShape(if (tokens.isSunny) 12.dp else 11.dp),
+                                color = bubbleBg,
+                                border = if (bubbleBorder != Color.Transparent) {
+                                    BorderStroke(
+                                        width = if (hasMusic || (isMe && !isPlaceholder)) 1.dp else 0.75.dp,
+                                        color = bubbleBorder
+                                    )
+                                } else null,
+                                modifier = Modifier.padding(horizontal = if (tokens.isSunny) 0.dp else 1.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(
+                                        horizontal = if (tokens.isSunny) 9.dp else 5.dp,
+                                        vertical = if (tokens.isSunny) 5.dp else 4.dp
+                                    )
+                                ) {
+                                    if (hasMusic && !presence.artworkUrl.isNullOrBlank()) {
+                                        CrewAsyncImage(
+                                            model = presence.artworkUrl,
+                                            contentDescription = "Album art",
+                                            contentScale = ContentScale.Crop,
+                                            aspectRatio = 1f,
+                                            shape = RoundedCornerShape(4.dp),
+                                            showRetryText = false,
+                                            compactFallback = true,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                    } else if (hasMusic) {
+                                        CrewIcon(
+                                            name = "listening",
+                                            contentDescription = "Listening note",
+                                            tint = bubbleTextColor,
+                                            size = 12.dp
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                    }
+                                    Text(
+                                        text = if (hasMusic && bubbleText.startsWith("🎵 ")) bubbleText.removePrefix("🎵 ") else bubbleText,
+                                        style = if (tokens.isSunny) {
+                                            MaterialTheme.typography.labelSmall.copy(lineHeight = 13.sp)
+                                        } else {
+                                            MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 9.5.sp,
+                                                lineHeight = 11.sp
+                                            )
+                                        },
+                                        color = bubbleTextColor,
+                                        fontWeight = when {
+                                            tokens.isSunny -> FontWeight.Normal
+                                            hasMusic && !isLastPlayed -> FontWeight.SemiBold
+                                            isPlaceholder -> FontWeight.Normal
+                                            else -> FontWeight.Medium
+                                        },
+                                        maxLines = if (tokens.isSunny) 3 else 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                }
+                            }
+
+                            if (tokens.isSunny) {
+                                Spacer(modifier = Modifier.height(5.dp))
+                            } else {
+                                // Small thought-bubble connector dot bridging bubble to avatar (Midnight only)
+                                Box(
+                                    modifier = Modifier
+                                        .padding(end = 16.dp)
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(bubbleBg)
+                                        .then(
+                                            if (bubbleBorder != Color.Transparent) {
+                                                Modifier.border(0.75.dp, bubbleBorder, CircleShape)
+                                            } else Modifier
+                                        )
                                 )
                             }
+
+                            // Circular avatar (46dp) with bottom-right online dot (13dp, 2dp bg border) or purple '+' badge
+                            Box(contentAlignment = Alignment.BottomEnd) {
+                                EmojiAvatar(
+                                    emoji = presence.emoji,
+                                    colorIndex = idx % 6,
+                                    size = 46.dp,
+                                    photoUri = resolvePhotoUrl?.invoke(presence) ?: presence.photoUri,
+                                    userId = presence.userId,
+                                    displayName = presence.name,
+                                    defaultAvatarChoice = resolveAvatarChoice?.invoke(presence).orEmpty()
+                                )
+                                when {
+                                    isMe && !hasMusic -> Box(
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clip(CircleShape)
+                                            .background(tokens.primary)
+                                            .border(2.dp, tokens.background, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        CrewIcon(
+                                            name = "add",
+                                            contentDescription = "Add or edit note",
+                                            tint = tokens.onPrimary,
+                                            size = 10.dp
+                                        )
+                                    }
+                                    hasMusic -> Box(
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clip(CircleShape)
+                                            .background(accent)
+                                            .border(2.dp, tokens.background, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        CrewIcon(
+                                            name = "listening",
+                                            contentDescription = if (isLastPlayed) "Last played" else "Listening now",
+                                            tint = if (isLastPlayed) tokens.text else tokens.onPrimary,
+                                            size = 10.dp
+                                        )
+                                    }
+                                    else -> Box(
+                                        modifier = Modifier
+                                            .size(13.dp)
+                                            .clip(CircleShape)
+                                            .background(accent)
+                                            .border(2.dp, tokens.background, CircleShape)
+                                    )
+                                }
+                            }
                         }
+
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = if (isMe) "Your note" else presence.name.substringBefore(" "),
+                            style = if (tokens.isSunny) {
+                                MaterialTheme.typography.bodySmall
+                            } else {
+                                MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
+                            },
+                            fontWeight = if (!tokens.isSunny && isMe) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (!tokens.isSunny && isMe) tokens.text else tokens.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
-
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = if (isMe) "Your note" else presence.name.substringBefore(" "),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    fontWeight = if (isMe) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (isMe) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
             }
         }
-    }
     }
 
     val friendToReply = replyingFriend
@@ -551,8 +595,120 @@ fun NoteRantCard(
     modifier: Modifier = Modifier
 ) {
     val category = note.refLabel.removePrefix("NOTE:").ifBlank { "Life" }
-    val accent = noteCategoryAccent(category)
     val status = authorPresence?.status ?: PresenceStatus.ONLINE
+    val tokens = CrewTheme.tokens
+
+    if (tokens.isSunny) {
+        val cardShape = RoundedCornerShape(tokens.cardRadius)
+        val catStyle = when (category.lowercase()) {
+            "rant", "vent" -> tokens.notePink
+            "doing" -> tokens.notePurple
+            "win" -> tokens.noteMint
+            else -> tokens.noteYellow
+        }
+        Surface(
+            modifier = modifier
+                .fillMaxWidth()
+                .crewCardShadow(cardShape, tokens),
+            shape = cardShape,
+            color = tokens.card
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (onOpenAuthor != null) {
+                                Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(onClick = onOpenAuthor)
+                            } else Modifier
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    EmojiAvatar(
+                        emoji = note.senderEmoji,
+                        colorIndex = if (isMe) 0 else 2,
+                        size = 32.dp,
+                        photoUri = avatarPhotoUri,
+                        userId = note.userId,
+                        displayName = note.senderName,
+                        defaultAvatarChoice = avatarDefaultChoice
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isMe) "${note.senderName} (You)" else note.senderName,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${formatDateTimeShort(note.createdAtMs)} · ${status.label}",
+                            fontSize = 11.sp,
+                            color = tokens.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = catStyle.background
+                    ) {
+                        Text(
+                            text = noteCategoryDisplay(category),
+                            style = BadgeTextStyle,
+                            color = catStyle.text,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+
+                Text(
+                    text = note.content,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    color = tokens.text
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    DiscordReactionBar(
+                        reactions = note.reactions,
+                        onReact = onReact,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onShare) {
+                        CrewIcon(
+                            name = "share",
+                            contentDescription = "Share note",
+                            tint = tokens.muted,
+                            size = 18.dp
+                        )
+                    }
+                    IconButton(onClick = onDelete) {
+                        CrewIcon(
+                            name = "delete",
+                            contentDescription = "Delete note",
+                            tint = tokens.muted,
+                            size = 18.dp
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val accent = noteCategoryAccent(category)
     val statusAccent = statusAccentColor(status)
 
     Card(

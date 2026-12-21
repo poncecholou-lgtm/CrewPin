@@ -1129,7 +1129,10 @@ class CrewPinRepository(
         content: String,
         kind: ChatKind = ChatKind.TEXT,
         refLabel: String = "",
-        thumbUri: String? = null
+        thumbUri: String? = null,
+        replyToId: String? = null,
+        replyToSender: String? = null,
+        replyToPreview: String? = null
     ): Result<String> = createDoc(
         crewId, "messages",
         mapOf(
@@ -1139,7 +1142,10 @@ class CrewPinRepository(
             "thumbUri" to thumbUri?.trim()?.takeIf { it.isNotBlank() }?.take(800),
             "kind" to kind.name,
             "refLabel" to refLabel.trim().take(60),
-            "reactions" to emptyList<String>()
+            "reactions" to emptyList<String>(),
+            "replyToId" to replyToId?.trim()?.takeIf { it.isNotBlank() }?.take(128),
+            "replyToSender" to replyToSender?.trim()?.takeIf { it.isNotBlank() }?.take(50),
+            "replyToPreview" to replyToPreview?.trim()?.takeIf { it.isNotBlank() }?.take(140)
         )
     )
 

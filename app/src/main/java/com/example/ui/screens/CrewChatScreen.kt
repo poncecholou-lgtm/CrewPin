@@ -133,12 +133,16 @@ import com.example.ui.components.CrewAsyncImage
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import com.example.ui.theme.BadgeTextStyle
 import com.example.ui.theme.CrewTheme
 import com.example.ui.theme.CrewPalette
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
 import com.example.ui.theme.MintPulse
 import com.example.ui.theme.SunsetCoral
+import com.example.ui.theme.crewCardShadow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -151,28 +155,8 @@ private val STARTER_CHIPS = listOf(
 )
 
 @Composable
-private fun chatBackgroundTint(preset: Int): Color {
-    val tokens = CrewTheme.tokens
-    return if (tokens.isSunny) {
-        when (preset) {
-            1 -> tokens.noteMint.background.copy(alpha = 0.45f)
-            2 -> tokens.softAccent.copy(alpha = 0.45f)
-            3 -> tokens.noteYellow.background.copy(alpha = 0.35f)
-            4 -> tokens.notePink.background.copy(alpha = 0.35f)
-            5 -> tokens.cardAlt.copy(alpha = 0.65f)
-            else -> Color.Transparent
-        }
-    } else {
-        when (preset) {
-            1 -> Color(0xFF1F332B).copy(alpha = 0.22f)
-            2 -> Color(0xFF1D2939).copy(alpha = 0.24f)
-            3 -> Color(0xFF332D22).copy(alpha = 0.22f)
-            4 -> Color(0xFF362421).copy(alpha = 0.22f)
-            5 -> Color(0xFF35212B).copy(alpha = 0.22f)
-            else -> Color.Transparent
-        }
-    }
-}
+private fun chatBackgroundTint(preset: Int): Color =
+    CrewTheme.tokens.chatBackgroundTint(preset)
 
 @Composable
 fun CrewChatScreen(
@@ -199,6 +183,8 @@ fun CrewChatScreen(
     var emojiPickerMessage by remember { mutableStateOf<CrewMessageEntity?>(null) }
     var heldMessage by remember { mutableStateOf<CrewMessageEntity?>(null) }
     var heldMemberTarget by remember { mutableStateOf<MemberProfileTarget?>(null) }
+    var replyingToMessage by remember { mutableStateOf<CrewMessageEntity?>(null) }
+    var highlightedMessageId by remember { mutableStateOf<String?>(null) }
 
     val voiceRecorder = remember(context) { VoiceMessageRecorder(context.applicationContext) }
     val voicePlayer = remember { VoiceMessagePlayer() }
@@ -247,6 +233,18 @@ fun CrewChatScreen(
         }
     }
 
+    LaunchedEffect(uiState.activeCrew?.id) {
+        replyingToMessage = null
+        highlightedMessageId = null
+    }
+
+    LaunchedEffect(highlightedMessageId) {
+        if (highlightedMessageId != null) {
+            delay(1400L)
+            highlightedMessageId = null
+        }
+    }
+
     LaunchedEffect(shownMessages.size, pendingUploads.size) {
         val total = shownMessages.size + pendingUploads.size
         if (total > 0) {
@@ -263,6 +261,8 @@ fun CrewChatScreen(
                 val extHint = if (mime.contains("gif", ignoreCase = true)) "gif" else "jpg"
                 ChatMediaHelper.copyUriToInternalMedia(context, uri, "img", extHint)
                     .onSuccess { copied ->
+                        val replyTarget = replyingToMessage
+                        replyingToMessage = null
                         viewModel.sendChatMediaFromUri(
                             context = context.applicationContext,
                             type = ChatMediaType.IMAGE,
@@ -271,7 +271,10 @@ fun CrewChatScreen(
                             senderName = activeSender,
                             extensionHint = extHint,
                             mimeTypeHint = mime.ifBlank { "image/jpeg" },
-                            sizeBytes = copied.sizeBytes
+                            sizeBytes = copied.sizeBytes,
+                            replyToId = replyTarget?.id,
+                            replyToSender = replyTarget?.senderName,
+                            replyToPreview = replyTarget?.let { buildReplyPreviewText(it) }
                         )
                     }
                     .onFailure {
@@ -289,6 +292,8 @@ fun CrewChatScreen(
                 val mime = context.contentResolver.getType(uri).orEmpty()
                 ChatMediaHelper.copyUriToInternalMedia(context, uri, "file", "bin")
                     .onSuccess { copied ->
+                        val replyTarget = replyingToMessage
+                        replyingToMessage = null
                         viewModel.sendChatMediaFromUri(
                             context = context.applicationContext,
                             type = ChatMediaType.FILE,
@@ -297,7 +302,10 @@ fun CrewChatScreen(
                             senderName = activeSender,
                             extensionHint = copied.displayName.substringAfterLast('.', "bin"),
                             mimeTypeHint = mime.ifBlank { "application/octet-stream" },
-                            sizeBytes = copied.sizeBytes
+                            sizeBytes = copied.sizeBytes,
+                            replyToId = replyTarget?.id,
+                            replyToSender = replyTarget?.senderName,
+                            replyToPreview = replyTarget?.let { buildReplyPreviewText(it) }
                         )
                     }
                     .onFailure {
@@ -313,6 +321,8 @@ fun CrewChatScreen(
         val file = pendingCameraFile
         pendingCameraFile = null
         if (saved && file != null && file.exists()) {
+            val replyTarget = replyingToMessage
+            replyingToMessage = null
             viewModel.sendChatMediaFromUri(
                 context = context.applicationContext,
                 type = ChatMediaType.CAMERA,
@@ -321,7 +331,10 @@ fun CrewChatScreen(
                 senderName = activeSender,
                 extensionHint = "jpg",
                 mimeTypeHint = "image/jpeg",
-                sizeBytes = file.length()
+                sizeBytes = file.length(),
+                replyToId = replyTarget?.id,
+                replyToSender = replyTarget?.senderName,
+                replyToPreview = replyTarget?.let { buildReplyPreviewText(it) }
             )
         } else {
             runCatching { file?.delete() }
@@ -388,12 +401,18 @@ fun CrewChatScreen(
                     .fillMaxHeight()
                     .background(bgTint)
             ) {
-                // Compact sub-bar with crew switcher chip on phones (no left rail crowding chat)
-                Surface(color = MaterialTheme.colorScheme.background) {
+                val tokens = CrewTheme.tokens
+                // Sub-bar: crew chip (soft purple pill) + "3 online" (muted) + "New Note" purple pill button
+                Surface(color = tokens.background) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 2.dp),
+                            .padding(
+                                start = if (tokens.isSunny) 16.dp else 12.dp,
+                                end = if (tokens.isSunny) 16.dp else 12.dp,
+                                bottom = if (tokens.isSunny) 10.dp else 2.dp,
+                                top = if (tokens.isSunny) 0.dp else 2.dp
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -401,72 +420,88 @@ fun CrewChatScreen(
                             val activeName = uiState.activeCrew?.name ?: uiState.settings.crewName
                             Surface(
                                 onClick = { showCrewSwitcherSheet = true },
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                                shape = RoundedCornerShape(if (tokens.isSunny) 16.dp else 10.dp),
+                                color = tokens.softAccent,
+                                border = if (tokens.isSunny) null else BorderStroke(1.dp, tokens.primary.copy(alpha = 0.4f)),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .testTag("crew_switcher_chip")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    modifier = Modifier.padding(
+                                        horizontal = if (tokens.isSunny) 12.dp else 10.dp,
+                                        vertical = if (tokens.isSunny) 6.dp else 5.dp
+                                    ),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
                                         text = activeName,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        color = tokens.accentText,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.widthIn(max = 132.dp)
                                     )
-                                    Icon(
-                                        imageVector = Icons.Default.ArrowDropDown,
+                                    CrewIcon(
+                                        name = "chevron-down",
                                         contentDescription = "Switch crew",
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(16.dp)
+                                        tint = tokens.accentText,
+                                        size = 12.dp
                                     )
                                 }
                             }
                         }
                         Text(
-                            text = "# general · ${uiState.memberNames.size} online",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = if (tokens.isSunny) {
+                                "${uiState.memberNames.size} online"
+                            } else {
+                                "# general · ${uiState.memberNames.size} online"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.muted,
                             modifier = Modifier.weight(1f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(50))
-                            .clickable { showNoteDialog = true }
-                            .testTag("chat_post_note_chip")
-                    ) {
-                        Text(
-                            text = "New Note",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            val recent = shownMessages.takeLast(10)
-                                .joinToString("\n") { "${it.senderEmoji} ${it.senderName}: ${it.content}" }
-                                .ifBlank { "Join ${uiState.settings.crewName} on CrewPin!" }
-                            CrewShareHelper.shareText(context, "${uiState.settings.crewName} Recap", recent)
-                        },
-                        modifier = Modifier.testTag("chat_share_recap_button")
-                    ) {
-                        Icon(Icons.Default.Share, contentDescription = "Share chat recap", modifier = Modifier.size(19.dp))
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = if (tokens.isSunny) tokens.primary else MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(22.dp))
+                                .clickable { showNoteDialog = true }
+                                .testTag("chat_post_note_chip")
+                        ) {
+                            Text(
+                                text = "New Note",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (tokens.isSunny) tokens.onPrimary else tokens.text,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                        if (!tokens.isSunny) {
+                            IconButton(
+                                onClick = {
+                                    val recent = shownMessages.takeLast(10)
+                                        .joinToString("\n") { "${it.senderEmoji} ${it.senderName}: ${it.content}" }
+                                        .ifBlank { "Join ${uiState.settings.crewName} on CrewPin!" }
+                                    CrewShareHelper.shareText(context, "${uiState.settings.crewName} Recap", recent)
+                                },
+                                modifier = Modifier.testTag("chat_share_recap_button")
+                            ) {
+                                CrewIcon(
+                                    name = "share",
+                                    contentDescription = "Share chat recap",
+                                    tint = tokens.muted,
+                                    size = 19.dp
+                                )
+                            }
+                        }
                     }
                 }
-            }
 
             ActiveStatusRowBar(
                 presences = uiState.memberPresences,
@@ -503,9 +538,11 @@ fun CrewChatScreen(
                 resolvePhotoUrl = { presence ->
                     uiState.resolveMemberPhotoUrl(presence.userId, presence.name) ?: presence.photoUri
                 },
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                modifier = if (tokens.isSunny) Modifier else Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
             )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+            if (!tokens.isSunny) {
+                HorizontalDivider(color = tokens.borderSubtle.copy(alpha = 0.55f))
+            }
 
             if (shownMessages.isEmpty() && pendingUploads.isEmpty()) {
                 Box(
@@ -537,8 +574,11 @@ fun CrewChatScreen(
                     modifier = Modifier
                         .weight(1f)
                         .testTag("chat_lazy_column"),
-                    contentPadding = PaddingValues(vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    contentPadding = PaddingValues(
+                        horizontal = if (tokens.isSunny) 16.dp else 0.dp,
+                        vertical = 8.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(if (tokens.isSunny) 8.dp else 2.dp)
                 ) {
                     itemsIndexed(shownMessages, key = { _, msg -> msg.id }) { index, msg ->
                         val showDateDivider = index == 0 ||
@@ -569,6 +609,7 @@ fun CrewChatScreen(
                                 )
                             } else null
                         }
+                        val isHighlighted = highlightedMessageId == msg.id
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -577,68 +618,103 @@ fun CrewChatScreen(
                             if (showDateDivider) {
                                 ChatDateDivider(dateLabel = dayLabel)
                             }
-                            DiscordMessageRow(
-                                message = msg,
-                                attachment = attachment,
-                                avatarPhotoUri = uiState.resolveMemberPhotoUrl(msg.userId, msg.senderName),
-                                avatarDefaultChoice = uiState.resolveMemberAvatarChoice(msg.userId, msg.senderName),
-                                isAdminSender = isAdminSender,
-                                showDate = showFullDate,
-                                showReactionPicker = expandedReactionMsgId == msg.id,
-                                onToggleReactionPicker = {
-                                    expandedReactionMsgId = if (expandedReactionMsgId == msg.id) null else msg.id
-                                },
-                                onLongClickMessage = {
+                            SwipeToReplyContainer(
+                                messageId = msg.id,
+                                enabled = msg.chatKind == ChatKind.TEXT,
+                                onSwipeReply = {
                                     focusManager.clearFocus()
                                     expandedReactionMsgId = null
-                                    heldMessage = msg
-                                },
-                                onOpenProfile = {
-                                    focusManager.clearFocus()
-                                    expandedReactionMsgId = null
-                                    viewModel.openMemberProfile(
-                                        ProfileViewTarget(
-                                            userId = msg.userId,
-                                            fallbackName = msg.senderName,
-                                            fallbackEmoji = msg.senderEmoji,
-                                            fallbackAvatarChoice = uiState.resolveMemberAvatarChoice(msg.userId, msg.senderName),
-                                            fallbackPhotoUrl = uiState.resolveMemberPhotoUrl(msg.userId, msg.senderName),
-                                            originScreen = "chat"
-                                        )
-                                    )
-                                },
-                                onLongClickProfile = if (senderTarget != null) {
-                                    {
-                                        focusManager.clearFocus()
-                                        expandedReactionMsgId = null
-                                        heldMemberTarget = senderTarget
-                                    }
-                                } else null,
-                                isVoiceLoading = attachment != null && playingVoiceUri == attachment.uriString && isVoiceLoading,
-                                isVoiceActive = attachment != null && playingVoiceUri == attachment.uriString && isVoicePlaying,
-                                voiceProgress = if (attachment != null && playingVoiceUri == attachment.uriString) voiceProgress else 0f,
-                                voicePositionSec = if (attachment != null && playingVoiceUri == attachment.uriString) voicePositionSec else 0,
-                                voiceErrorMessage = if (attachment != null && voiceErrorUri == attachment.uriString) voiceErrorMessage else null,
-                                onReact = { emoji ->
-                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                    viewModel.toggleReaction(msg, emoji)
-                                    expandedReactionMsgId = null
-                                },
-                                onOpenFullEmojiPicker = {
-                                    focusManager.clearFocus()
-                                    expandedReactionMsgId = null
-                                    emojiPickerMessage = msg
-                                },
-                                onImageClick = { uri -> lightboxImageUri = uri },
-                                onFileClick = { fileAtt ->
-                                    if (!ChatMediaHelper.openFile(context, fileAtt.uriString, fileAtt.label)) {
-                                        Toast.makeText(context, "No app found to open this file", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                onVoiceToggle = { voiceAtt ->
-                                    voicePlayer.toggle(context, voiceAtt.uriString, scope)
+                                    replyingToMessage = msg
                                 }
-                            )
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(
+                                            if (isHighlighted) tokens.primary.copy(alpha = 0.14f)
+                                            else Color.Transparent
+                                        )
+                                ) {
+                                    DiscordMessageRow(
+                                        message = msg,
+                                        attachment = attachment,
+                                        isMe = isMe,
+                                        avatarPhotoUri = uiState.resolveMemberPhotoUrl(msg.userId, msg.senderName),
+                                        avatarDefaultChoice = uiState.resolveMemberAvatarChoice(msg.userId, msg.senderName),
+                                        isAdminSender = isAdminSender,
+                                        showDate = showFullDate,
+                                        showReactionPicker = expandedReactionMsgId == msg.id,
+                                        onToggleReactionPicker = {
+                                            expandedReactionMsgId = if (expandedReactionMsgId == msg.id) null else msg.id
+                                        },
+                                        onLongClickMessage = {
+                                            focusManager.clearFocus()
+                                            expandedReactionMsgId = null
+                                            heldMessage = msg
+                                        },
+                                        onClickReplyQuote = {
+                                            val targetId = msg.replyToId
+                                            val targetIdx = if (!targetId.isNullOrBlank()) {
+                                                shownMessages.indexOfFirst { it.id == targetId }
+                                            } else -1
+                                            if (targetIdx >= 0) {
+                                                scope.launch {
+                                                    listState.animateScrollToItem(targetIdx)
+                                                    highlightedMessageId = targetId
+                                                }
+                                            } else {
+                                                Toast.makeText(context, "Original message not found", Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                        onOpenProfile = {
+                                            focusManager.clearFocus()
+                                            expandedReactionMsgId = null
+                                            viewModel.openMemberProfile(
+                                                ProfileViewTarget(
+                                                    userId = msg.userId,
+                                                    fallbackName = msg.senderName,
+                                                    fallbackEmoji = msg.senderEmoji,
+                                                    fallbackAvatarChoice = uiState.resolveMemberAvatarChoice(msg.userId, msg.senderName),
+                                                    fallbackPhotoUrl = uiState.resolveMemberPhotoUrl(msg.userId, msg.senderName),
+                                                    originScreen = "chat"
+                                                )
+                                            )
+                                        },
+                                        onLongClickProfile = if (senderTarget != null) {
+                                            {
+                                                focusManager.clearFocus()
+                                                expandedReactionMsgId = null
+                                                heldMemberTarget = senderTarget
+                                            }
+                                        } else null,
+                                        isVoiceLoading = attachment != null && playingVoiceUri == attachment.uriString && isVoiceLoading,
+                                        isVoiceActive = attachment != null && playingVoiceUri == attachment.uriString && isVoicePlaying,
+                                        voiceProgress = if (attachment != null && playingVoiceUri == attachment.uriString) voiceProgress else 0f,
+                                        voicePositionSec = if (attachment != null && playingVoiceUri == attachment.uriString) voicePositionSec else 0,
+                                        voiceErrorMessage = if (attachment != null && voiceErrorUri == attachment.uriString) voiceErrorMessage else null,
+                                        onReact = { emoji ->
+                                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                            viewModel.toggleReaction(msg, emoji)
+                                            expandedReactionMsgId = null
+                                        },
+                                        onOpenFullEmojiPicker = {
+                                            focusManager.clearFocus()
+                                            expandedReactionMsgId = null
+                                            emojiPickerMessage = msg
+                                        },
+                                        onImageClick = { uri -> lightboxImageUri = uri },
+                                        onFileClick = { fileAtt ->
+                                            if (!ChatMediaHelper.openFile(context, fileAtt.uriString, fileAtt.label)) {
+                                                Toast.makeText(context, "No app found to open this file", Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                        onVoiceToggle = { voiceAtt ->
+                                            voicePlayer.toggle(context, voiceAtt.uriString, scope)
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -659,9 +735,23 @@ fun CrewChatScreen(
                 }
             }
 
-            // Compact Discord-style Composer & Media Strip
-            Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 1.dp) {
-                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            // Composer & Media Strip — Sunny matches chat-sunny.png exactly; Midnight keeps surfaceContainer slab
+            Surface(
+                color = if (tokens.isSunny) tokens.background else MaterialTheme.colorScheme.surfaceContainer,
+                tonalElevation = if (tokens.isSunny) 0.dp else 1.dp
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    AnimatedVisibility(visible = replyingToMessage != null && !isRecording) {
+                        val currentReply = replyingToMessage
+                        if (currentReply != null) {
+                            ComposerReplyPreviewBanner(
+                                replyingTo = currentReply,
+                                onCancel = { replyingToMessage = null },
+                                modifier = Modifier.padding(bottom = 6.dp)
+                            )
+                        }
+                    }
+
                     AnimatedVisibility(visible = showAttachStrip && !isRecording) {
                         Row(
                             modifier = Modifier
@@ -778,6 +868,8 @@ fun CrewChatScreen(
                                 onClick = {
                                     val saved = voiceRecorder.stopAndSave()
                                     if (saved != null) {
+                                        val replyTarget = replyingToMessage
+                                        replyingToMessage = null
                                         viewModel.sendChatMediaFromUri(
                                             context = context.applicationContext,
                                             type = ChatMediaType.VOICE,
@@ -786,7 +878,10 @@ fun CrewChatScreen(
                                             senderName = activeSender,
                                             extensionHint = "m4a",
                                             mimeTypeHint = "audio/mp4",
-                                            durationSec = saved.second
+                                            durationSec = saved.second,
+                                            replyToId = replyTarget?.id,
+                                            replyToSender = replyTarget?.senderName,
+                                            replyToPreview = replyTarget?.let { buildReplyPreviewText(it) }
                                         )
                                     } else {
                                         Toast.makeText(context, "Voice message too short", Toast.LENGTH_SHORT).show()
@@ -801,69 +896,145 @@ fun CrewChatScreen(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            horizontalArrangement = Arrangement.spacedBy(if (tokens.isSunny) 8.dp else 2.dp)
                         ) {
-                            IconButton(
-                                onClick = { showAttachStrip = !showAttachStrip },
-                                modifier = Modifier.testTag("chat_attach_toggle")
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .clickable { showAttachStrip = !showAttachStrip }
+                                    .testTag("chat_attach_toggle"),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = if (showAttachStrip) Icons.Default.Close else Icons.Default.AttachFile,
-                                    contentDescription = if (showAttachStrip) "Hide attachments" else "Attach photo, camera, file, or voice"
+                                CrewIcon(
+                                    name = if (showAttachStrip) "close" else "attach",
+                                    contentDescription = if (showAttachStrip) "Hide attachments" else "Attach photo, camera, file, or voice",
+                                    tint = tokens.muted,
+                                    size = 20.dp
                                 )
                             }
-                            IconButton(
-                                onClick = {
-                                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                                        launchCamera()
-                                    } else {
-                                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                                    }
-                                },
-                                modifier = Modifier.testTag("chat_quick_camera")
-                            ) {
-                                Icon(Icons.Default.PhotoCamera, contentDescription = "Open camera")
-                            }
-                            OutlinedTextField(
-                                value = draft,
-                                onValueChange = { draft = it },
-                                placeholder = { Text("Message #general", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                maxLines = 4,
-                                shape = RoundedCornerShape(24.dp),
+                            Box(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("crew_chat_input")
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            if (draft.isBlank()) {
-                                FilledIconButton(
-                                    onClick = {
-                                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                            startVoiceRecording()
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                                            launchCamera()
                                         } else {
-                                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                                         }
-                                    },
-                                    colors = IconButtonDefaults.filledIconButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        contentColor = MaterialTheme.colorScheme.onSurface
-                                    ),
-                                    modifier = Modifier.testTag("chat_quick_mic")
+                                    }
+                                    .testTag("chat_quick_camera"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CrewIcon(
+                                    name = "camera",
+                                    contentDescription = "Open camera",
+                                    tint = tokens.muted,
+                                    size = 20.dp
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = tokens.inputBg,
+                                border = BorderStroke(1.dp, tokens.border),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                                    contentAlignment = Alignment.CenterStart
                                 ) {
-                                    Icon(Icons.Default.Mic, contentDescription = "Record voice message")
+                                    if (draft.isEmpty()) {
+                                        val replyTarget = replyingToMessage
+                                        Text(
+                                            text = if (replyTarget != null) "Reply to ${replyTarget.senderName}..." else "Message #general",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = tokens.navInactiveIcon,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = draft,
+                                        onValueChange = { draft = it },
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.text),
+                                        cursorBrush = SolidColor(tokens.primary),
+                                        maxLines = 4,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("crew_chat_input")
+                                    )
+                                }
+                            }
+                            if (draft.isBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                                startVoiceRecording()
+                                            } else {
+                                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                            }
+                                        }
+                                        .testTag("chat_quick_mic"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(if (tokens.isSunny) tokens.primary else MaterialTheme.colorScheme.surfaceContainerHigh),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        CrewIcon(
+                                            name = "voice",
+                                            contentDescription = "Record voice message",
+                                            tint = if (tokens.isSunny) tokens.onPrimary else tokens.text,
+                                            size = 18.dp
+                                        )
+                                    }
                                 }
                             } else {
-                                FilledIconButton(
-                                    onClick = {
-                                        val text = draft
-                                        draft = ""
-                                        focusManager.clearFocus()
-                                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                        viewModel.sendChat(text, activeSender)
-                                    },
-                                    modifier = Modifier.testTag("crew_chat_send")
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            val text = draft
+                                            val replyTarget = replyingToMessage
+                                            draft = ""
+                                            replyingToMessage = null
+                                            focusManager.clearFocus()
+                                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                            viewModel.sendChat(
+                                                content = text,
+                                                senderName = activeSender,
+                                                replyToId = replyTarget?.id,
+                                                replyToSender = replyTarget?.senderName,
+                                                replyToPreview = replyTarget?.let { buildReplyPreviewText(it) }
+                                            )
+                                        }
+                                        .testTag("crew_chat_send"),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send message")
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(tokens.primary),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        CrewIcon(
+                                            name = "send",
+                                            contentDescription = "Send message",
+                                            tint = tokens.onPrimary,
+                                            size = 18.dp
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -882,7 +1053,7 @@ fun CrewChatScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black)
+                    .background(CrewTheme.tokens.fullscreenScrim)
                     .clickable { lightboxImageUri = null }
             ) {
                 CrewAsyncImage(
@@ -899,7 +1070,12 @@ fun CrewChatScreen(
                         .align(Alignment.TopEnd)
                         .padding(16.dp)
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "Close preview", tint = Color.White)
+                    CrewIcon(
+                        name = "close",
+                        contentDescription = "Close preview",
+                        tint = CrewTheme.tokens.whiteOnMedia,
+                        size = 20.dp
+                    )
                 }
             }
         }
@@ -1027,6 +1203,10 @@ fun CrewChatScreen(
             moderationTarget = moderationTarget,
             isCreatorViewer = uiState.isCrewOwner,
             onDismiss = { heldMessage = null },
+            onReply = {
+                replyingToMessage = messageForActions
+                heldMessage = null
+            },
             onReact = { emoji ->
                 viewModel.toggleReaction(messageForActions, emoji)
                 heldMessage = null
@@ -1304,7 +1484,7 @@ private fun PendingChatUploadRow(
                         color = if (isFailed) {
                             MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.92f)
                         } else {
-                            Color.Black.copy(alpha = 0.65f)
+                            CrewTheme.tokens.mediaOverlayBg
                         },
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
@@ -1320,7 +1500,7 @@ private fun PendingChatUploadRow(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(12.dp),
                                     strokeWidth = 2.dp,
-                                    color = Color.White
+                                    color = CrewTheme.tokens.whiteOnMedia
                                 )
                             } else {
                                 Icon(
@@ -1333,7 +1513,7 @@ private fun PendingChatUploadRow(
                             Text(
                                 text = if (isFailed) "Failed to send. Tap to retry." else "Sending...",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isFailed) MaterialTheme.colorScheme.onErrorContainer else Color.White
+                                color = if (isFailed) MaterialTheme.colorScheme.onErrorContainer else CrewTheme.tokens.whiteOnMedia
                             )
                         }
                     }
@@ -1615,6 +1795,7 @@ private fun ChatDateDivider(dateLabel: String) {
 private fun DiscordMessageRow(
     message: CrewMessageEntity,
     attachment: ChatAttachment?,
+    isMe: Boolean,
     avatarPhotoUri: String?,
     avatarDefaultChoice: String = "",
     isAdminSender: Boolean,
@@ -1622,6 +1803,7 @@ private fun DiscordMessageRow(
     showReactionPicker: Boolean,
     onToggleReactionPicker: () -> Unit,
     onLongClickMessage: () -> Unit,
+    onClickReplyQuote: () -> Unit = {},
     onOpenProfile: (() -> Unit)? = null,
     onLongClickProfile: (() -> Unit)?,
     isVoiceLoading: Boolean,
@@ -1635,14 +1817,15 @@ private fun DiscordMessageRow(
     onFileClick: (ChatAttachment) -> Unit,
     onVoiceToggle: (ChatAttachment) -> Unit
 ) {
+    val tokens = CrewTheme.tokens
     val isEvent = message.chatKind != ChatKind.TEXT
     val eventAccent = when (message.chatKind) {
-        ChatKind.HOME_SAFE -> MintPulse
-        ChatKind.COME_THROUGH -> ElectricSky
-        ChatKind.MEMORY -> SunsetCoral
-        ChatKind.JAM -> GoldenAmber
-        ChatKind.MOVIE -> ElectricSky
-        ChatKind.EXPENSE -> GoldenAmber
+        ChatKind.HOME_SAFE -> if (tokens.isSunny) tokens.onlineDot else MintPulse
+        ChatKind.COME_THROUGH -> if (tokens.isSunny) tokens.primary else ElectricSky
+        ChatKind.MEMORY -> if (tokens.isSunny) tokens.liveCoral else SunsetCoral
+        ChatKind.JAM -> if (tokens.isSunny) tokens.badgeYellowText else GoldenAmber
+        ChatKind.MOVIE -> if (tokens.isSunny) tokens.primary else ElectricSky
+        ChatKind.EXPENSE -> if (tokens.isSunny) tokens.badgeYellowText else GoldenAmber
         ChatKind.TEXT -> MaterialTheme.colorScheme.primary
     }
     val baseTimestamp = if (showDate) formatDateTimeCompact(message.createdAtMs) else formatTimeOnly(message.createdAtMs)
@@ -1657,7 +1840,7 @@ private fun DiscordMessageRow(
                     onClick = { onToggleReactionPicker() },
                     onLongClick = onLongClickMessage
                 )
-                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .padding(horizontal = if (tokens.isSunny) 0.dp else 12.dp, vertical = 4.dp)
                 .testTag("chat_message_row_${message.id}"),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -1676,13 +1859,13 @@ private fun DiscordMessageRow(
                 Text(
                     text = message.content,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = tokens.muted,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = baseTimestamp,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    color = tokens.muted
                 )
             }
             if (showReactionPicker) {
@@ -1703,6 +1886,320 @@ private fun DiscordMessageRow(
         return
     }
 
+    // Sunny theme: exact chat bubble layout matching chat-sunny.png
+    if (tokens.isSunny) {
+        val bubbleShape = if (isMe) {
+            RoundedCornerShape(topStart = 16.dp, topEnd = 4.dp, bottomEnd = 16.dp, bottomStart = 16.dp)
+        } else {
+            RoundedCornerShape(topStart = 4.dp, topEnd = 16.dp, bottomEnd = 16.dp, bottomStart = 16.dp)
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("chat_message_row_${message.id}")
+                .combinedClickable(
+                    onClick = { onToggleReactionPicker() },
+                    onLongClick = onLongClickMessage
+                ),
+            horizontalAlignment = if (isMe) Alignment.End else Alignment.Start
+        ) {
+            if (showReactionPicker) {
+                ChatQuickReactionBar(
+                    messageId = message.id,
+                    activeReactions = message.reactions,
+                    onReact = onReact,
+                    onMoreReactions = onOpenFullEmojiPicker,
+                    modifier = Modifier.padding(bottom = 4.dp)
+                )
+            }
+
+            if (!isMe) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(bottom = 4.dp)
+                ) {
+                    Text(
+                        text = message.senderName,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (onOpenProfile != null) {
+                            Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable(onClick = onOpenProfile)
+                        } else Modifier
+                    )
+                    if (isAdminSender) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = tokens.noteYellow.background
+                        ) {
+                            Text(
+                                text = "ADMIN",
+                                style = BadgeTextStyle,
+                                color = tokens.badgeYellowText,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = timestampLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.muted
+                    )
+                }
+            }
+
+            if (message.hasReply && attachment != null) {
+                SunnyQuotedReplyBlock(
+                    messageId = message.id,
+                    senderName = message.replyToSender.orEmpty(),
+                    previewText = message.replyToPreview.orEmpty(),
+                    isOnPrimaryBubble = false,
+                    onClick = onClickReplyQuote,
+                    modifier = Modifier.padding(bottom = 4.dp)
+                )
+            }
+
+            when (attachment?.type) {
+                ChatMediaType.IMAGE, ChatMediaType.CAMERA -> {
+                    Surface(
+                        shape = bubbleShape,
+                        color = tokens.card,
+                        modifier = Modifier
+                            .widthIn(min = 190.dp, max = 230.dp)
+                            .crewCardShadow(bubbleShape, tokens)
+                    ) {
+                        Column(modifier = Modifier.padding(6.dp)) {
+                            CrewAsyncImage(
+                                model = attachment.uriString,
+                                thumbnailModel = attachment.thumbUriString,
+                                useThumbnailForDisplay = !attachment.uriString.lowercase().contains(".gif"),
+                                contentDescription = attachment.label,
+                                contentScale = ContentScale.Crop,
+                                aspectRatio = 190f / 110f,
+                                shape = RoundedCornerShape(tokens.imageRadius),
+                                showRetryText = true,
+                                onClickLoaded = { onImageClick(attachment.uriString) },
+                                errorTag = "chat_image_error_${message.id}",
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                text = timestampLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tokens.muted,
+                                modifier = Modifier.padding(start = 4.dp, top = 5.dp, bottom = 1.dp)
+                            )
+                        }
+                    }
+                }
+
+                ChatMediaType.FILE -> {
+                    Surface(
+                        shape = bubbleShape,
+                        color = if (isMe) tokens.bubbleSelfBg else tokens.bubbleOtherBg,
+                        modifier = Modifier
+                            .widthIn(max = 260.dp)
+                            .then(if (!isMe) Modifier.crewCardShadow(bubbleShape, tokens) else Modifier)
+                            .clip(bubbleShape)
+                            .clickable { onFileClick(attachment) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CrewIcon(
+                                name = "attach",
+                                contentDescription = null,
+                                tint = if (isMe) tokens.bubbleSelfText else tokens.accentText,
+                                size = 20.dp
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = attachment.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isMe) tokens.bubbleSelfText else tokens.bubbleOtherText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${ChatMediaHelper.formatFileSize(attachment.sizeBytes)} • Tap to open",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isMe) tokens.bubbleSelfText.copy(alpha = 0.85f) else tokens.muted
+                                )
+                            }
+                        }
+                    }
+                }
+
+                ChatMediaType.VOICE -> {
+                    val hasVoiceError = !voiceErrorMessage.isNullOrBlank()
+                    if (hasVoiceError) {
+                        Surface(
+                            shape = bubbleShape,
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
+                            border = BorderStroke(1.dp, tokens.liveCoral.copy(alpha = 0.65f)),
+                            modifier = Modifier
+                                .widthIn(min = 190.dp, max = 260.dp)
+                                .minimumInteractiveComponentSize()
+                                .clip(bubbleShape)
+                                .clickable { onVoiceToggle(attachment) }
+                                .testTag("voice_error_${message.id}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CrewIcon(
+                                    name = "refresh",
+                                    contentDescription = "Retry voice message",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    size = 18.dp
+                                )
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "Couldn't play. Tap to retry.",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                    val detail = voiceErrorMessage.orEmpty()
+                                    if (detail.isNotBlank() && detail != "Couldn't play. Tap to retry.") {
+                                        Text(
+                                            text = detail,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f),
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Surface(
+                            shape = bubbleShape,
+                            color = if (isMe) tokens.bubbleSelfBg else tokens.card,
+                            modifier = Modifier
+                                .widthIn(min = 190.dp, max = 260.dp)
+                                .then(if (!isMe) Modifier.crewCardShadow(bubbleShape, tokens) else Modifier)
+                                .testTag("voice_message_${message.id}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(end = 12.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                IconButton(
+                                    onClick = { onVoiceToggle(attachment) },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("voice_toggle_${message.id}")
+                                ) {
+                                    if (isVoiceLoading) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                            color = if (isMe) tokens.bubbleSelfText else tokens.primary
+                                        )
+                                    } else {
+                                        CrewIcon(
+                                            name = if (isVoiceActive) "pause" else "play",
+                                            contentDescription = if (isVoiceActive) "Pause voice message" else "Play voice message",
+                                            tint = if (isMe) tokens.bubbleSelfText else tokens.primary,
+                                            size = 18.dp
+                                        )
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    val barColor = if (isMe) tokens.bubbleSelfText else tokens.primary
+                                    val trackColor = if (isMe) tokens.bubbleSelfText.copy(alpha = 0.3f) else tokens.softAccent
+                                    if (isVoiceLoading) {
+                                        LinearProgressIndicator(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(4.dp)
+                                                .clip(RoundedCornerShape(4.dp)),
+                                            color = barColor,
+                                            trackColor = trackColor
+                                        )
+                                    } else {
+                                        LinearProgressIndicator(
+                                            progress = { if (isVoiceActive) voiceProgress else 0f },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(4.dp)
+                                                .clip(RoundedCornerShape(4.dp)),
+                                            color = barColor,
+                                            trackColor = trackColor
+                                        )
+                                    }
+                                    Text(
+                                        text = when {
+                                            isVoiceLoading -> "Loading..."
+                                            isVoiceActive && attachment.durationSec > 0 ->
+                                                "${ChatMediaHelper.formatDuration(voicePositionSec)} / ${ChatMediaHelper.formatDuration(attachment.durationSec)}"
+                                            isVoiceActive -> ChatMediaHelper.formatDuration(voicePositionSec)
+                                            else -> ChatMediaHelper.formatDuration(attachment.durationSec)
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isMe) tokens.bubbleSelfText.copy(alpha = 0.85f) else tokens.muted
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                null -> {
+                    Surface(
+                        shape = bubbleShape,
+                        color = if (isMe) tokens.bubbleSelfBg else tokens.bubbleOtherBg,
+                        modifier = Modifier
+                            .widthIn(max = 260.dp)
+                            .then(if (!isMe) Modifier.crewCardShadow(bubbleShape, tokens) else Modifier)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            if (message.hasReply) {
+                                SunnyQuotedReplyBlock(
+                                    messageId = message.id,
+                                    senderName = message.replyToSender.orEmpty(),
+                                    previewText = message.replyToPreview.orEmpty(),
+                                    isOnPrimaryBubble = isMe,
+                                    onClick = onClickReplyQuote
+                                )
+                            }
+                            Text(
+                                text = message.content,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (isMe) tokens.bubbleSelfText else tokens.bubbleOtherText
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (message.reactions.isNotEmpty()) {
+                ChatReactionsRow(
+                    messageId = message.id,
+                    reactions = message.reactions,
+                    onToggleReaction = onReact,
+                    onOpenQuickBar = onToggleReactionPicker
+                )
+            }
+        }
+        return
+    }
+
+    // Midnight theme: preserve exact existing Discord-style message row
     Column(modifier = Modifier.fillMaxWidth()) {
         if (showReactionPicker) {
             ChatQuickReactionBar(
@@ -1711,6 +2208,14 @@ private fun DiscordMessageRow(
                 onReact = onReact,
                 onMoreReactions = onOpenFullEmojiPicker,
                 modifier = Modifier.padding(start = 54.dp, end = 10.dp, top = 4.dp, bottom = 2.dp)
+            )
+        }
+        if (message.hasReply) {
+            MidnightQuotedReplyRow(
+                messageId = message.id,
+                senderName = message.replyToSender.orEmpty(),
+                previewText = message.replyToPreview.orEmpty(),
+                onClick = onClickReplyQuote
             )
         }
         Row(
@@ -1768,15 +2273,13 @@ private fun DiscordMessageRow(
                     } else Modifier
                 )
                 if (isAdminSender) {
-                    val tokens = CrewTheme.tokens
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = tokens.badgeBg
                     ) {
                         Text(
                             text = "ADMIN",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
+                            style = BadgeTextStyle,
                             color = tokens.badgeText,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                         )
@@ -2009,6 +2512,7 @@ private fun MessageActionBottomSheet(
     moderationTarget: MemberProfileTarget?,
     isCreatorViewer: Boolean,
     onDismiss: () -> Unit,
+    onReply: () -> Unit,
     onReact: (String) -> Unit,
     onCopy: () -> Unit,
     onSaveEdit: (String) -> Unit,
@@ -2029,7 +2533,7 @@ private fun MessageActionBottomSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.45f))
+                .background(CrewTheme.tokens.overlayScrim)
                 .clickable(onClick = onDismiss),
             contentAlignment = if (isEditing || confirmBan) Alignment.Center else Alignment.BottomCenter
         ) {
@@ -2314,6 +2818,13 @@ private fun MessageActionBottomSheet(
                         }
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                        SheetActionRow(
+                            crewIconName = "reply",
+                            label = "Reply",
+                            testTag = "message_action_reply",
+                            onClick = onReply
+                        )
 
                         if (canCopy) {
                             SheetActionRow(

@@ -119,8 +119,10 @@ fun EmojiAvatar(
                     Modifier
                         .background(accent.copy(alpha = 0.2f))
                         .border(1.5.dp, accent.copy(alpha = 0.65f), shape)
-                } else {
+                } else if (!com.example.ui.theme.CrewTheme.tokens.isSunny) {
                     Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                } else {
+                    Modifier
                 }
             ),
         contentAlignment = Alignment.Center

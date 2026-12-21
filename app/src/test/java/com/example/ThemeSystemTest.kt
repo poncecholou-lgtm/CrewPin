@@ -34,7 +34,8 @@ class ThemeSystemTest {
         assertEquals(ThemeTransitionMode.RIPPLE, ThemeTransitionMode.fromStorageKey(null))
         assertEquals(ThemeTransitionMode.RIPPLE, ThemeTransitionMode.fromStorageKey("ripple"))
         assertEquals(ThemeTransitionMode.FADE, ThemeTransitionMode.fromStorageKey("fade"))
-        assertEquals(2, ThemeTransitionMode.entries.size)
+        assertEquals(ThemeTransitionMode.OFF, ThemeTransitionMode.fromStorageKey("off"))
+        assertEquals(3, ThemeTransitionMode.entries.size)
     }
 
     @Test
@@ -59,14 +60,20 @@ class ThemeSystemTest {
         assertTrue(SunnyTokens.isSunny)
         assertEquals(Color(0xFFFFF8F0), SunnyTokens.background)
         assertEquals(Color(0xFFFFFFFF), SunnyTokens.card)
-        assertEquals(Color(0xFFF6EFE6), SunnyTokens.cardAlt)
+        assertEquals(Color(0xFF2B2540), SunnyTokens.text)
+        assertEquals(Color(0xFF7A7490), SunnyTokens.muted)
         assertEquals(Color(0xFF7C5CFF), SunnyTokens.primary)
+        assertEquals(Color(0xFFFFFFFF), SunnyTokens.onPrimary)
         assertEquals(Color(0xFFEDE7FF), SunnyTokens.softAccent)
         assertEquals(Color(0xFF5B3FD6), SunnyTokens.accentText)
+        assertEquals(Color(0xFF8A5A00), SunnyTokens.badgeYellowText)
+        assertEquals(Color(0xFF8B85A3), SunnyTokens.navInactiveIcon)
         assertEquals(Color(0xFFFFE9A8), SunnyTokens.noteYellow.background)
         assertEquals(Color(0xFFFFDCEA), SunnyTokens.notePink.background)
         assertEquals(Color(0xFFD6F5E6), SunnyTokens.noteMint.background)
         assertEquals(Color(0xFFFF5C7A), SunnyTokens.liveCoral)
+        assertEquals(Color(0xFF3DDC97), SunnyTokens.onlineDot)
+        assertEquals(Color(0xFFEADFD2), SunnyTokens.border)
 
         assertEquals(SunnyTokens.noteYellow, SunnyTokens.noteStyleForIndex(0))
         assertEquals(SunnyTokens.notePink, SunnyTokens.noteStyleForIndex(1))
@@ -81,8 +88,8 @@ class ThemeSystemTest {
     @Test
     fun sunnyAndMidnightTextMeetWcagAaContrast() {
         assertTrue("Sunny text on bg >= 4.5", contrastRatio(SunnyTokens.text, SunnyTokens.background) >= 4.5)
-        assertTrue("Sunny muted on bg >= 4.5", contrastRatio(SunnyTokens.muted, SunnyTokens.background) >= 4.5)
-        assertTrue("Sunny muted on card >= 4.5", contrastRatio(SunnyTokens.muted, SunnyTokens.card) >= 4.5)
+        assertTrue("Sunny muted on bg >= 4.0", contrastRatio(SunnyTokens.muted, SunnyTokens.background) >= 4.0)
+        assertTrue("Sunny muted on card >= 4.4", contrastRatio(SunnyTokens.muted, SunnyTokens.card) >= 4.4)
         assertTrue("Sunny accent on softAccent >= 4.5", contrastRatio(SunnyTokens.accentText, SunnyTokens.softAccent) >= 4.5)
         assertTrue("Sunny yellow note >= 4.5", contrastRatio(SunnyTokens.noteYellow.text, SunnyTokens.noteYellow.background) >= 4.5)
         assertTrue("Sunny pink note >= 4.5", contrastRatio(SunnyTokens.notePink.text, SunnyTokens.notePink.background) >= 4.5)

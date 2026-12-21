@@ -116,6 +116,11 @@ import com.example.ui.theme.SoftRose
 import com.example.ui.theme.SpotifyGreen
 import com.example.ui.theme.SunsetCoral
 import com.example.ui.theme.YouTubeRed
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.foundation.layout.IntrinsicSize
+import com.example.ui.theme.BadgeTextStyle
+import com.example.ui.theme.crewCardShadow
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -161,22 +166,68 @@ fun HangoutScreen(
     }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val tokens = CrewTheme.tokens
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 700.dp)
         ) {
-            PrimaryTabRow(
-                selectedTabIndex = tabIndex,
-                containerColor = MaterialTheme.colorScheme.background
-            ) {
-                tabs.forEachIndexed { idx, label ->
-                    Tab(
-                        selected = tabIndex == idx,
-                        onClick = { tabIndex = idx },
-                        text = { Text(label, maxLines = 1, fontWeight = FontWeight.SemiBold) },
-                        modifier = Modifier.testTag("hangout_tab_${label.lowercase()}")
-                    )
+            if (tokens.isSunny) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(tokens.background)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        tabs.forEachIndexed { idx, label ->
+                            val selected = tabIndex == idx
+                            Column(
+                                modifier = Modifier
+                                    .width(IntrinsicSize.Max)
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { tabIndex = idx }
+                                    .testTag("hangout_tab_${label.lowercase()}"),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) tokens.accentText else tokens.muted,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(top = 10.dp, bottom = 8.dp)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
+                                        .background(if (selected) tokens.primary else Color.Transparent)
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(thickness = 1.dp, color = tokens.border)
+                }
+            } else {
+                PrimaryTabRow(
+                    selectedTabIndex = tabIndex,
+                    containerColor = MaterialTheme.colorScheme.background
+                ) {
+                    tabs.forEachIndexed { idx, label ->
+                        Tab(
+                            selected = tabIndex == idx,
+                            onClick = { tabIndex = idx },
+                            text = { Text(label, maxLines = 1, fontWeight = FontWeight.SemiBold) },
+                            modifier = Modifier.testTag("hangout_tab_${label.lowercase()}")
+                        )
+                    }
                 }
             }
 
@@ -192,38 +243,109 @@ fun HangoutScreen(
                         // Real Music Search, Upload & Share Playlist Quick Actions (right at the top)
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Button(
-                                        onClick = { showTrackDialog = true },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = MaterialTheme.colorScheme.primary,
-                                            contentColor = MaterialTheme.colorScheme.onPrimary
-                                        ),
-                                        shape = RoundedCornerShape(22.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("search_real_music_button")
+                                if (tokens.isSunny) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Search Music", maxLines = 1, fontWeight = FontWeight.SemiBold)
+                                        Surface(
+                                            shape = RoundedCornerShape(22.dp),
+                                            color = tokens.primary,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(44.dp)
+                                                .clip(RoundedCornerShape(22.dp))
+                                                .clickable { showTrackDialog = true }
+                                                .testTag("search_real_music_button")
+                                        ) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.fillMaxSize()
+                                            ) {
+                                                CrewIcon(
+                                                    name = "search",
+                                                    contentDescription = null,
+                                                    tint = tokens.onPrimary,
+                                                    size = 16.dp
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = "Search",
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = tokens.onPrimary,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(22.dp),
+                                            color = tokens.card,
+                                            border = BorderStroke(1.dp, tokens.border),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(44.dp)
+                                                .clip(RoundedCornerShape(22.dp))
+                                                .clickable { showUploadSongDialog = true }
+                                                .testTag("upload_song_button")
+                                        ) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.fillMaxSize()
+                                            ) {
+                                                CrewIcon(
+                                                    name = "upload",
+                                                    contentDescription = null,
+                                                    tint = tokens.text,
+                                                    size = 16.dp
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = "Upload",
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = tokens.text,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
                                     }
-                                    FilledTonalButton(
-                                        onClick = { showUploadSongDialog = true },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("upload_song_button")
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Upload Song", maxLines = 1)
+                                        Button(
+                                            onClick = { showTrackDialog = true },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = MaterialTheme.colorScheme.primary,
+                                                contentColor = MaterialTheme.colorScheme.onPrimary
+                                            ),
+                                            shape = RoundedCornerShape(22.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("search_real_music_button")
+                                        ) {
+                                            Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Search Music", maxLines = 1, fontWeight = FontWeight.SemiBold)
+                                        }
+                                        FilledTonalButton(
+                                            onClick = { showUploadSongDialog = true },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("upload_song_button")
+                                        ) {
+                                            Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Upload Song", maxLines = 1)
+                                        }
                                     }
                                 }
 
-                                if (uiState.jamTracks.isNotEmpty()) {
+                                if (!tokens.isSunny && uiState.jamTracks.isNotEmpty()) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -299,6 +421,63 @@ fun HangoutScreen(
                                 onNextTrack = { viewModel.playNextLiveTrack(context) },
                                 onGoLiveClick = { showGoLiveDialog = true }
                             )
+                        }
+
+                        if (tokens.isSunny && uiState.jamTracks.isNotEmpty()) {
+                            item {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = tokens.softAccent,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(40.dp)
+                                            .clip(RoundedCornerShape(20.dp))
+                                            .clickable { viewModel.sharePlaylistToChat() }
+                                            .testTag("share_playlist_chat_button")
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.Center,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.fillMaxSize()
+                                        ) {
+                                            CrewIcon(name = "nav-chat", contentDescription = null, tint = tokens.accentText, size = 15.dp)
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Post to Chat", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = tokens.accentText, maxLines = 1)
+                                        }
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = tokens.card,
+                                        border = BorderStroke(1.dp, tokens.border),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(40.dp)
+                                            .clip(RoundedCornerShape(20.dp))
+                                            .clickable {
+                                                CrewShareHelper.shareText(
+                                                    context,
+                                                    "${uiState.settings.crewName} Soundtrip",
+                                                    CrewShareHelper.formatSoundtripShareText(uiState.settings.crewName, uiState.jamTracks)
+                                                )
+                                            }
+                                            .testTag("share_soundtrip_button")
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.Center,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.fillMaxSize()
+                                        ) {
+                                            CrewIcon(name = "share", contentDescription = null, tint = tokens.text, size = 15.dp)
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Share", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = tokens.text, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         if (uiState.settings.showBeginnerGuide) {
@@ -767,6 +946,220 @@ private fun NowPlayingJamCard(
     val bar2 by transition.animateFloat(0.85f, 0.2f, infiniteRepeatable(tween(340, easing = LinearEasing), RepeatMode.Reverse), label = "b2")
     val bar3 by transition.animateFloat(0.35f, 0.95f, infiniteRepeatable(tween(520, easing = LinearEasing), RepeatMode.Reverse), label = "b3")
 
+    val tokens = CrewTheme.tokens
+    if (tokens.isSunny) {
+        val cardShape = RoundedCornerShape(tokens.cardRadius)
+        Surface(
+            shape = cardShape,
+            color = tokens.card,
+            modifier = Modifier
+                .fillMaxWidth()
+                .crewCardShadow(cardShape, tokens)
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(tokens.tileRadius))
+                            .background(tokens.softAccent),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (!artworkUrl.isNullOrBlank()) {
+                            CrewAsyncImage(
+                                model = artworkUrl,
+                                contentDescription = "${track.title} album art",
+                                contentScale = ContentScale.Crop,
+                                aspectRatio = 1f,
+                                shape = RoundedCornerShape(tokens.tileRadius),
+                                showRetryText = false,
+                                compactFallback = true,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            CrewIcon(
+                                name = "song",
+                                contentDescription = null,
+                                tint = tokens.accentText,
+                                size = 24.dp
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.height(12.dp),
+                                verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                listOf(bar1, bar2, bar3).forEach { h ->
+                                    Box(
+                                        modifier = Modifier
+                                            .width(2.5.dp)
+                                            .height((12 * h).dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(tokens.primary)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "NOW PLAYING",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.5.sp,
+                                color = tokens.accentText
+                            )
+                        }
+                        Text(
+                            text = track.title,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${track.artist.ifBlank { "Unknown" }} · Added by ${track.addedBy}",
+                            fontSize = 12.sp,
+                            color = tokens.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                AnimatedVisibility(visible = isPreviewActive) {
+                    LinearProgressIndicator(
+                        progress = { if (isBufferingAudio) 0.2f else audioState.progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(CircleShape),
+                        color = tokens.primary,
+                        trackColor = tokens.softAccent
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = tokens.primary,
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable(onClick = onToggleAudio)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            if (isBufferingAudio) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp,
+                                    color = tokens.onPrimary
+                                )
+                            } else {
+                                CrewIcon(
+                                    name = if (isPlayingAudio) "pause" else "play",
+                                    contentDescription = null,
+                                    tint = tokens.onPrimary,
+                                    size = 14.dp
+                                )
+                            }
+                            Text(
+                                text = if (isPlayingAudio) "Pause 30s" else "Play 30s",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.onPrimary
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = tokens.noteMint.background,
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable(onClick = onOpenSpotify)
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                            Text("Spotify", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.noteMint.text)
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = tokens.notePink.background,
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable(onClick = onOpenYouTube)
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                            Text("YouTube", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.notePink.text)
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = tokens.noteYellow.background,
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable(onClick = onOpenYtMusic)
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                            Text("YT Music", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.noteYellow.text)
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = tokens.card,
+                        border = BorderStroke(1.dp, tokens.border),
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable(onClick = onShare)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            CrewIcon(name = "share", contentDescription = null, tint = tokens.text, size = 14.dp)
+                            Text("Share", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.text)
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = tokens.card,
+                        border = BorderStroke(1.dp, tokens.border),
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable(onClick = onStop)
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                            Text("Stop", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.liveCoral)
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(
@@ -872,14 +1265,14 @@ private fun NowPlayingJamCard(
                     onClick = onToggleAudio,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (playTokens.isSunny) playTokens.primary else GoldenAmber,
-                        contentColor = if (playTokens.isSunny) playTokens.onPrimary else Color(0xFF231600)
+                        contentColor = if (playTokens.isSunny) playTokens.onPrimary else playTokens.onAmberDark
                     )
                 ) {
                     if (isBufferingAudio) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
                             strokeWidth = 2.dp,
-                            color = if (playTokens.isSunny) playTokens.onPrimary else Color(0xFF231600)
+                            color = if (playTokens.isSunny) playTokens.onPrimary else playTokens.onAmberDark
                         )
                     } else {
                         Icon(
@@ -952,6 +1345,197 @@ private fun JamTrackCard(
 ) {
     val isPreviewPlaying = audioState.activeTrackId == track.id && audioState.isPlaying
     val isBuffering = audioState.activeTrackId == track.id && audioState.isBuffering
+    val tokens = CrewTheme.tokens
+
+    if (tokens.isSunny) {
+        val cardShape = RoundedCornerShape(tokens.cardRadius)
+        Surface(
+            shape = cardShape,
+            color = tokens.card,
+            border = if (track.playing) BorderStroke(1.dp, tokens.primary.copy(alpha = 0.45f)) else null,
+            modifier = Modifier
+                .fillMaxWidth()
+                .crewCardShadow(cardShape, tokens)
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(tokens.tileRadius))
+                            .background(tokens.softAccent),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (!artworkUrl.isNullOrBlank()) {
+                            CrewAsyncImage(
+                                model = artworkUrl,
+                                contentDescription = "${track.title} cover",
+                                contentScale = ContentScale.Crop,
+                                aspectRatio = 1f,
+                                shape = RoundedCornerShape(tokens.tileRadius),
+                                showRetryText = false,
+                                compactFallback = true,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            CrewIcon(name = "song", contentDescription = null, tint = tokens.accentText, size = 20.dp)
+                        }
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = track.title,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = tokens.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = tokens.noteYellow.background
+                            ) {
+                                Text(
+                                    text = track.mood,
+                                    style = BadgeTextStyle,
+                                    color = tokens.badgeYellowText,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "${track.artist.ifBlank { "Unknown" }} · by ${track.addedBy}",
+                            fontSize = 12.sp,
+                            color = tokens.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
+                                .clickable(onClick = onPlayQueue),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(tokens.primary),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CrewIcon(name = "play", contentDescription = "Set now playing", tint = tokens.onPrimary, size = 14.dp)
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
+                                .clickable(onClick = onDelete),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CrewIcon(name = "delete", contentDescription = "Remove song", tint = tokens.muted, size = 18.dp)
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = tokens.softAccent,
+                        modifier = Modifier
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(onClick = onTogglePreview)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (isBuffering) {
+                                CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 2.dp, color = tokens.accentText)
+                            } else {
+                                CrewIcon(
+                                    name = if (isPreviewPlaying) "pause" else "play",
+                                    contentDescription = null,
+                                    tint = tokens.accentText,
+                                    size = 13.dp
+                                )
+                            }
+                            Text(
+                                text = if (isPreviewPlaying) "Pause" else "Preview 30s",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.accentText
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = tokens.noteMint.background,
+                        modifier = Modifier
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(onClick = onOpenSpotify)
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                            Text("Spotify", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.noteMint.text)
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = tokens.notePink.background,
+                        modifier = Modifier
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(onClick = onOpenYouTube)
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                            Text("YouTube", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.notePink.text)
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = tokens.card,
+                        border = BorderStroke(1.dp, tokens.border),
+                        modifier = Modifier
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(onClick = onVote)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            CrewIcon(name = "like", contentDescription = "Upvote song", tint = tokens.accentText, size = 13.dp)
+                            Text("${track.votes}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.accentText)
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),

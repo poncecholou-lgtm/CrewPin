@@ -2872,17 +2872,41 @@ class CrewPinViewModel(
     }
 
     // ---- Chat & Expenses ----
-    fun sendChat(content: String, senderName: String) {
+    fun sendChat(
+        content: String,
+        senderName: String,
+        replyToId: String? = null,
+        replyToSender: String? = null,
+        replyToPreview: String? = null
+    ) {
         if (content.isBlank()) return
         val sender = senderName.ifBlank { uiState.value.settings.myName }
         guestStore?.let {
-            it.postChat(sender, emojiForMember(sender), content)
+            it.postChat(
+                senderName = sender,
+                senderEmoji = emojiForMember(sender),
+                content = content,
+                replyToId = replyToId,
+                replyToSender = replyToSender,
+                replyToPreview = replyToPreview
+            )
             return
         }
         val crewId = activeCrewIdOrWarn() ?: return
         val repo = repository ?: return
         viewModelScope.launch {
-            reportResult(repo.postChatMessage(crewId, sender, emojiForMember(sender), content, ChatKind.TEXT))
+            reportResult(
+                repo.postChatMessage(
+                    crewId = crewId,
+                    senderName = sender,
+                    senderEmoji = emojiForMember(sender),
+                    content = content,
+                    kind = ChatKind.TEXT,
+                    replyToId = replyToId,
+                    replyToSender = replyToSender,
+                    replyToPreview = replyToPreview
+                )
+            )
         }
     }
 
@@ -2923,7 +2947,10 @@ class CrewPinViewModel(
         extensionHint: String = "jpg",
         mimeTypeHint: String = "image/jpeg",
         sizeBytes: Long = 0L,
-        durationSec: Int = 0
+        durationSec: Int = 0,
+        replyToId: String? = null,
+        replyToSender: String? = null,
+        replyToPreview: String? = null
     ) {
         if (sourceUriString.isBlank()) return
         val sender = senderName.ifBlank { uiState.value.settings.myName }
@@ -2942,7 +2969,10 @@ class CrewPinViewModel(
                 sizeBytes = sizeBytes,
                 durationSec = durationSec,
                 statusText = "Sending...",
-                errorMessage = null
+                errorMessage = null,
+                replyToId = replyToId,
+                replyToSender = replyToSender,
+                replyToPreview = replyToPreview
             )
         }
 
@@ -2971,7 +3001,17 @@ class CrewPinViewModel(
                 }
                 localResult.onSuccess { media ->
                     val (refLabel, content) = encodeChatMedia(type, label, media.downloadUrl, media.sizeBytes.coerceAtLeast(sizeBytes), durationSec)
-                    guestStore.postChat(sender, emojiForMember(sender), content, ChatKind.TEXT, refLabel, media.thumbUrl)
+                    guestStore.postChat(
+                        senderName = sender,
+                        senderEmoji = emojiForMember(sender),
+                        content = content,
+                        kind = ChatKind.TEXT,
+                        refLabel = refLabel,
+                        thumbUri = media.thumbUrl,
+                        replyToId = replyToId,
+                        replyToSender = replyToSender,
+                        replyToPreview = replyToPreview
+                    )
                     _pendingChatUploads.update { list -> list.filterNot { it.id == uploadId } }
                 }.onFailure { err ->
                     val msg = err.message ?: "Failed to attach media"
@@ -3027,7 +3067,10 @@ class CrewPinViewModel(
                     content = content,
                     kind = ChatKind.TEXT,
                     refLabel = refLabel,
-                    thumbUri = uploaded.thumbUrl
+                    thumbUri = uploaded.thumbUrl,
+                    replyToId = replyToId,
+                    replyToSender = replyToSender,
+                    replyToPreview = replyToPreview
                 )
                 postRes.onSuccess {
                     _pendingChatUploads.update { list -> list.filterNot { it.id == uploadId } }
@@ -3061,7 +3104,10 @@ class CrewPinViewModel(
             extensionHint = pending.extensionHint,
             mimeTypeHint = pending.mimeTypeHint,
             sizeBytes = pending.sizeBytes,
-            durationSec = pending.durationSec
+            durationSec = pending.durationSec,
+            replyToId = pending.replyToId,
+            replyToSender = pending.replyToSender,
+            replyToPreview = pending.replyToPreview
         )
     }
 

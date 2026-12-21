@@ -154,7 +154,7 @@ private fun presenceDotColor(status: PresenceStatus): Color {
         PresenceStatus.BUSY -> tokens.liveCoral
         PresenceStatus.OFFLINE -> tokens.muted
         PresenceStatus.SLEEPING -> tokens.accentText
-        else -> if (tokens.isSunny) tokens.badgeText else Color(0xFFF59E0B)
+        else -> tokens.statusWarning
     }
 }
 
@@ -172,11 +172,11 @@ fun ProfileAvatarTrigger(
             .testTag("top_right_profile_button"),
         contentAlignment = Alignment.Center
     ) {
-        Box(modifier = Modifier.size(36.dp)) {
+        Box(modifier = Modifier.size(34.dp)) {
             EmojiAvatar(
                 emoji = uiState.settings.myEmoji,
                 colorIndex = 0,
-                size = 36.dp,
+                size = 34.dp,
                 photoUri = uiState.settings.profilePhotoUri,
                 userId = uiState.currentUserId,
                 displayName = uiState.settings.myName,
@@ -184,11 +184,11 @@ fun ProfileAvatarTrigger(
             )
             Box(
                 modifier = Modifier
-                    .size(11.dp)
+                    .size(10.dp)
                     .align(Alignment.BottomEnd)
                     .clip(CircleShape)
                     .background(presenceDotColor(uiState.settings.presenceStatus))
-                    .border(2.dp, MaterialTheme.colorScheme.background, CircleShape)
+                    .border(2.dp, CrewTheme.tokens.background, CircleShape)
             )
         }
     }
