@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -12,11 +13,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.navigation.NavBackStackEntry
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -364,8 +366,12 @@ fun CrewPinApp(
                             AnimatedContent(
                                 targetState = topBarTitle,
                                 transitionSpec = {
-                                    (fadeIn(tween(200)) + slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 10 })
-                                        .togetherWith(fadeOut(tween(150)))
+                                    if (reduceMotion) {
+                                        fadeIn(tween(0)).togetherWith(fadeOut(tween(0)))
+                                    } else {
+                                        fadeIn(tween(200, delayMillis = 60, easing = FastOutSlowInEasing))
+                                            .togetherWith(fadeOut(tween(90)))
+                                    }
                                 },
                                 label = "top_bar_title"
                             ) { title ->
@@ -511,52 +517,37 @@ fun CrewPinApp(
                     val tabOrderMap = remember(activeTabs) {
                         activeTabs.mapIndexed { idx, tab -> tab.route to idx }.toMap()
                     }
+                    // Clean fade-through tab switch: the old screen fades out in place first,
+                    // then the new screen fades in with a small directional slide.
+                    // This stops two full screens from overlapping at the same time.
+                    val tabDirection: AnimatedContentTransitionScope<NavBackStackEntry>.() -> Int = {
+                        val fromIdx = tabOrderMap[initialState.destination.route] ?: 0
+                        val toIdx = tabOrderMap[targetState.destination.route] ?: 0
+                        if (toIdx >= fromIdx) 1 else -1
+                    }
+                    val tabEnter: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
+                        if (reduceMotion) {
+                            fadeIn(tween(0))
+                        } else {
+                            val dir = tabDirection()
+                            fadeIn(tween(210, delayMillis = 70, easing = FastOutSlowInEasing)) +
+                                slideInHorizontally(
+                                    animationSpec = tween(290, easing = FastOutSlowInEasing),
+                                    initialOffsetX = { fullWidth -> (fullWidth * 0.06f).toInt() * dir }
+                                )
+                        }
+                    }
+                    val tabExit: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
+                        if (reduceMotion) fadeOut(tween(0)) else fadeOut(tween(100, easing = FastOutSlowInEasing))
+                    }
                     NavHost(
                         navController = navController,
                         startDestination = resolvedStartRoute,
                         modifier = Modifier.weight(1f),
-                        enterTransition = {
-                            val fromIdx = tabOrderMap[initialState.destination.route] ?: 0
-                            val toIdx = tabOrderMap[targetState.destination.route] ?: 0
-                            val dir = if (toIdx >= fromIdx) 1 else -1
-                            slideInHorizontally(
-                                animationSpec = tween(260, easing = FastOutSlowInEasing),
-                                initialOffsetX = { fullWidth -> (fullWidth * 0.16f).toInt() * dir }
-                            ) + fadeIn(tween(220)) + scaleIn(
-                                initialScale = 0.985f,
-                                animationSpec = tween(260, easing = FastOutSlowInEasing)
-                            )
-                        },
-                        exitTransition = {
-                            val fromIdx = tabOrderMap[initialState.destination.route] ?: 0
-                            val toIdx = tabOrderMap[targetState.destination.route] ?: 0
-                            val dir = if (toIdx >= fromIdx) 1 else -1
-                            slideOutHorizontally(
-                                animationSpec = tween(220, easing = FastOutSlowInEasing),
-                                targetOffsetX = { fullWidth -> -(fullWidth * 0.12f).toInt() * dir }
-                            ) + fadeOut(tween(180))
-                        },
-                        popEnterTransition = {
-                            val fromIdx = tabOrderMap[initialState.destination.route] ?: 0
-                            val toIdx = tabOrderMap[targetState.destination.route] ?: 0
-                            val dir = if (toIdx >= fromIdx) 1 else -1
-                            slideInHorizontally(
-                                animationSpec = tween(260, easing = FastOutSlowInEasing),
-                                initialOffsetX = { fullWidth -> (fullWidth * 0.16f).toInt() * dir }
-                            ) + fadeIn(tween(220)) + scaleIn(
-                                initialScale = 0.985f,
-                                animationSpec = tween(260, easing = FastOutSlowInEasing)
-                            )
-                        },
-                        popExitTransition = {
-                            val fromIdx = tabOrderMap[initialState.destination.route] ?: 0
-                            val toIdx = tabOrderMap[targetState.destination.route] ?: 0
-                            val dir = if (toIdx >= fromIdx) 1 else -1
-                            slideOutHorizontally(
-                                animationSpec = tween(220, easing = FastOutSlowInEasing),
-                                targetOffsetX = { fullWidth -> -(fullWidth * 0.12f).toInt() * dir }
-                            ) + fadeOut(tween(180))
-                        }
+                        enterTransition = tabEnter,
+                        exitTransition = tabExit,
+                        popEnterTransition = tabEnter,
+                        popExitTransition = tabExit
                     ) {
                         composable(ROUTE_MAP) {
                             MapScreen(
