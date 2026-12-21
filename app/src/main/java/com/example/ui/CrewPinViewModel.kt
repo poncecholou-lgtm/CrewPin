@@ -10,6 +10,7 @@ import com.example.data.media.ChatMediaType
 import com.example.data.media.CrewMediaUploader
 import com.example.data.media.PendingChatUpload
 import com.example.data.media.encodeChatMedia
+import com.example.data.media.isGifMediaHint
 import com.example.data.music.ChartHitTrack
 import com.example.data.music.MusicLinkMetadata
 import com.example.data.music.MusicSearchRepository
@@ -2411,10 +2412,15 @@ class CrewPinViewModel(
 
         if (guestStore != null) {
             if (finalPhotoUrl != null && !finalPhotoUrl.startsWith("https://")) {
-                val localRes = CrewMediaUploader.saveCompressedLocalMedia(context, finalPhotoUrl, "mem")
+                val localRes = CrewMediaUploader.saveCompressedLocalMedia(
+                    context,
+                    finalPhotoUrl,
+                    "mem",
+                    isGifHint = isGifMediaHint(finalPhotoUrl)
+                )
                 localRes.onSuccess {
                     finalPhotoUrl = it.downloadUrl
-                    finalThumbUrl = it.thumbUrl
+                    finalThumbUrl = if (it.isGif) null else it.thumbUrl
                 }.onFailure { return Result.failure(it) }
             }
             guestStore.addMemory(title, story, finalPhotoUrl, finalThumbUrl, locationLabel, tag, s.myName, s.myEmoji, x.toDouble(), y.toDouble())
@@ -2431,12 +2437,13 @@ class CrewPinViewModel(
                 context = context,
                 crewId = crewId,
                 folder = "memories",
-                sourceUriString = finalPhotoUrl
+                sourceUriString = finalPhotoUrl,
+                isGifHint = isGifMediaHint(finalPhotoUrl)
             ).getOrElse { err ->
                 return Result.failure(err)
             }
             finalPhotoUrl = uploaded.downloadUrl
-            finalThumbUrl = uploaded.thumbUrl
+            finalThumbUrl = if (uploaded.isGif) null else uploaded.thumbUrl
         }
 
         val res = repo.addMemory(
@@ -2545,10 +2552,19 @@ class CrewPinViewModel(
                 "PHOTO" -> {
                     val src = localMediaUri?.trim().takeIf { !it.isNullOrBlank() }
                     if (src != null) {
-                        val saved = CrewMediaUploader.saveCompressedLocalMedia(context, src, "meme", false)
-                            .getOrElse { return Result.failure(it) }
-                        finalThumbUrl = saved.thumbUrl
-                        finalBackstory = "[MEME_PHOTO:${saved.downloadUrl}|${caption.trim()}]"
+                        val saved = CrewMediaUploader.saveCompressedLocalMedia(
+                            context,
+                            src,
+                            "meme",
+                            isGifHint = isGifMediaHint(src)
+                        ).getOrElse { return Result.failure(it) }
+                        if (saved.isGif) {
+                            finalThumbUrl = null
+                            finalBackstory = "[MEME_GIF:${saved.downloadUrl}|${caption.trim()}]"
+                        } else {
+                            finalThumbUrl = saved.thumbUrl
+                            finalBackstory = "[MEME_PHOTO:${saved.downloadUrl}|${caption.trim()}]"
+                        }
                     }
                 }
                 "GIF" -> {
@@ -2556,7 +2572,7 @@ class CrewPinViewModel(
                     if (src != null) {
                         val saved = CrewMediaUploader.saveCompressedLocalMedia(context, src, "meme", true)
                             .getOrElse { return Result.failure(it) }
-                        finalThumbUrl = saved.thumbUrl
+                        finalThumbUrl = null
                         finalBackstory = "[MEME_GIF:${saved.downloadUrl}|${caption.trim()}]"
                     } else if (!externalGifUrl.isNullOrBlank()) {
                         val resolved = CrewMediaUploader.resolveAndValidateExternalGifUrl(externalGifUrl)
@@ -2586,10 +2602,15 @@ class CrewPinViewModel(
                         crewId = crewId,
                         folder = "memes",
                         sourceUriString = src,
-                        isGifHint = false
+                        isGifHint = isGifMediaHint(src)
                     ).getOrElse { return Result.failure(it) }
-                    finalThumbUrl = uploaded.thumbUrl
-                    finalBackstory = "[MEME_PHOTO:${uploaded.downloadUrl}|${caption.trim()}]"
+                    if (uploaded.isGif) {
+                        finalThumbUrl = null
+                        finalBackstory = "[MEME_GIF:${uploaded.downloadUrl}|${caption.trim()}]"
+                    } else {
+                        finalThumbUrl = uploaded.thumbUrl
+                        finalBackstory = "[MEME_PHOTO:${uploaded.downloadUrl}|${caption.trim()}]"
+                    }
                 }
             }
             "GIF" -> {
@@ -2602,7 +2623,7 @@ class CrewPinViewModel(
                         sourceUriString = src,
                         isGifHint = true
                     ).getOrElse { return Result.failure(it) }
-                    finalThumbUrl = uploaded.thumbUrl
+                    finalThumbUrl = null
                     finalBackstory = "[MEME_GIF:${uploaded.downloadUrl}|${caption.trim()}]"
                 } else if (!externalGifUrl.isNullOrBlank()) {
                     val resolved = CrewMediaUploader.resolveAndValidateExternalGifUrl(externalGifUrl)
@@ -2664,10 +2685,14 @@ class CrewPinViewModel(
 
         if (guestStore != null) {
             if (finalPhotoUrl != null && !finalPhotoUrl.startsWith("https://")) {
-                val saved = CrewMediaUploader.saveCompressedLocalMedia(context, finalPhotoUrl, "cap")
-                    .getOrElse { return Result.failure(it) }
+                val saved = CrewMediaUploader.saveCompressedLocalMedia(
+                    context,
+                    finalPhotoUrl,
+                    "cap",
+                    isGifHint = isGifMediaHint(finalPhotoUrl)
+                ).getOrElse { return Result.failure(it) }
                 finalPhotoUrl = saved.downloadUrl
-                finalThumbUrl = saved.thumbUrl
+                finalThumbUrl = if (saved.isGif) null else saved.thumbUrl
             }
             guestStore.addCapsule(title, message, finalPhotoUrl, finalThumbUrl, s.myName, unlockAtMs)
             snackbarFlow.value = "Time capsule sealed!"
@@ -2683,10 +2708,11 @@ class CrewPinViewModel(
                 context = context,
                 crewId = crewId,
                 folder = "capsules",
-                sourceUriString = finalPhotoUrl
+                sourceUriString = finalPhotoUrl,
+                isGifHint = isGifMediaHint(finalPhotoUrl)
             ).getOrElse { return Result.failure(it) }
             finalPhotoUrl = uploaded.downloadUrl
-            finalThumbUrl = uploaded.thumbUrl
+            finalThumbUrl = if (uploaded.isGif) null else uploaded.thumbUrl
         }
 
         val res = repo.addCapsule(crewId, title, message, finalPhotoUrl, finalThumbUrl, s.myName, unlockAtMs)
@@ -2984,7 +3010,8 @@ class CrewPinViewModel(
                     CrewMediaUploader.saveCompressedLocalMedia(
                         context = context,
                         sourceUriString = sourceUriString,
-                        prefix = if (type == ChatMediaType.CAMERA) "cam" else "img"
+                        prefix = if (type == ChatMediaType.CAMERA) "cam" else "img",
+                        isGifHint = isGifMediaHint(sourceUriString, label, extensionHint, mimeTypeHint)
                     )
                 } else {
                     com.example.data.media.ChatMediaHelper.copyUriToInternalMedia(
@@ -3041,7 +3068,7 @@ class CrewPinViewModel(
                     crewId = crewId,
                     folder = "chat",
                     sourceUriString = sourceUriString,
-                    isGifHint = mimeTypeHint.contains("gif", ignoreCase = true)
+                    isGifHint = isGifMediaHint(sourceUriString, label, extensionHint, mimeTypeHint)
                 )
             } else {
                 CrewMediaUploader.uploadCrewBinaryFile(

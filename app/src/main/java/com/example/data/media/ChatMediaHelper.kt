@@ -145,14 +145,39 @@ object ChatMediaHelper {
             }
         } ?: error("Could not read selected file")
 
-        val actualSize = file.length().takeIf { it > 0L } ?: sizeBytes
+        // Some pickers return no MIME type or file name for GIFs. Rename by content
+        // so the saved file keeps a .gif name and never falls back to a static thumbnail.
+        var finalFile = file
+        if (!safeExt.equals("gif", ignoreCase = true) && hasGifHeader(file)) {
+            val gifFile = File(file.parentFile, "${file.nameWithoutExtension}.gif")
+            if (file.renameTo(gifFile)) finalFile = gifFile
+        }
+
+        val actualSize = finalFile.length().takeIf { it > 0L } ?: sizeBytes
         ChatMediaCopyResult(
-            file = file,
-            internalUriString = Uri.fromFile(file).toString(),
+            file = finalFile,
+            internalUriString = Uri.fromFile(finalFile).toString(),
             displayName = displayName,
             sizeBytes = actualSize
         )
     }
+
+    private fun hasGifHeader(file: File): Boolean = runCatching {
+        file.inputStream().use { input ->
+            val header = ByteArray(4)
+            var read = 0
+            while (read < header.size) {
+                val count = input.read(header, read, header.size - read)
+                if (count < 0) break
+                read += count
+            }
+            read == header.size &&
+                header[0] == 'G'.code.toByte() &&
+                header[1] == 'I'.code.toByte() &&
+                header[2] == 'F'.code.toByte() &&
+                header[3] == '8'.code.toByte()
+        }
+    }.getOrDefault(false)
 
     fun readDisplayNameAndSize(context: Context, uri: Uri): Pair<String, Long> {
         var name = "Attachment"

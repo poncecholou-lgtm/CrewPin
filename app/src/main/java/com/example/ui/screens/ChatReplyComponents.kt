@@ -1,7 +1,7 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -27,9 +28,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,8 +57,8 @@ import com.example.data.media.ChatMediaHelper
 import com.example.data.media.ChatMediaType
 import com.example.data.media.parseChatAttachment
 import com.example.ui.theme.CrewTheme
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -78,13 +81,13 @@ fun buildReplyPreviewText(message: CrewMessageEntity): String {
 }
 
 /**
- * Wraps a chat message row with a smooth left-swipe gesture that triggers reply.
- * Only horizontal leftward drags move the row so LazyColumn vertical scrolling stays effortless.
+ * Wraps a chat message body with a smooth left-to-right swipe that triggers reply.
+ * Only the message body moves. Name, timestamp and reactions stay in place.
+ * Only rightward drags move the body so LazyColumn vertical scrolling stays effortless.
  */
 @Composable
 fun SwipeToReplyContainer(
     messageId: String,
-    enabled: Boolean = true,
     onSwipeReply: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
@@ -93,87 +96,84 @@ fun SwipeToReplyContainer(
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val currentOnSwipeReply by rememberUpdatedState(onSwipeReply)
 
     val triggerThresholdPx = with(density) { 56.dp.toPx() }
     val maxSwipePx = with(density) { 84.dp.toPx() }
-    val offsetX = remember(messageId) { Animatable(0f) }
+    var offsetX by remember(messageId) { mutableFloatStateOf(0f) }
+    var settleJob by remember(messageId) { mutableStateOf<Job?>(null) }
     var crossedThreshold by remember(messageId) { mutableStateOf(false) }
 
-    val progress = (abs(offsetX.value) / triggerThresholdPx).coerceIn(0f, 1f)
-    val reachedThreshold = abs(offsetX.value) >= triggerThresholdPx
+    val progress = (offsetX / triggerThresholdPx).coerceIn(0f, 1f)
+    val reachedThreshold = offsetX >= triggerThresholdPx
+
+    fun settleBack(dampingRatio: Float) {
+        settleJob?.cancel()
+        settleJob = scope.launch {
+            animate(
+                initialValue = offsetX,
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = dampingRatio,
+                    stiffness = Spring.StiffnessMedium
+                )
+            ) { value, _ ->
+                offsetX = value
+            }
+        }
+    }
 
     Box(
         modifier = modifier
-            .fillMaxWidth()
             .semantics {
-                if (enabled) {
-                    customActions = listOf(
-                        CustomAccessibilityAction("Reply") {
-                            onSwipeReply()
-                            true
-                        }
-                    )
-                }
-            }
-            .then(
-                if (enabled) {
-                    Modifier.pointerInput(messageId) {
-                        detectHorizontalDragGestures(
-                            onDragEnd = {
-                                val shouldTrigger = abs(offsetX.value) >= triggerThresholdPx
-                                crossedThreshold = false
-                                scope.launch {
-                                    offsetX.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                                            stiffness = Spring.StiffnessMedium
-                                        )
-                                    )
-                                }
-                                if (shouldTrigger) {
-                                    onSwipeReply()
-                                }
-                            },
-                            onDragCancel = {
-                                crossedThreshold = false
-                                scope.launch {
-                                    offsetX.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioNoBouncy,
-                                            stiffness = Spring.StiffnessMedium
-                                        )
-                                    )
-                                }
-                            },
-                            onHorizontalDrag = { change, dragAmount ->
-                                val current = offsetX.value
-                                // Only track leftward drags or returning back to zero from a left drag
-                                if (dragAmount < 0f || current < 0f) {
-                                    change.consume()
-                                    val resistance = if (abs(current) > triggerThresholdPx) 0.42f else 0.85f
-                                    val next = (current + dragAmount * resistance).coerceIn(-maxSwipePx, 0f)
-                                    val nowCrossed = abs(next) >= triggerThresholdPx
-                                    if (nowCrossed && !crossedThreshold) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    }
-                                    crossedThreshold = nowCrossed
-                                    scope.launch {
-                                        offsetX.snapTo(next)
-                                    }
-                                }
-                            }
-                        )
+                customActions = listOf(
+                    CustomAccessibilityAction("Reply") {
+                        currentOnSwipeReply()
+                        true
                     }
-                } else Modifier
-            )
+                )
+            }
+            .pointerInput(messageId) {
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        settleJob?.cancel()
+                    },
+                    onDragEnd = {
+                        val shouldTrigger = offsetX >= triggerThresholdPx
+                        crossedThreshold = false
+                        settleBack(Spring.DampingRatioMediumBouncy)
+                        if (shouldTrigger) {
+                            currentOnSwipeReply()
+                        }
+                    },
+                    onDragCancel = {
+                        crossedThreshold = false
+                        settleBack(Spring.DampingRatioNoBouncy)
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        val current = offsetX
+                        // Only track rightward drags or returning back to zero from a right drag
+                        if (dragAmount > 0f || current > 0f) {
+                            change.consume()
+                            val resistance = if (current > triggerThresholdPx) 0.42f else 0.85f
+                            val next = (current + dragAmount * resistance).coerceIn(0f, maxSwipePx)
+                            val nowCrossed = next >= triggerThresholdPx
+                            if (nowCrossed && !crossedThreshold) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                            crossedThreshold = nowCrossed
+                            offsetX = next
+                        }
+                    }
+                )
+            }
     ) {
-        if (offsetX.value < -2f) {
+        if (offsetX > 2f) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 8.dp)
+                    .align(Alignment.CenterStart)
+                    .padding(start = 8.dp)
+                    .wrapContentSize(align = Alignment.CenterStart, unbounded = true)
                     .graphicsLayer {
                         val scale = 0.65f + (progress * 0.4f)
                         scaleX = scale
@@ -196,9 +196,7 @@ fun SwipeToReplyContainer(
         }
 
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+            modifier = Modifier.offset { IntOffset(offsetX.roundToInt(), 0) }
         ) {
             content()
         }

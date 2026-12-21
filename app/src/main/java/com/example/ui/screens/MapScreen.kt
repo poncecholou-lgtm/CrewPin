@@ -79,6 +79,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -88,6 +89,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -313,6 +315,12 @@ fun MapScreen(
     }
 
     val mapTokens = CrewTheme.tokens
+    var sheetExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(selectedPin) {
+        if (selectedPin != null) sheetExpanded = true
+    }
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+    val mapHeroHeight = (screenHeight * 0.60f).coerceIn(320.dp, 560.dp)
 
     Box(
         modifier = modifier
@@ -333,7 +341,7 @@ fun MapScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(if (mapTokens.isSunny) 300.dp else 308.dp)
+                        .height(mapHeroHeight)
                         .background(if (mapTokens.isSunny) mapTokens.mapBg else MaterialTheme.colorScheme.surfaceContainerHigh)
                 ) {
                     InteractiveCrewMap(
@@ -598,16 +606,34 @@ fun MapScreen(
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .width(36.dp)
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(if (mapTokens.isSunny) mapTokens.border else MaterialTheme.colorScheme.outline)
-                        )
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .clickable { sheetExpanded = !sheetExpanded }
+                                .padding(vertical = 2.dp)
+                                .testTag("map_sheet_handle"),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(36.dp)
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(if (mapTokens.isSunny) mapTokens.border else MaterialTheme.colorScheme.outline)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            CrewIcon(
+                                name = "chevron-down",
+                                contentDescription = if (sheetExpanded) "Collapse map sheet" else "Expand map sheet",
+                                tint = mapTokens.muted,
+                                size = 14.dp,
+                                modifier = Modifier.rotate(if (sheetExpanded) 180f else 0f)
+                            )
+                        }
 
-                        AnimatedVisibility(visible = selectedPin != null) {
+                        AnimatedVisibility(visible = sheetExpanded && selectedPin != null) {
                             selectedPin?.let { pin ->
                                 val pinCardShape = RoundedCornerShape(if (mapTokens.isSunny) 16.dp else 12.dp)
                                 Surface(
@@ -819,7 +845,8 @@ fun MapScreen(
                             }
                         }
 
-                        // Drop a meetup pin row
+                        // Drop a meetup pin row (shown when the sheet is expanded)
+                        AnimatedVisibility(visible = sheetExpanded) {
                         Surface(
                             onClick = { openWithLocation("come") { showComeThroughDialog = true } },
                             shape = RoundedCornerShape(10.dp),
@@ -865,8 +892,10 @@ fun MapScreen(
                                 }
                             }
                         }
+                        }
 
-                        // Latest Home Safe check-in
+                        // Latest Home Safe check-in (shown when the sheet is expanded)
+                        AnimatedVisibility(visible = sheetExpanded) {
                         uiState.recentHomeSafe.firstOrNull()?.let { latest ->
                             HorizontalDivider(
                                 thickness = 1.dp,
@@ -909,42 +938,48 @@ fun MapScreen(
                                 )
                             }
                         }
-                    }
-                }
-            }
+                        }
 
-            // Our Spots section (only ONE Add Spot action)
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Our Spots",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = if (mapTokens.isSunny) FontWeight.Bold else FontWeight.SemiBold,
-                        color = mapTokens.text,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (uiState.spots.isNotEmpty()) {
-                        TextButton(
+                        // Short sheet row: Our spots count and Add spot
+                        Surface(
                             onClick = { openWithLocation("spot") { showSpotDialog = true } },
-                            modifier = Modifier.testTag("add_spot_button")
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color.Transparent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("add_spot_button")
                         ) {
-                            Text(
-                                "Add Spot",
-                                color = if (mapTokens.isSunny) mapTokens.accentText else MaterialTheme.colorScheme.onPrimaryContainer,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 2.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CrewIcon(
+                                    name = "nav-map",
+                                    contentDescription = null,
+                                    tint = mapTokens.muted,
+                                    size = 17.dp
+                                )
+                                Text(
+                                    text = "Our spots · ${uiState.spots.size} saved",
+                                    fontSize = 13.sp,
+                                    color = mapTokens.muted,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "Add spot",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = mapTokens.accentText
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            if (uiState.spots.isEmpty()) {
+            if (sheetExpanded && uiState.spots.isEmpty()) {
                 item {
                     Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                         if (mapTokens.isSunny) {
@@ -996,7 +1031,7 @@ fun MapScreen(
                                             containerColor = mapTokens.primary,
                                             contentColor = mapTokens.onPrimary
                                         ),
-                                        modifier = Modifier.testTag("add_spot_button")
+                                        modifier = Modifier
                                     ) {
                                         CrewIcon("add", contentDescription = null, tint = mapTokens.onPrimary, size = 16.dp)
                                         Spacer(modifier = Modifier.width(6.dp))
@@ -1015,7 +1050,7 @@ fun MapScreen(
                         }
                     }
                 }
-            } else {
+            } else if (sheetExpanded) {
                 items(uiState.spots, key = { it.id }) { spot ->
                     Box(
                         modifier = Modifier

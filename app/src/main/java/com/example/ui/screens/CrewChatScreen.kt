@@ -99,6 +99,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -126,6 +127,7 @@ import com.example.data.media.ChatAttachment
 import com.example.data.media.ChatMediaHelper
 import com.example.data.media.ChatMediaType
 import com.example.data.media.PendingChatUpload
+import com.example.data.media.isGifMediaHint
 import com.example.data.media.VoiceMessagePlayer
 import com.example.data.media.VoiceMessageRecorder
 import com.example.data.media.parseChatAttachment
@@ -215,6 +217,10 @@ fun CrewChatScreen(
 
     val listState = rememberLazyListState()
     val shownMessages = uiState.visibleChatMessages
+    // True while the user is at (or near) the bottom of the chat.
+    // It changes only on user scrolls, so a newly added message cannot turn it off
+    // before the auto-scroll check below runs.
+    var stickToBottom by remember { mutableStateOf(true) }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -236,6 +242,7 @@ fun CrewChatScreen(
     LaunchedEffect(uiState.activeCrew?.id) {
         replyingToMessage = null
         highlightedMessageId = null
+        stickToBottom = true
     }
 
     LaunchedEffect(highlightedMessageId) {
@@ -251,9 +258,21 @@ fun CrewChatScreen(
         }
     }
 
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            Triple(info.totalItemsCount, lastVisible, listState.isScrollInProgress)
+        }.collect { (totalCount, lastVisible, scrolling) ->
+            if (scrolling) {
+                stickToBottom = totalCount == 0 || lastVisible >= totalCount - 1
+            }
+        }
+    }
+
     LaunchedEffect(shownMessages.size, pendingUploads.size) {
         val total = shownMessages.size + pendingUploads.size
-        if (total > 0) {
+        if (total > 0 && stickToBottom) {
             listState.animateScrollToItem(total - 1)
         }
     }
@@ -624,27 +643,23 @@ fun CrewChatScreen(
                             if (showDateDivider) {
                                 ChatDateDivider(dateLabel = dayLabel)
                             }
-                            SwipeToReplyContainer(
-                                messageId = msg.id,
-                                enabled = msg.chatKind == ChatKind.TEXT,
-                                onSwipeReply = {
-                                    focusManager.clearFocus()
-                                    expandedReactionMsgId = null
-                                    replyingToMessage = msg
-                                }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        color = if (isHighlighted) tokens.primary.copy(alpha = 0.14f)
+                                        else Color.Transparent,
+                                        shape = RoundedCornerShape(16.dp)
+                                    )
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(
-                                            if (isHighlighted) tokens.primary.copy(alpha = 0.14f)
-                                            else Color.Transparent
-                                        )
-                                ) {
-                                    DiscordMessageRow(
+                                DiscordMessageRow(
                                         message = msg,
                                         attachment = attachment,
+                                        onSwipeReply = {
+                                            focusManager.clearFocus()
+                                            expandedReactionMsgId = null
+                                            replyingToMessage = msg
+                                        },
                                         isMe = isMe,
                                         avatarPhotoUri = uiState.resolveMemberPhotoUrl(msg.userId, msg.senderName),
                                         avatarDefaultChoice = uiState.resolveMemberAvatarChoice(msg.userId, msg.senderName),
@@ -719,7 +734,6 @@ fun CrewChatScreen(
                                             voicePlayer.toggle(context, voiceAtt.uriString, scope)
                                         }
                                     )
-                                }
                             }
                         }
                     }
@@ -1801,6 +1815,7 @@ private fun ChatDateDivider(dateLabel: String) {
 private fun DiscordMessageRow(
     message: CrewMessageEntity,
     attachment: ChatAttachment?,
+    onSwipeReply: () -> Unit,
     isMe: Boolean,
     avatarPhotoUri: String?,
     avatarDefaultChoice: String = "",
@@ -1961,6 +1976,10 @@ private fun DiscordMessageRow(
                 )
             }
 
+            SwipeToReplyContainer(
+                messageId = message.id,
+                onSwipeReply = onSwipeReply
+            ) {
             when (attachment?.type) {
                 ChatMediaType.IMAGE, ChatMediaType.CAMERA -> {
                     Surface(
@@ -1974,7 +1993,7 @@ private fun DiscordMessageRow(
                             CrewAsyncImage(
                                 model = attachment.uriString,
                                 thumbnailModel = attachment.thumbUriString,
-                                useThumbnailForDisplay = !attachment.uriString.lowercase().contains(".gif"),
+                                useThumbnailForDisplay = !isGifMediaHint(attachment.uriString, attachment.label),
                                 contentDescription = attachment.label,
                                 contentScale = ContentScale.Crop,
                                 aspectRatio = 190f / 110f,
@@ -2183,6 +2202,7 @@ private fun DiscordMessageRow(
                     }
                 }
             }
+            }
 
             if (message.reactions.isNotEmpty()) {
                 ChatReactionsRow(
@@ -2297,12 +2317,16 @@ private fun DiscordMessageRow(
                 }
             }
 
+            SwipeToReplyContainer(
+                messageId = message.id,
+                onSwipeReply = onSwipeReply
+            ) {
             when (attachment?.type) {
                 ChatMediaType.IMAGE, ChatMediaType.CAMERA -> {
                     CrewAsyncImage(
                         model = attachment.uriString,
                         thumbnailModel = attachment.thumbUriString,
-                        useThumbnailForDisplay = !attachment.uriString.lowercase().contains(".gif"),
+                        useThumbnailForDisplay = !isGifMediaHint(attachment.uriString, attachment.label),
                         contentDescription = attachment.label,
                         contentScale = ContentScale.Crop,
                         aspectRatio = 4f / 3f,
@@ -2486,6 +2510,7 @@ private fun DiscordMessageRow(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
+            }
             }
 
             ChatReactionsRow(

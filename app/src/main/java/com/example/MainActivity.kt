@@ -8,10 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +41,7 @@ import com.example.data.repository.GuestCrewPinStore
 import com.example.ui.CrewPinApp
 import com.example.ui.CrewPinViewModel
 import com.example.ui.screens.CrewAuthScreen
+import com.example.ui.screens.CrewLoadingSkeleton
 import com.example.ui.screens.ProfileSetupScreen
 import com.example.ui.theme.MidnightTokens
 import com.example.ui.theme.SunnyTokens
@@ -205,14 +203,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 when {
                                     signedInUiState.isLoading -> {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(MaterialTheme.colorScheme.background),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                                        }
+                                        CrewLoadingSkeleton(modifier = Modifier.fillMaxSize())
                                     }
                                     signedInUiState.needsProfileSetup -> {
                                         ProfileSetupScreen(

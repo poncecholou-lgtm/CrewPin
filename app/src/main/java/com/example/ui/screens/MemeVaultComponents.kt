@@ -77,6 +77,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.example.data.local.InsideJokeEntity
 import com.example.data.media.ChatMediaHelper
+import com.example.data.media.isGifMediaHint
 import com.example.data.media.normalizeDirectGifOrMediaUrl
 import com.example.ui.components.CrewAsyncImage
 import com.example.ui.theme.BadgeTextStyle
@@ -325,7 +326,7 @@ fun MemeCard(
                     }
 
                     MemeMediaKind.PHOTO, MemeMediaKind.GIF -> {
-                        val isGif = parsed.kind == MemeMediaKind.GIF || parsed.mediaValue.lowercase().contains(".gif")
+                        val isGif = parsed.kind == MemeMediaKind.GIF || isGifMediaHint(parsed.mediaValue)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -335,7 +336,7 @@ fun MemeCard(
                             MemeMediaImage(
                                 uriString = parsed.mediaValue,
                                 thumbnailModel = meme.thumbUri,
-                                useThumbnailForDisplay = !isGif,
+                                useThumbnailForDisplay = true,
                                 isGif = isGif,
                                 contentDescription = meme.title,
                                 aspectRatio = null,
@@ -523,7 +524,7 @@ fun MemeCard(
                     }
 
                     MemeMediaKind.PHOTO, MemeMediaKind.GIF -> {
-                        val isGif = parsed.kind == MemeMediaKind.GIF || parsed.mediaValue.lowercase().contains(".gif")
+                        val isGif = parsed.kind == MemeMediaKind.GIF || isGifMediaHint(parsed.mediaValue)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -533,7 +534,7 @@ fun MemeCard(
                             MemeMediaImage(
                                 uriString = parsed.mediaValue,
                                 thumbnailModel = meme.thumbUri,
-                                useThumbnailForDisplay = !isGif,
+                                useThumbnailForDisplay = true,
                                 isGif = isGif,
                                 contentDescription = meme.title,
                                 aspectRatio = 4f / 3f,
@@ -650,7 +651,7 @@ fun MemeCard(
             ) {
                 MemeMediaImage(
                     uriString = fullUri,
-                    isGif = parsed.kind == MemeMediaKind.GIF || fullUri.lowercase().contains(".gif"),
+                    isGif = parsed.kind == MemeMediaKind.GIF || isGifMediaHint(fullUri),
                     contentDescription = meme.title,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxWidth()
@@ -746,7 +747,7 @@ fun AddMemeDialog(
                 val targetUri = copied.getOrNull()?.internalUriString ?: uri.toString()
                 pickedMediaUri = targetUri
                 uploadError = null
-                if (isGifMime) modeIndex = 2
+                if (isGifMime || isGifMediaHint(targetUri)) modeIndex = 2
             }
         }
     }
@@ -996,7 +997,7 @@ fun AddMemeDialog(
                             ) {
                                 MemeMediaImage(
                                     uriString = uri,
-                                    isGif = uri.lowercase().contains(".gif"),
+                                    isGif = isGifMediaHint(uri),
                                     contentDescription = "Selected meme preview",
                                     aspectRatio = 4f / 3f,
                                     shape = RoundedCornerShape(12.dp),

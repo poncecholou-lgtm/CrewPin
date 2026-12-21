@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
@@ -81,6 +83,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -121,6 +124,7 @@ fun CrewScreen(
     var showCrewMenu by remember { mutableStateOf(false) }
     var showAdminDialog by remember { mutableStateOf(false) }
     var showBingoDialog by remember { mutableStateOf(false) }
+    var showPickDialog by remember { mutableStateOf(false) }
     var showBillDialog by remember { mutableStateOf(false) }
     var showRecapDialog by remember { mutableStateOf(false) }
     var heldMemberTarget by remember { mutableStateOf<MemberProfileTarget?>(null) }
@@ -548,7 +552,7 @@ fun CrewScreen(
                 }
             }
 
-            // Three clean feature rows: Hangout bingo, Split a bill, Crew recap
+            // Clean feature rows: Hangout bingo, Pick for us, Split a bill, Crew recap
             item {
                 val rowTokens = CrewTheme.tokens
                 Surface(
@@ -565,6 +569,15 @@ fun CrewScreen(
                             tileIndex = 0,
                             testTag = "open_bingo_row",
                             onClick = { showBingoDialog = true }
+                        )
+                        HorizontalDivider(color = rowTokens.borderSubtle)
+                        CrewFeatureRow(
+                            icon = Icons.Default.Casino,
+                            title = "Pick for us",
+                            subtitle = "Spin the wheel for the crew",
+                            tileIndex = 2,
+                            testTag = "open_pick_wheel_row",
+                            onClick = { showPickDialog = true }
                         )
                         HorizontalDivider(color = rowTokens.borderSubtle)
                         CrewFeatureRow(
@@ -644,13 +657,52 @@ fun CrewScreen(
         )
     }
 
+    if (showPickDialog) {
+        CrewPickForUsDialog(onDismiss = { showPickDialog = false })
+    }
+
     if (showBillDialog) {
-        AlertDialog(
-            onDismissRequest = { showBillDialog = false },
-            title = { Text("Split a bill") },
-            text = {
+        val tokens = CrewTheme.tokens
+        CrewCenteredDialog(
+            onDismiss = { showBillDialog = false },
+            testTag = "split_bill_dialog"
+        ) { dismiss ->
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(tokens.tileMint.background),
+                contentAlignment = Alignment.Center
+            ) {
+                CrewIcon(
+                    name = "bills",
+                    contentDescription = null,
+                    tint = tokens.tileMint.content,
+                    size = 24.dp
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Split a bill",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = tokens.text
+            )
+            if (uiState.expenses.isEmpty() && uiState.settlements.isEmpty()) {
+                Text(
+                    text = "No bills logged yet. Add the first one.",
+                    fontSize = 13.sp,
+                    color = tokens.muted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 16.dp)
+                )
+            } else {
                 Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                        .padding(top = 10.dp, bottom = 14.dp)
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (uiState.settlements.isNotEmpty()) {
@@ -658,53 +710,59 @@ fun CrewScreen(
                             Text(
                                 text = "${t.fromName} → ${t.toName}: ${formatMoney(t.amount, uiState.settings.currencySymbol)}",
                                 style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.text
                             )
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        HorizontalDivider(color = tokens.borderSubtle)
                     }
-                    if (uiState.expenses.isEmpty()) {
-                        Text(
-                            text = "No bills logged yet.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        uiState.expenses.forEach { exp ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(exp.title, style = MaterialTheme.typography.bodyMedium)
-                                    Text(
-                                        text = "${exp.paidBy} paid ${formatMoney(exp.amount, uiState.settings.currencySymbol)}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                IconButton(onClick = { viewModel.deleteExpense(exp.id) }) {
-                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete expense", modifier = Modifier.size(18.dp))
-                                }
+                    uiState.expenses.forEach { exp ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(exp.title, style = MaterialTheme.typography.bodyMedium, color = tokens.text)
+                                Text(
+                                    text = "${exp.paidBy} paid ${formatMoney(exp.amount, uiState.settings.currencySymbol)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.muted
+                                )
+                            }
+                            IconButton(onClick = { viewModel.deleteExpense(exp.id) }) {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteOutline,
+                                    contentDescription = "Delete expense",
+                                    tint = tokens.muted,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }
                 }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showBillDialog = false
-                        showExpenseDialog = true
-                    }
-                ) {
-                    Text("Log bill")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showBillDialog = false }) { Text("Close") }
             }
-        )
+            Button(
+                onClick = {
+                    showBillDialog = false
+                    showExpenseDialog = true
+                },
+                shape = RoundedCornerShape(22.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = tokens.primary,
+                    contentColor = tokens.onPrimary
+                ),
+                contentPadding = PaddingValues(vertical = 11.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Log bill", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+            TextButton(
+                onClick = dismiss,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Close", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = tokens.accentText)
+            }
+        }
     }
 
     if (showRecapDialog) {
@@ -1054,37 +1112,123 @@ private fun AddFriendDialog(
 ) {
     var name by remember { mutableStateOf("") }
     var nick by remember { mutableStateOf("") }
-    var emoji by remember { mutableStateOf("😄") }
+    var emoji by remember { mutableStateOf("😎") }
     var role by remember { mutableStateOf("Crew") }
-    var colorIdx by remember { mutableIntStateOf(defaultColor) }
+    val colorIdx = remember { defaultColor }
+    val tokens = CrewTheme.tokens
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add Friend") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = nick, onValueChange = { nick = it }, label = { Text("Nickname (Optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("😄", "🤩", "🍕", "🎧", "🚗", "📸", "😴", "🦉").forEach { e ->
-                        FilterChip(selected = emoji == e, onClick = { emoji = e }, label = { Text(e) })
-                    }
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Crew", "Driver", "Foodie", "DJ", "Photographer", "Always Late").forEach { r ->
-                        FilterChip(selected = role == r, onClick = { role = r }, label = { Text(r) })
-                    }
+    CrewSheetDialog(
+        onDismiss = onDismiss,
+        testTag = "add_friend_sheet"
+    ) { dismiss ->
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            CrewSheetDragHandle(modifier = Modifier.padding(bottom = 12.dp))
+        }
+        Text(
+            text = "Add a friend",
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = tokens.text
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        CrewFormField(
+            label = "Name",
+            value = name,
+            onValueChange = { name = it }
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        CrewFormField(
+            label = "Nickname (optional)",
+            value = nick,
+            onValueChange = { nick = it },
+            placeholder = "What do you call them?"
+        )
+        Text(
+            text = "Pick an emoji",
+            fontSize = 12.sp,
+            color = tokens.muted,
+            modifier = Modifier.padding(top = 12.dp, bottom = 6.dp)
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf("😎", "🤩", "🍕", "🎧", "🚗", "📸", "😴", "🦉").forEach { e ->
+                val selected = emoji == e
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (selected) tokens.softAccent else tokens.background)
+                        .border(
+                            1.dp,
+                            if (selected) tokens.primary else tokens.border,
+                            RoundedCornerShape(10.dp)
+                        )
+                        .clickable { emoji = e },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(text = e, fontSize = 18.sp)
                 }
             }
-        },
-        confirmButton = {
-            Button(onClick = { onSave(name, nick, emoji, role, colorIdx) }, enabled = name.isNotBlank()) { Text("Add") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
+        }
+        Text(
+            text = "Tag",
+            fontSize = 12.sp,
+            color = tokens.muted,
+            modifier = Modifier.padding(top = 12.dp, bottom = 6.dp)
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf("Crew", "Driver", "Foodie", "DJ", "Photographer", "Always late").forEach { r ->
+                val selected = role == r
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (selected) tokens.softAccent else tokens.card)
+                        .border(
+                            1.dp,
+                            if (selected) tokens.softAccent else tokens.border,
+                            RoundedCornerShape(16.dp)
+                        )
+                        .clickable { role = r }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = r,
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) tokens.accentText else tokens.muted
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        Button(
+            onClick = { onSave(name, nick, emoji, role, colorIdx) },
+            enabled = name.isNotBlank(),
+            shape = RoundedCornerShape(22.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = tokens.primary,
+                contentColor = tokens.onPrimary
+            ),
+            contentPadding = PaddingValues(vertical = 11.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Add", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        }
+        TextButton(
+            onClick = dismiss,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Cancel", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = tokens.accentText)
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

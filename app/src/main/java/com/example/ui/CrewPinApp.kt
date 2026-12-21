@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -426,35 +427,49 @@ fun CrewPinApp(
                             .padding(horizontal = 16.dp, vertical = 6.dp)
                             .testTag("new_look_banner"),
                         shape = RoundedCornerShape(16.dp),
-                        color = tokens.softAccent,
-                        border = BorderStroke(1.dp, tokens.primary.copy(alpha = 0.25f))
+                        color = tokens.softAccent
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                text = "We have a new look. Prefer the dark one?",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = tokens.text
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "We have a new look",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = tokens.accentText
+                                )
+                                Text(
+                                    text = "Prefer the dark one?",
+                                    fontSize = 12.sp,
+                                    color = tokens.accentText
+                                )
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Button(
                                     onClick = { viewModel.keepSunnyFromBanner() },
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(22.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = tokens.primary,
                                         contentColor = tokens.onPrimary
                                     ),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
                                     modifier = Modifier
                                         .weight(1f)
+                                        .height(40.dp)
                                         .testTag("banner_keep_sunny_button")
                                 ) {
-                                    Text("Keep Sunny", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        text = "Keep Sunny",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
                                 OutlinedButton(
                                     onClick = {
@@ -465,18 +480,25 @@ fun CrewPinApp(
                                         }
                                         transitionController.requestThemeChange(false, origin)
                                     },
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, tokens.primary),
+                                    shape = RoundedCornerShape(22.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = tokens.card,
+                                        contentColor = tokens.text
+                                    ),
+                                    border = BorderStroke(1.dp, tokens.primary.copy(alpha = 0.25f)),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
                                     modifier = Modifier
                                         .weight(1f)
+                                        .height(40.dp)
                                         .onGloballyPositioned { switchBtnCoords = it }
                                         .testTag("banner_switch_midnight_button")
                                 ) {
                                     Text(
-                                        text = "Switch to Midnight",
-                                        color = tokens.accentText,
+                                        text = "Use Midnight",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        softWrap = false
                                     )
                                 }
                             }

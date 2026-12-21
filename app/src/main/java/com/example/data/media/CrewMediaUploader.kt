@@ -34,6 +34,18 @@ const val IMAGE_JPEG_QUALITY = 80
 const val THUMB_MAX_LONG_SIDE_PX = 400
 const val THUMB_JPEG_QUALITY = 75
 
+/**
+ * True when any hint (URI, URL, file name, label, or MIME type) points to a GIF.
+ * Use this before choosing a static thumbnail so animated GIFs always load their full file.
+ */
+fun isGifMediaHint(vararg hints: String?): Boolean = hints.any { raw ->
+    val value = raw?.trim()?.lowercase(Locale.ROOT) ?: return@any false
+    value.contains(".gif") ||
+        value.contains("image/gif") ||
+        value.contains("format=gif") ||
+        value == "gif"
+}
+
 data class UploadedMediaUrls(
     val downloadUrl: String,
     val thumbUrl: String?,
@@ -262,7 +274,7 @@ object CrewMediaUploader {
                 rawBytes[1] == 'I'.code.toByte() &&
                 rawBytes[2] == 'F'.code.toByte() &&
                 rawBytes[3] == '8'.code.toByte()
-            val isGif = isGifHint || mime.contains("gif", ignoreCase = true) || hasGifHeader || uriString.lowercase(Locale.ROOT).endsWith(".gif")
+            val isGif = isGifHint || mime.contains("gif", ignoreCase = true) || hasGifHeader || isGifMediaHint(uriString)
 
             if (isGif) {
                 val thumbBytes = runCatching {

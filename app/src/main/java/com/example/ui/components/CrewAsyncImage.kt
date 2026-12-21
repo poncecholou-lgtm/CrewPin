@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +50,7 @@ import coil.compose.SubcomposeAsyncImageContent
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.data.media.isDeviceLocalUri
+import com.example.data.media.isGifMediaHint
 import com.example.data.media.isValidFirebaseDownloadUrl
 import java.io.File
 
@@ -83,12 +85,15 @@ fun CrewAsyncImage(
 
     val primaryModel = model?.trim().orEmpty()
     val thumb = thumbnailModel?.trim()?.takeIf { it.isNotBlank() && it != primaryModel }
-    val activeUri = remember(primaryModel, thumb, useThumbnailForDisplay, fellBackFromThumb) {
+    // GIFs must always use the full animated file, never the static first-frame thumbnail.
+    val allowThumbnail = useThumbnailForDisplay && !isGifMediaHint(primaryModel)
+    val activeUri = remember(primaryModel, thumb, allowThumbnail, fellBackFromThumb) {
         when {
-            useThumbnailForDisplay && !fellBackFromThumb && thumb != null -> thumb
+            allowThumbnail && !fellBackFromThumb && thumb != null -> thumb
             else -> primaryModel
         }
     }
+    val canFallBackFromThumb = allowThumbnail && !fellBackFromThumb && thumb != null && primaryModel.isNotBlank()
 
     val containerModifier = modifier
         .then(if (aspectRatio != null && aspectRatio > 0f) Modifier.aspectRatio(aspectRatio) else Modifier)
@@ -106,26 +111,29 @@ fun CrewAsyncImage(
     }
 
     if (isMissingLocalFile) {
-        if (useThumbnailForDisplay && !fellBackFromThumb && thumb != null && activeUri == thumb && primaryModel.isNotBlank()) {
-            fellBackFromThumb = true
-        } else {
-            Log.w(
-                TAG,
-                "Broken/unreadable media uri='$activeUri' isLocal=${isDeviceLocalUri(activeUri)} hasTokenUrl=${isValidFirebaseDownloadUrl(activeUri)} desc='$contentDescription'"
-            )
-            CrewImageErrorState(
-                modifier = containerModifier,
-                shape = shape,
-                showRetryText = showRetryText,
-                compactFallback = compactFallback,
-                errorTag = errorTag,
-                onRetry = {
-                    fellBackFromThumb = false
-                    retryTrigger += 1
-                }
-            )
+        if (canFallBackFromThumb) {
+            LaunchedEffect(activeUri, retryTrigger) { fellBackFromThumb = true }
+            Box(modifier = containerModifier) {
+                CrewImageSkeleton(modifier = Modifier.fillMaxSize())
+            }
             return
         }
+        Log.w(
+            TAG,
+            "Broken/unreadable media uri='$activeUri' isLocal=${isDeviceLocalUri(activeUri)} hasTokenUrl=${isValidFirebaseDownloadUrl(activeUri)} desc='$contentDescription'"
+        )
+        CrewImageErrorState(
+            modifier = containerModifier,
+            shape = shape,
+            showRetryText = showRetryText,
+            compactFallback = compactFallback,
+            errorTag = errorTag,
+            onRetry = {
+                fellBackFromThumb = false
+                retryTrigger += 1
+            }
+        )
+        return
     }
 
     val imageRequest = remember(activeUri, retryTrigger, context) {
@@ -163,8 +171,8 @@ fun CrewAsyncImage(
                     "Image load failed http=${httpCode ?: "n/a"} uri='$activeUri' hasTokenUrl=${isValidFirebaseDownloadUrl(activeUri)} isLocal=${isDeviceLocalUri(activeUri)} desc='$contentDescription' err=${throwable.javaClass.simpleName}: ${throwable.message}",
                     throwable
                 )
-                if (useThumbnailForDisplay && !fellBackFromThumb && thumb != null && activeUri == thumb && primaryModel.isNotBlank()) {
-                    fellBackFromThumb = true
+                if (canFallBackFromThumb) {
+                    LaunchedEffect(activeUri, retryTrigger) { fellBackFromThumb = true }
                     CrewImageSkeleton(modifier = Modifier.fillMaxSize())
                 } else {
                     CrewImageErrorState(
