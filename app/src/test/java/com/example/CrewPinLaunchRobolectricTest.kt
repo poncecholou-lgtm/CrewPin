@@ -42,6 +42,8 @@ class CrewPinLaunchRobolectricTest {
     @Test
     fun appLaunchesWithoutFirebaseAndGuestModeNavigatesAllTabs() {
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("early_dev_notice_got_it_button").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("guest_mode_button").performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
@@ -155,14 +157,19 @@ class CrewPinLaunchRobolectricTest {
 
         composeRule.onNodeWithTag("nav_hangout").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("live_stream_room_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("live_stream_toggle_button").assertIsDisplayed()
         composeRule.onNodeWithTag("search_real_music_button").assertIsDisplayed()
         composeRule.onNodeWithTag("upload_song_button").assertIsDisplayed()
         composeRule.onNodeWithTag("share_playlist_chat_button").assertIsDisplayed()
         composeRule.onNodeWithTag("share_soundtrip_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("chill_music_section").assertIsDisplayed()
-        composeRule.onNodeWithTag("hangout_lazy_column").performScrollToNode(hasTestTag("live_stream_room_card"))
-        composeRule.onNodeWithTag("live_stream_room_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("live_stream_toggle_button").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("hangout_tab_my_library").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("music_taste_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("spotify_library_section").assertIsDisplayed()
+        composeRule.onNodeWithTag("hangout_lazy_column").performScrollToNode(hasTestTag("youtube_library_section"))
+        composeRule.onNodeWithTag("youtube_library_section").assertIsDisplayed()
 
         composeRule.onNodeWithTag("nav_crew").performClick()
         composeRule.waitForIdle()
@@ -211,10 +218,9 @@ class CrewPinLaunchRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("organized_settings_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_search_input").assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_bg_color_row").assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_accent_color_row").assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_ui_size_row").assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_navigation_row").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("settings_appearance_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_ui_size_row").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_navigation_row").performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("navigation_customizer_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("save_navigation_button").assertIsDisplayed()

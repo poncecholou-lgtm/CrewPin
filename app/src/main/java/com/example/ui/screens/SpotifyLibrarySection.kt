@@ -341,7 +341,7 @@ fun SpotifyLibrarySection(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "Spotify blocked this request",
+                            text = "Spotify library is invite-only",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
@@ -353,19 +353,11 @@ fun SpotifyLibrarySection(
                             color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "Invite-only right now: ask the CrewPin owner to add your Spotify email under Users & Access in the Spotify Developer Dashboard (limit: 5 users).",
+                            text = "Spotify Dev Mode limits personal library access to 5 allowlisted emails. Soundtrip 30s previews & YouTube playback work normally without connecting.",
                             fontSize = 11.sp,
                             lineHeight = 15.sp,
                             color = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.primary
                         )
-                        if (spotifyState.clientIdPreview.isNotBlank()) {
-                            Text(
-                                text = "Active App Client ID: ${spotifyState.clientIdPreview} (make sure your signed-in Spotify email is in Users & Access for this exact app, and rebuild if you changed SPOTIFY_CLIENT_ID).",
-                                fontSize = 11.sp,
-                                lineHeight = 15.sp,
-                                color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -516,7 +508,7 @@ private fun SpotifyConnectPromptCard(
                         color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "See your recently played, top tracks, top artists, liked songs, and playlists right here.",
+                        text = "View your top tracks, artists, and playlists. 30s previews & YouTube always work in Soundtrip without login.",
                         fontSize = 12.sp,
                         color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -528,11 +520,11 @@ private fun SpotifyConnectPromptCard(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Invite-only access: ask the CrewPin owner to add your Spotify email to the allowlist before connecting (Spotify limits Development Mode apps to 5 users).",
+                    text = "Invite-only (up to 5 allowlisted emails in Spotify Dev Mode).",
                     fontSize = 11.sp,
-                    lineHeight = 16.sp,
+                    lineHeight = 15.sp,
                     color = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
             Button(

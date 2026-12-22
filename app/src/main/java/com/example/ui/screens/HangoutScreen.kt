@@ -170,7 +170,7 @@ fun HangoutScreen(
     }
 
     var tabIndex by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Soundtrip", "Movies", "Polls")
+    val tabs = listOf("Soundtrip", "My Library", "Movies", "Polls")
 
     var showTrackDialog by remember { mutableStateOf(false) }
     var showUploadSongDialog by remember { mutableStateOf(false) }
@@ -187,11 +187,16 @@ fun HangoutScreen(
         viewModel.onNowPlayingChangedRemotely(uiState.nowPlaying, context)
     }
 
-    LaunchedEffect(tabIndex, spotifyAuthState.isConnected) {
-        if (tabIndex == 0) {
-            viewModel.loadTopHits()
-            if (spotifyAuthState.isConnected) {
-                viewModel.refreshSpotifyLibrary()
+    LaunchedEffect(tabIndex, spotifyAuthState.isConnected, youTubeAuthState.isConnected) {
+        when (tabIndex) {
+            0 -> viewModel.loadTopHits()
+            1 -> {
+                if (spotifyAuthState.isConnected) {
+                    viewModel.refreshSpotifyLibrary()
+                }
+                if (youTubeAuthState.isConnected) {
+                    viewModel.refreshYouTubeLibrary()
+                }
             }
         }
     }
@@ -212,6 +217,7 @@ fun HangoutScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
                             .padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(20.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -223,7 +229,7 @@ fun HangoutScreen(
                                     .width(IntrinsicSize.Max)
                                     .minimumInteractiveComponentSize()
                                     .clickable { tabIndex = idx }
-                                    .testTag("hangout_tab_${label.lowercase()}"),
+                                    .testTag("hangout_tab_${label.lowercase().replace(" ", "_")}"),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Text(
@@ -255,8 +261,16 @@ fun HangoutScreen(
                         Tab(
                             selected = tabIndex == idx,
                             onClick = { tabIndex = idx },
-                            text = { Text(label, maxLines = 1, fontWeight = FontWeight.SemiBold) },
-                            modifier = Modifier.testTag("hangout_tab_${label.lowercase()}")
+                            text = {
+                                Text(
+                                    label,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            },
+                            modifier = Modifier.testTag("hangout_tab_${label.lowercase().replace(" ", "_")}")
                         )
                     }
                 }
@@ -271,56 +285,57 @@ fun HangoutScreen(
             ) {
                 when (tabIndex) {
                     0 -> {
-                        // In-development notice for Music / Soundtrip
+                        // 1. Lead Crew-First with unified Live Crew Stream & Now Playing Deck
                         item {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("music_in_development_banner"),
-                                shape = RoundedCornerShape(tokens.cardRadius),
-                                color = if (tokens.isSunny) tokens.softAccent else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (tokens.isSunny) tokens.borderSubtle else MaterialTheme.colorScheme.outlineVariant
-                                )
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.Top,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Info,
-                                        contentDescription = "Music in development notice",
-                                        tint = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier
-                                            .padding(top = 1.dp)
-                                            .size(18.dp)
-                                    )
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        Text(
-                                            text = "Music (still in development)",
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
+                            val nowPlaying = uiState.nowPlaying
+                            val nowPlayingArt = nowPlaying?.let { np ->
+                                trackMediaCache[trackCacheKey(np.title, np.artist)]?.artworkUrl
+                            }
+                            LiveStreamRoomCard(
+                                nowPlaying = nowPlaying,
+                                artworkUrl = nowPlayingArt,
+                                liveState = liveStreamState,
+                                audioState = audioState,
+                                queueSize = uiState.jamTracks.size,
+                                onToggleTuneIn = { enabled -> viewModel.toggleLiveStreamSync(enabled, context) },
+                                onToggleAutoPlay = { enabled -> viewModel.setAutoPlayQueue(enabled) },
+                                onNextTrack = { viewModel.playNextLiveTrack(context) },
+                                onGoLiveClick = { showGoLiveDialog = true },
+                                onToggleAudio = nowPlaying?.let { np -> { viewModel.toggleJamPreview(np, context) } },
+                                onStop = nowPlaying?.let {
+                                    {
+                                        viewModel.stopAudioPreview()
+                                        viewModel.stopJamTrack()
+                                    }
+                                },
+                                onOpenSpotify = nowPlaying?.let { np ->
+                                    {
+                                        CrewShareHelper.openExternalUrl(
+                                            context,
+                                            CrewShareHelper.spotifyLinkForTrack(np.title, np.artist, np.linkUrl)
                                         )
-                                        Text(
-                                            text = "Spotify library stats, live listening sync, and track previews are still being improved. Some songs may not have previews yet, and features may change as we build.",
-                                            fontSize = 12.sp,
-                                            lineHeight = 16.sp,
-                                            color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                },
+                                onOpenYouTube = nowPlaying?.let { np ->
+                                    {
+                                        CrewShareHelper.openExternalUrl(
+                                            context,
+                                            CrewShareHelper.youtubeLinkForTrack(np.title, np.artist, np.linkUrl)
+                                        )
+                                    }
+                                },
+                                onOpenYtMusic = nowPlaying?.let { np ->
+                                    {
+                                        CrewShareHelper.openExternalUrl(
+                                            context,
+                                            CrewShareHelper.youtubeMusicLinkForTrack(np.title, np.artist)
                                         )
                                     }
                                 }
-                            }
+                            )
                         }
 
-                        // Real Music Search, Upload & Share Playlist Quick Actions (right at the top)
+                        // 2. Crew Queue Quick Actions (Search, Upload, and single Share row)
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (tokens.isSunny) {
@@ -392,6 +407,63 @@ fun HangoutScreen(
                                             }
                                         }
                                     }
+
+                                    if (uiState.jamTracks.isNotEmpty()) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(20.dp),
+                                                color = tokens.softAccent,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .minimumInteractiveComponentSize()
+                                                    .height(40.dp)
+                                                    .clip(RoundedCornerShape(20.dp))
+                                                    .clickable { viewModel.sharePlaylistToChat() }
+                                                    .testTag("share_playlist_chat_button")
+                                            ) {
+                                                Row(
+                                                    horizontalArrangement = Arrangement.Center,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.fillMaxSize()
+                                                ) {
+                                                    CrewIcon(name = "nav-chat", contentDescription = null, tint = tokens.accentText, size = 15.dp)
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text("Post to Chat", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = tokens.accentText, maxLines = 1)
+                                                }
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(20.dp),
+                                                color = tokens.card,
+                                                border = BorderStroke(1.dp, tokens.border),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .minimumInteractiveComponentSize()
+                                                    .height(40.dp)
+                                                    .clip(RoundedCornerShape(20.dp))
+                                                    .clickable {
+                                                        CrewShareHelper.shareText(
+                                                            context,
+                                                            "${uiState.settings.crewName} Soundtrip",
+                                                            CrewShareHelper.formatSoundtripShareText(uiState.settings.crewName, uiState.jamTracks)
+                                                        )
+                                                    }
+                                                    .testTag("share_soundtrip_button")
+                                            ) {
+                                                Row(
+                                                    horizontalArrangement = Arrangement.Center,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.fillMaxSize()
+                                                ) {
+                                                    CrewIcon(name = "share", contentDescription = null, tint = tokens.text, size = 15.dp)
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text("Share", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = tokens.text, maxLines = 1)
+                                                }
+                                            }
+                                        }
+                                    }
                                 } else {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -423,260 +495,49 @@ fun HangoutScreen(
                                             Text("Upload Song", maxLines = 1)
                                         }
                                     }
-                                }
 
-                                if (!tokens.isSunny && uiState.jamTracks.isNotEmpty()) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        FilledTonalButton(
-                                            onClick = { viewModel.sharePlaylistToChat() },
-                                            colors = ButtonDefaults.filledTonalButtonColors(
-                                                containerColor = ElectricSky.copy(alpha = 0.20f),
-                                                contentColor = ElectricSky
-                                            ),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("share_playlist_chat_button")
-                                        ) {
-                                            Icon(Icons.Default.Forum, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Post to Chat", maxLines = 1)
-                                        }
-                                        OutlinedButton(
-                                            onClick = {
-                                                CrewShareHelper.shareText(
-                                                    context,
-                                                    "${uiState.settings.crewName} Soundtrip",
-                                                    CrewShareHelper.formatSoundtripShareText(uiState.settings.crewName, uiState.jamTracks)
-                                                )
-                                            },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("share_soundtrip_button")
-                                        ) {
-                                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Share Soundtrip", maxLines = 1)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Connected Spotify Library (Recently Played, Top Tracks, Top Artists, Liked Songs, Playlists)
-                        item {
-                            SpotifyLibrarySection(
-                                spotifyState = spotifyAuthState,
-                                audioState = audioState,
-                                onConnectSpotify = { viewModel.connectSpotifyWithAuth(context) },
-                                onRefresh = { viewModel.refreshSpotifyLibrary(force = true) },
-                                onSelectTimeRange = { range -> viewModel.setSpotifyTopTimeRange(range) },
-                                onPlayTrack = { track -> viewModel.toggleTrackPreview(track) },
-                                onAddTrackToQueue = { track ->
-                                    viewModel.cacheTrackMetadata(track.title, track.artist, track)
-                                    viewModel.addJamTrack(
-                                        title = track.title,
-                                        artist = track.artist,
-                                        mood = "Spotify",
-                                        linkUrl = track.openSpotifyUrl,
-                                        addedBy = uiState.settings.myName
-                                    )
-                                },
-                                onOpenExternalUrl = { url ->
-                                    CrewShareHelper.openExternalUrl(context, url)
-                                }
-                            )
-                        }
-
-                        // Connected YouTube Library (Playlists, Liked Videos, Subscriptions)
-                        item {
-                            YouTubeLibrarySection(
-                                youtubeState = youTubeAuthState,
-                                onConnectYouTube = startYouTubeOAuth,
-                                onRefresh = {
-                                    if (youTubeAuthState.isConnected) {
-                                        viewModel.refreshYouTubeLibrary(force = true)
-                                    } else {
-                                        startYouTubeOAuth()
-                                    }
-                                },
-                                onAddVideoToQueue = { video ->
-                                    viewModel.addJamTrack(
-                                        title = video.title,
-                                        artist = video.channelTitle,
-                                        mood = "YouTube",
-                                        linkUrl = video.videoUrl,
-                                        addedBy = uiState.settings.myName
-                                    )
-                                },
-                                onOpenExternalUrl = { url ->
-                                    CrewShareHelper.openExternalUrl(context, url)
-                                }
-                            )
-                        }
-
-                        // Real-Time Live Listening Room (Sync & stream what your crew is playing)
-                        item {
-                            LiveStreamRoomCard(
-                                nowPlaying = uiState.nowPlaying,
-                                liveState = liveStreamState,
-                                audioState = audioState,
-                                queueSize = uiState.jamTracks.size,
-                                onToggleTuneIn = { enabled -> viewModel.toggleLiveStreamSync(enabled, context) },
-                                onToggleAutoPlay = { enabled -> viewModel.setAutoPlayQueue(enabled) },
-                                onNextTrack = { viewModel.playNextLiveTrack(context) },
-                                onGoLiveClick = { showGoLiveDialog = true }
-                            )
-                        }
-
-                        if (tokens.isSunny && uiState.jamTracks.isNotEmpty()) {
-                            item {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(20.dp),
-                                        color = tokens.softAccent,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(40.dp)
-                                            .clip(RoundedCornerShape(20.dp))
-                                            .clickable { viewModel.sharePlaylistToChat() }
-                                            .testTag("share_playlist_chat_button")
-                                    ) {
+                                    if (uiState.jamTracks.isNotEmpty()) {
                                         Row(
-                                            horizontalArrangement = Arrangement.Center,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.fillMaxSize()
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            CrewIcon(name = "nav-chat", contentDescription = null, tint = tokens.accentText, size = 15.dp)
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Post to Chat", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = tokens.accentText, maxLines = 1)
-                                        }
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(20.dp),
-                                        color = tokens.card,
-                                        border = BorderStroke(1.dp, tokens.border),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(40.dp)
-                                            .clip(RoundedCornerShape(20.dp))
-                                            .clickable {
-                                                CrewShareHelper.shareText(
-                                                    context,
-                                                    "${uiState.settings.crewName} Soundtrip",
-                                                    CrewShareHelper.formatSoundtripShareText(uiState.settings.crewName, uiState.jamTracks)
-                                                )
+                                            FilledTonalButton(
+                                                onClick = { viewModel.sharePlaylistToChat() },
+                                                colors = ButtonDefaults.filledTonalButtonColors(
+                                                    containerColor = ElectricSky.copy(alpha = 0.20f),
+                                                    contentColor = ElectricSky
+                                                ),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("share_playlist_chat_button")
+                                            ) {
+                                                Icon(Icons.Default.Forum, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Post to Chat", maxLines = 1)
                                             }
-                                            .testTag("share_soundtrip_button")
-                                    ) {
-                                        Row(
-                                            horizontalArrangement = Arrangement.Center,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.fillMaxSize()
-                                        ) {
-                                            CrewIcon(name = "share", contentDescription = null, tint = tokens.text, size = 15.dp)
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Share", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = tokens.text, maxLines = 1)
+                                            OutlinedButton(
+                                                onClick = {
+                                                    CrewShareHelper.shareText(
+                                                        context,
+                                                        "${uiState.settings.crewName} Soundtrip",
+                                                        CrewShareHelper.formatSoundtripShareText(uiState.settings.crewName, uiState.jamTracks)
+                                                    )
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("share_soundtrip_button")
+                                            ) {
+                                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Share Soundtrip", maxLines = 1)
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
 
-                        if (uiState.settings.showBeginnerGuide) {
-                            item {
-                                BeginnerQuickGuideCard(
-                                    title = "Soundtrip Quick Start",
-                                    accent = ElectricSky,
-                                    steps = listOf(
-                                        "🔎" to "Search real songs, check Trending Hits, or upload MP3/Spotify/YouTube tracks.",
-                                        "🎧" to "Link your Spotify & YouTube accounts and post your Music Taste right in Crew Chat.",
-                                        "🎶" to "Tap Post to Chat or Share Soundtrip so everyone gets clickable music links!"
-                                    ),
-                                    onDismiss = { viewModel.dismissBeginnerGuide() }
-                                )
-                            }
-                        }
-
-                        // Connected Spotify & YouTube + Share Music Taste card
-                        item {
-                            MusicTasteAndConnectCard(
-                                settings = uiState.settings,
-                                spotifyState = spotifyAuthState,
-                                onEditConnectClick = { showConnectAccountsDialog = true },
-                                onShareTasteInApp = { viewModel.shareMusicTasteToChat() },
-                                onShareTasteExternal = {
-                                    val card = CrewShareHelper.formatMusicTasteText(
-                                        name = uiState.settings.myName,
-                                        emoji = uiState.settings.myEmoji,
-                                        settings = uiState.settings
-                                    )
-                                    CrewShareHelper.shareText(context, "${uiState.settings.myName}'s Music Taste", card)
-                                },
-                                onOpenSpotifyAccount = {
-                                    CrewShareHelper.openExternalUrl(
-                                        context,
-                                        CrewShareHelper.spotifyProfileUrl(uiState.settings.spotifyAccount)
-                                    )
-                                },
-                                onOpenYouTubeAccount = {
-                                    CrewShareHelper.openExternalUrl(
-                                        context,
-                                        CrewShareHelper.youtubeChannelUrl(uiState.settings.youtubeAccount)
-                                    )
-                                }
-                            )
-                        }
-
-                        // Now Playing Soundtrip Deck
-                        uiState.nowPlaying?.let { np ->
-                            item {
-                                val cached = trackMediaCache[trackCacheKey(np.title, np.artist)]
-                                NowPlayingJamCard(
-                                    track = np,
-                                    artworkUrl = cached?.artworkUrl,
-                                    audioState = audioState,
-                                    onToggleAudio = { viewModel.toggleJamPreview(np, context) },
-                                    onStop = {
-                                        viewModel.stopAudioPreview()
-                                        viewModel.stopJamTrack()
-                                    },
-                                    onOpenSpotify = {
-                                        CrewShareHelper.openExternalUrl(
-                                            context,
-                                            CrewShareHelper.spotifyLinkForTrack(np.title, np.artist, np.linkUrl)
-                                        )
-                                    },
-                                    onOpenYouTube = {
-                                        CrewShareHelper.openExternalUrl(
-                                            context,
-                                            CrewShareHelper.youtubeLinkForTrack(np.title, np.artist, np.linkUrl)
-                                        )
-                                    },
-                                    onOpenYtMusic = {
-                                        CrewShareHelper.openExternalUrl(
-                                            context,
-                                            CrewShareHelper.youtubeMusicLinkForTrack(np.title, np.artist)
-                                        )
-                                    },
-                                    onShare = {
-                                        val sp = CrewShareHelper.spotifyLinkForTrack(np.title, np.artist, np.linkUrl)
-                                        val yt = CrewShareHelper.youtubeLinkForTrack(np.title, np.artist, np.linkUrl)
-                                        CrewShareHelper.shareText(
-                                            context,
-                                            "Now Playing Soundtrip",
-                                            "🎧 Listening together: \"${np.title}\" by ${np.artist}\nSpotify: $sp\nYouTube: $yt"
-                                        )
-                                    }
-                                )
-                            }
-                        }
-
+                        // 3. Crew Queue (upvoted / queued songs right after Live Stream)
                         if (uiState.jamTracks.isEmpty()) {
                             item {
                                 CrewEmptyCard(
@@ -688,6 +549,15 @@ fun HangoutScreen(
                                 )
                             }
                         } else {
+                            item {
+                                Text(
+                                    text = "Crew Queue (${uiState.jamTracks.size})",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 2.dp)
+                                )
+                            }
                             items(uiState.jamTracks, key = { it.id }) { track ->
                                 LaunchedEffect(track.id) {
                                     viewModel.resolveArtworkIfNeeded(track)
@@ -717,7 +587,22 @@ fun HangoutScreen(
                             }
                         }
 
-                        // Live Trending Song Hits (Spotify & YouTube charts + 30s previews)
+                        if (uiState.settings.showBeginnerGuide) {
+                            item {
+                                BeginnerQuickGuideCard(
+                                    title = "Soundtrip Quick Start",
+                                    accent = ElectricSky,
+                                    steps = listOf(
+                                        "🔎" to "Search real songs, check Trending Hits, or upload MP3/Spotify/YouTube tracks.",
+                                        "🎧" to "Check the My Library sub-tab to browse your Spotify & YouTube playlists and share your taste.",
+                                        "🎶" to "Tap Post to Chat or Share so everyone gets clickable crew music links!"
+                                    ),
+                                    onDismiss = { viewModel.dismissBeginnerGuide() }
+                                )
+                            }
+                        }
+
+                        // 4. Trending Song Hits (discovery below crew queue)
                         item {
                             SongHitsSectionCard(
                                 chartState = chartHitsState,
@@ -752,6 +637,116 @@ fun HangoutScreen(
                     }
 
                     1 -> {
+                        // My Library sub-tab: Music Taste + Your Spotify + Your YouTube
+                        item {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("music_in_development_banner"),
+                                shape = RoundedCornerShape(tokens.cardRadius),
+                                color = if (tokens.isSunny) tokens.softAccent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (tokens.isSunny) tokens.borderSubtle else MaterialTheme.colorScheme.outlineVariant
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Info,
+                                        contentDescription = "Music in development notice",
+                                        tint = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .padding(top = 1.dp)
+                                            .size(18.dp)
+                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "My Library (Beta)",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "30s previews and YouTube / YT Music playback work for everyone. Personal Spotify library sync requires allowlist access in dev mode.",
+                                            fontSize = 12.sp,
+                                            lineHeight = 16.sp,
+                                            color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            MusicTasteAndConnectCard(
+                                settings = uiState.settings,
+                                spotifyState = spotifyAuthState,
+                                onEditConnectClick = { showConnectAccountsDialog = true },
+                                onShareTasteInApp = { viewModel.shareMusicTasteToChat() }
+                            )
+                        }
+
+                        item {
+                            SpotifyLibrarySection(
+                                spotifyState = spotifyAuthState,
+                                audioState = audioState,
+                                onConnectSpotify = { viewModel.connectSpotifyWithAuth(context) },
+                                onRefresh = { viewModel.refreshSpotifyLibrary(force = true) },
+                                onSelectTimeRange = { range -> viewModel.setSpotifyTopTimeRange(range) },
+                                onPlayTrack = { track -> viewModel.toggleTrackPreview(track) },
+                                onAddTrackToQueue = { track ->
+                                    viewModel.cacheTrackMetadata(track.title, track.artist, track)
+                                    viewModel.addJamTrack(
+                                        title = track.title,
+                                        artist = track.artist,
+                                        mood = "Spotify",
+                                        linkUrl = track.openSpotifyUrl,
+                                        addedBy = uiState.settings.myName
+                                    )
+                                },
+                                onOpenExternalUrl = { url ->
+                                    CrewShareHelper.openExternalUrl(context, url)
+                                }
+                            )
+                        }
+
+                        item {
+                            YouTubeLibrarySection(
+                                youtubeState = youTubeAuthState,
+                                onConnectYouTube = startYouTubeOAuth,
+                                onRefresh = {
+                                    if (youTubeAuthState.isConnected) {
+                                        viewModel.refreshYouTubeLibrary(force = true)
+                                    } else {
+                                        startYouTubeOAuth()
+                                    }
+                                },
+                                onAddVideoToQueue = { video ->
+                                    viewModel.addJamTrack(
+                                        title = video.title,
+                                        artist = video.channelTitle,
+                                        mood = "YouTube",
+                                        linkUrl = video.videoUrl,
+                                        addedBy = uiState.settings.myName
+                                    )
+                                },
+                                onOpenExternalUrl = { url ->
+                                    CrewShareHelper.openExternalUrl(context, url)
+                                }
+                            )
+                        }
+                    }
+
+                    2 -> {
                         val unwatched = uiState.movies.filter { !it.watched }
                         if (unwatched.size >= 2) {
                             item {
@@ -803,7 +798,7 @@ fun HangoutScreen(
                         }
                     }
 
-                    2 -> {
+                    3 -> {
                         item {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1035,412 +1030,6 @@ fun HangoutScreen(
 
 private fun trackCacheKey(title: String, artist: String): String =
     "${title.trim().lowercase()}|${artist.trim().lowercase()}"
-
-@Composable
-private fun NowPlayingJamCard(
-    track: JamTrackEntity,
-    artworkUrl: String?,
-    audioState: PreviewPlayerState,
-    onToggleAudio: () -> Unit,
-    onStop: () -> Unit,
-    onOpenSpotify: () -> Unit,
-    onOpenYouTube: () -> Unit,
-    onOpenYtMusic: () -> Unit,
-    onShare: () -> Unit
-) {
-    val isPreviewActive = audioState.activeTrackId == track.id
-    val isPlayingAudio = isPreviewActive && audioState.isPlaying
-    val isBufferingAudio = isPreviewActive && audioState.isBuffering
-
-    val transition = rememberInfiniteTransition(label = "eq")
-    val bar1 by transition.animateFloat(0.25f, 1f, infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse), label = "b1")
-    val bar2 by transition.animateFloat(0.85f, 0.2f, infiniteRepeatable(tween(340, easing = LinearEasing), RepeatMode.Reverse), label = "b2")
-    val bar3 by transition.animateFloat(0.35f, 0.95f, infiniteRepeatable(tween(520, easing = LinearEasing), RepeatMode.Reverse), label = "b3")
-
-    val tokens = CrewTheme.tokens
-    if (tokens.isSunny) {
-        val cardShape = RoundedCornerShape(tokens.cardRadius)
-        Surface(
-            shape = cardShape,
-            color = tokens.card,
-            modifier = Modifier
-                .fillMaxWidth()
-                .crewCardShadow(cardShape, tokens)
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(RoundedCornerShape(tokens.tileRadius))
-                            .background(tokens.softAccent),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (!artworkUrl.isNullOrBlank()) {
-                            CrewAsyncImage(
-                                model = artworkUrl,
-                                contentDescription = "${track.title} album art",
-                                contentScale = ContentScale.Crop,
-                                aspectRatio = 1f,
-                                shape = RoundedCornerShape(tokens.tileRadius),
-                                showRetryText = false,
-                                compactFallback = true,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            CrewIcon(
-                                name = "song",
-                                contentDescription = null,
-                                tint = tokens.accentText,
-                                size = 24.dp
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.height(12.dp),
-                                verticalAlignment = Alignment.Bottom,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                listOf(bar1, bar2, bar3).forEach { h ->
-                                    Box(
-                                        modifier = Modifier
-                                            .width(2.5.dp)
-                                            .height((12 * h).dp)
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .background(tokens.primary)
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "NOW PLAYING",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.5.sp,
-                                color = tokens.accentText
-                            )
-                        }
-                        Text(
-                            text = track.title,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = tokens.text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${track.artist.ifBlank { "Unknown" }} · Added by ${track.addedBy}",
-                            fontSize = 12.sp,
-                            color = tokens.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                AnimatedVisibility(visible = isPreviewActive) {
-                    LinearProgressIndicator(
-                        progress = { if (isBufferingAudio) 0.2f else audioState.progress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(CircleShape),
-                        color = tokens.primary,
-                        trackColor = tokens.softAccent
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = tokens.primary,
-                        modifier = Modifier
-                            .height(36.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable(onClick = onToggleAudio)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            if (isBufferingAudio) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    strokeWidth = 2.dp,
-                                    color = tokens.onPrimary
-                                )
-                            } else {
-                                CrewIcon(
-                                    name = if (isPlayingAudio) "pause" else "play",
-                                    contentDescription = null,
-                                    tint = tokens.onPrimary,
-                                    size = 14.dp
-                                )
-                            }
-                            Text(
-                                text = if (isPlayingAudio) "Pause 30s" else "Play 30s",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = tokens.onPrimary
-                            )
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = tokens.noteMint.background,
-                        modifier = Modifier
-                            .height(36.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable(onClick = onOpenSpotify)
-                    ) {
-                        Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                            Text("Spotify", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.noteMint.text)
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = tokens.notePink.background,
-                        modifier = Modifier
-                            .height(36.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable(onClick = onOpenYouTube)
-                    ) {
-                        Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                            Text("YouTube", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.notePink.text)
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = tokens.noteYellow.background,
-                        modifier = Modifier
-                            .height(36.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable(onClick = onOpenYtMusic)
-                    ) {
-                        Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                            Text("YT Music", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.noteYellow.text)
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = tokens.card,
-                        border = BorderStroke(1.dp, tokens.border),
-                        modifier = Modifier
-                            .height(36.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable(onClick = onShare)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            CrewIcon(name = "share", contentDescription = null, tint = tokens.text, size = 14.dp)
-                            Text("Share", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.text)
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = tokens.card,
-                        border = BorderStroke(1.dp, tokens.border),
-                        modifier = Modifier
-                            .height(36.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable(onClick = onStop)
-                    ) {
-                        Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                            Text("Stop", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.liveCoral)
-                        }
-                    }
-                }
-            }
-        }
-        return
-    }
-
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(
-            1.5.dp,
-            Brush.horizontalGradient(listOf(GoldenAmber, SunsetCoral, LavenderPop))
-        ),
-        shape = MaterialTheme.shapes.large
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(60.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            Brush.linearGradient(listOf(GoldenAmber.copy(alpha = 0.28f), SunsetCoral.copy(alpha = 0.28f)))
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (!artworkUrl.isNullOrBlank()) {
-                        CrewAsyncImage(
-                            model = artworkUrl,
-                            contentDescription = "${track.title} album art",
-                            contentScale = ContentScale.Crop,
-                            aspectRatio = 1f,
-                            shape = RoundedCornerShape(14.dp),
-                            showRetryText = false,
-                            compactFallback = true,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.MusicNote,
-                            contentDescription = null,
-                            tint = SpotifyGreen,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-                }
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.height(14.dp),
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            listOf(bar1, bar2, bar3).forEach { h ->
-                                Box(
-                                    modifier = Modifier
-                                        .width(3.dp)
-                                        .height((14 * h).dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .background(GoldenAmber)
-                                )
-                            }
-                        }
-                        Text(
-                            text = "NOW PLAYING SOUNDTRIP",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = GoldenAmber
-                        )
-                    }
-                    Text(track.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        text = "${track.artist.ifBlank { "Unknown" }} • Added by ${track.addedBy}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            AnimatedVisibility(visible = isPreviewActive) {
-                LinearProgressIndicator(
-                    progress = { if (isBufferingAudio) 0.2f else audioState.progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(CircleShape),
-                    color = GoldenAmber,
-                    trackColor = MaterialTheme.colorScheme.outlineVariant
-                )
-            }
-
-            // Primary Playback + Platform Launchers
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val playTokens = CrewTheme.tokens
-                Button(
-                    onClick = onToggleAudio,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (playTokens.isSunny) playTokens.primary else GoldenAmber,
-                        contentColor = if (playTokens.isSunny) playTokens.onPrimary else playTokens.onAmberDark
-                    )
-                ) {
-                    if (isBufferingAudio) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = if (playTokens.isSunny) playTokens.onPrimary else playTokens.onAmberDark
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (isPlayingAudio) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(if (isPlayingAudio) "Pause 30s" else "Play 30s")
-                }
-
-                FilledTonalButton(
-                    onClick = onOpenSpotify,
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = SpotifyGreen.copy(alpha = 0.20f),
-                        contentColor = SpotifyGreen
-                    )
-                ) {
-                    Text("Spotify", fontWeight = FontWeight.Bold)
-                }
-
-                FilledTonalButton(
-                    onClick = onOpenYouTube,
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = YouTubeRed.copy(alpha = 0.20f),
-                        contentColor = YouTubeRed
-                    )
-                ) {
-                    Text("YouTube", fontWeight = FontWeight.Bold)
-                }
-
-                FilledTonalButton(
-                    onClick = onOpenYtMusic,
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = SunsetCoral.copy(alpha = 0.20f),
-                        contentColor = SunsetCoral
-                    )
-                ) {
-                    Text("YT Music", fontWeight = FontWeight.Bold)
-                }
-
-                OutlinedButton(onClick = onShare) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Share")
-                }
-
-                OutlinedButton(onClick = onStop) {
-                    Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Stop")
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun JamTrackCard(

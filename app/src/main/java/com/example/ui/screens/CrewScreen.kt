@@ -101,6 +101,7 @@ import com.example.ui.CrewShareHelper
 import com.example.ui.theme.CrewTheme
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.SunsetCoral
+import com.example.ui.theme.crewCardShadow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -155,7 +156,7 @@ fun CrewScreen(
                 .fillMaxSize()
                 .widthIn(max = 700.dp)
                 .testTag("crew_lazy_column"),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Active crew header + overflow menu (settings/admin/leave live in avatar menu too)
@@ -194,13 +195,14 @@ fun CrewScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        val totalMembers = uiState.memberNames.size
                         Text(
-                            text = if (tokens.isSunny) {
-                                "${(uiState.friends.size + 1)} members · " + if (uiState.isGuestMode) "offline" else "synced"
+                            text = if (uiState.isGuestMode) {
+                                "$totalMembers members · offline"
                             } else {
-                                "${(uiState.friends.size + 1)} members · $onlineCount online"
+                                "$totalMembers members · $onlineCount online"
                             },
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = if (tokens.isSunny) 12.sp else 12.sp),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                             color = tokens.muted
                         )
                     }
@@ -350,14 +352,20 @@ fun CrewScreen(
                 }
             }
 
-            // Invite code box or Guest preview sign-in row
+            // Invite code box, Guest preview sign-in row, or Create/Join empty card
             item {
+                val cardShape = RoundedCornerShape(tokens.cardRadius)
                 if (uiState.isGuestMode) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
+                        shape = cardShape,
+                        color = if (tokens.isSunny) tokens.card else MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(
+                            1.dp,
+                            if (tokens.isSunny) tokens.borderSubtle else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .crewCardShadow(cardShape, tokens)
                     ) {
                         Row(
                             modifier = Modifier
@@ -370,12 +378,12 @@ fun CrewScreen(
                                 Text(
                                     text = "Preview mode",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = "Local only until you sign in.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             OutlinedButton(
@@ -388,13 +396,15 @@ fun CrewScreen(
                     }
                 } else if (activeCrew != null) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = cardShape,
                         color = if (tokens.isSunny) tokens.card else MaterialTheme.colorScheme.surfaceContainer,
                         border = BorderStroke(
                             1.dp,
                             if (tokens.isSunny) tokens.border else MaterialTheme.colorScheme.outlineVariant
                         ),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .crewCardShadow(cardShape, tokens)
                     ) {
                         Row(
                             modifier = Modifier
@@ -463,7 +473,7 @@ fun CrewScreen(
                                     CrewShareHelper.shareText(
                                         context,
                                         "Join ${activeCrew.name} on CrewPin",
-                                        "Join our live CrewPin group \"${activeCrew.name}\"!\nInvite code: ${activeCrew.inviteCode}"
+                                        CrewShareHelper.formatCrewInviteShareText(activeCrew.name, activeCrew.inviteCode)
                                     )
                                 },
                                 modifier = Modifier.testTag("crew_share_invite_button")
@@ -471,12 +481,12 @@ fun CrewScreen(
                                 if (tokens.isSunny) {
                                     CrewIcon(
                                         name = "share",
-                                        contentDescription = "Share invite code",
+                                        contentDescription = "Share invite link",
                                         tint = tokens.muted,
                                         size = 18.dp
                                     )
                                 } else {
-                                    Icon(Icons.Default.Share, contentDescription = "Share invite code", modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Share, contentDescription = "Share invite link", modifier = Modifier.size(18.dp))
                                 }
                             }
                             IconButton(
@@ -493,18 +503,82 @@ fun CrewScreen(
                         }
                     }
                 } else {
-                    CrewEmptyCard(
-                        icon = Icons.Default.Groups,
-                        title = "No crew yet",
-                        subtitle = "Create a crew or enter an invite code to start syncing.",
-                        ctaLabel = "Create Crew",
-                        onCta = { showCreateCrewDialog = true }
-                    )
+                    Surface(
+                        shape = cardShape,
+                        color = if (tokens.isSunny) tokens.card else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(
+                            1.dp,
+                            if (tokens.isSunny) tokens.borderSubtle else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .crewCardShadow(cardShape, tokens)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "No crew yet",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = tokens.text
+                            )
+                            Text(
+                                text = "Create a crew or paste a friend's invite link to start syncing together.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.muted,
+                                textAlign = TextAlign.Center
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { showCreateCrewDialog = true },
+                                    shape = RoundedCornerShape(22.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = tokens.primary,
+                                        contentColor = tokens.onPrimary
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("crew_empty_create_button")
+                                ) {
+                                    Text("Create Crew", maxLines = 1, fontWeight = FontWeight.SemiBold)
+                                }
+                                OutlinedButton(
+                                    onClick = { showJoinCrewDialog = true },
+                                    shape = RoundedCornerShape(22.dp),
+                                    border = BorderStroke(1.dp, tokens.border),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("crew_empty_join_button")
+                                ) {
+                                    Text("Join by Code", maxLines = 1, color = tokens.text, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
-            // Compact member avatar strip
+            // Compact member avatar strip (synced account members + roster friends)
             item {
+                val friendNamesLower = remember(uiState.friends) {
+                    uiState.friends.map { it.name.trim().lowercase(Locale.US) }.toSet()
+                }
+                val extraSyncedMembers = remember(uiState.syncedCrewMembers, friendNamesLower) {
+                    uiState.syncedCrewMembers.filter { pub ->
+                        pub.displayName.isNotBlank() &&
+                            pub.displayName.trim().lowercase(Locale.US) !in friendNamesLower
+                    }
+                }
                 if (tokens.isSunny) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -515,11 +589,12 @@ fun CrewScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             // Self compact avatar with online dot
-                            Box(
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .clickable {
@@ -533,8 +608,7 @@ fun CrewScreen(
                                                 originScreen = "crew"
                                             )
                                         )
-                                    },
-                                contentAlignment = Alignment.Center
+                                    }
                             ) {
                                 Box {
                                     EmojiAvatar(
@@ -557,6 +631,75 @@ fun CrewScreen(
                                         )
                                     }
                                 }
+                                Text(
+                                    text = "You",
+                                    fontSize = 10.sp,
+                                    color = tokens.muted,
+                                    maxLines = 1
+                                )
+                            }
+                            extraSyncedMembers.forEach { member ->
+                                val isOnline = member.isOnline
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .combinedClickable(
+                                            onClick = {
+                                                viewModel.openMemberProfile(
+                                                    ProfileViewTarget(
+                                                        userId = member.userId,
+                                                        fallbackName = member.displayName,
+                                                        fallbackEmoji = "😄",
+                                                        fallbackAvatarChoice = member.avatarChoice,
+                                                        fallbackPhotoUrl = if (member.avatarChoice.equals("google", ignoreCase = true)) member.photoUrl else null,
+                                                        originScreen = "crew"
+                                                    )
+                                                )
+                                            },
+                                            onLongClick = if (uiState.isCrewAdmin) {
+                                                {
+                                                    heldMemberTarget = MemberProfileTarget(
+                                                        targetId = member.userId,
+                                                        displayName = member.displayName,
+                                                        emoji = "😄",
+                                                        isFriendRoster = false,
+                                                        isOwner = activeCrew?.ownerId == member.userId,
+                                                        isAdmin = activeCrew?.adminUids?.contains(member.userId) == true
+                                                    )
+                                                }
+                                            } else null
+                                        )
+                                        .testTag("crew_member_avatar_${member.displayName}")
+                                ) {
+                                    Box {
+                                        EmojiAvatar(
+                                            emoji = "😄",
+                                            colorIndex = (member.displayName.hashCode() and 0x7fffffff) % 6,
+                                            size = 32.dp,
+                                            photoUri = if (member.avatarChoice.equals("google", ignoreCase = true)) member.photoUrl else null,
+                                            userId = member.userId,
+                                            displayName = member.displayName,
+                                            defaultAvatarChoice = member.avatarChoice
+                                        )
+                                        if (isOnline) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(10.dp)
+                                                    .align(Alignment.BottomEnd)
+                                                    .clip(CircleShape)
+                                                    .background(tokens.onlineDot)
+                                                    .border(1.5.dp, tokens.background, CircleShape)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = member.displayName.take(8),
+                                        fontSize = 10.sp,
+                                        color = tokens.muted,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                             uiState.friends.forEach { friend ->
                                 val isFriendAdmin = activeCrew?.adminUids?.contains("LOCAL_ADMIN:${friend.id}") == true
@@ -568,7 +711,8 @@ fun CrewScreen(
                                     (friendUid.isNotBlank() && it.userId == friendUid || it.name.equals(friend.name, ignoreCase = true)) &&
                                         it.status != com.example.data.prefs.PresenceStatus.OFFLINE
                                 }
-                                Box(
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .combinedClickable(
@@ -596,8 +740,8 @@ fun CrewScreen(
                                                     )
                                                 }
                                             } else null
-                                        ),
-                                    contentAlignment = Alignment.Center
+                                        )
+                                        .testTag("crew_member_avatar_${friend.name}")
                                 ) {
                                     Box {
                                         EmojiAvatar(
@@ -620,6 +764,12 @@ fun CrewScreen(
                                             )
                                         }
                                     }
+                                    Text(
+                                        text = friend.name.take(8),
+                                        fontSize = 10.sp,
+                                        color = tokens.muted,
+                                        maxLines = 1
+                                    )
                                 }
                             }
                             Text(
@@ -703,6 +853,57 @@ fun CrewScreen(
                                     maxLines = 1
                                 )
                             }
+                            extraSyncedMembers.forEach { member ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .combinedClickable(
+                                            onClick = {
+                                                viewModel.openMemberProfile(
+                                                    ProfileViewTarget(
+                                                        userId = member.userId,
+                                                        fallbackName = member.displayName,
+                                                        fallbackEmoji = "😄",
+                                                        fallbackAvatarChoice = member.avatarChoice,
+                                                        fallbackPhotoUrl = if (member.avatarChoice.equals("google", ignoreCase = true)) member.photoUrl else null,
+                                                        originScreen = "crew"
+                                                    )
+                                                )
+                                            },
+                                            onLongClick = if (uiState.isCrewAdmin) {
+                                                {
+                                                    heldMemberTarget = MemberProfileTarget(
+                                                        targetId = member.userId,
+                                                        displayName = member.displayName,
+                                                        emoji = "😄",
+                                                        isFriendRoster = false,
+                                                        isOwner = activeCrew?.ownerId == member.userId,
+                                                        isAdmin = activeCrew?.adminUids?.contains(member.userId) == true
+                                                    )
+                                                }
+                                            } else null
+                                        )
+                                        .testTag("crew_member_avatar_${member.displayName}")
+                                ) {
+                                    EmojiAvatar(
+                                        emoji = "😄",
+                                        colorIndex = (member.displayName.hashCode() and 0x7fffffff) % 6,
+                                        size = 44.dp,
+                                        photoUri = if (member.avatarChoice.equals("google", ignoreCase = true)) member.photoUrl else null,
+                                        userId = member.userId,
+                                        displayName = member.displayName,
+                                        defaultAvatarChoice = member.avatarChoice
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = member.displayName.take(8),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                             uiState.friends.forEach { friend ->
                                 val isFriendAdmin = activeCrew?.adminUids?.contains("LOCAL_ADMIN:${friend.id}") == true
                                 val friendPub = uiState.publicProfileFor("", friend.name)
@@ -739,6 +940,7 @@ fun CrewScreen(
                                                 }
                                             } else null
                                         )
+                                        .testTag("crew_member_avatar_${friend.name}")
                                 ) {
                                     EmojiAvatar(
                                         emoji = friend.emoji,
@@ -1133,7 +1335,7 @@ fun CrewScreen(
                 CrewShareHelper.shareText(
                     context,
                     "Join ${activeCrew.name} on CrewPin",
-                    "Join our live CrewPin group \"${activeCrew.name}\"!\nInvite code: ${activeCrew.inviteCode}"
+                    CrewShareHelper.formatCrewInviteShareText(activeCrew.name, activeCrew.inviteCode)
                 )
             },
             onDismiss = { showInviteCodeCard = false }
@@ -1447,22 +1649,22 @@ private fun JoinCrewDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Enter the invite code your friend shared (for example CREW-AB12CD).",
+                    text = "Paste an invite code (like CREW-AB12CD) or a crewpin://join invite link.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedTextField(
                     value = code,
-                    onValueChange = { code = it.uppercase(Locale.US) },
-                    label = { Text("Invite Code") },
-                    placeholder = { Text("CREW-XXXXXX") },
+                    onValueChange = { code = it.take(180) },
+                    label = { Text("Invite code or link") },
+                    placeholder = { Text("CREW-XXXXXX or crewpin://join...") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         },
         confirmButton = {
-            Button(onClick = { onJoin(code) }, enabled = code.trim().length >= 4) { Text("Join") }
+            Button(onClick = { onJoin(code.trim()) }, enabled = code.trim().length >= 4) { Text("Join") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )

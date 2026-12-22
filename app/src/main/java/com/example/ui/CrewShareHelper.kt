@@ -10,12 +10,46 @@ import android.net.Uri
 import androidx.core.content.ContextCompat
 import com.example.data.local.JamTrackEntity
 import java.net.URLEncoder
+import java.util.Locale
 import kotlin.math.abs
 
 object CrewShareHelper {
 
+    private val CREW_CODE_IN_TEXT_REGEX = Regex("""\bCREW-[A-Z0-9]{4,12}\b""", RegexOption.IGNORE_CASE)
+    private val VALID_INVITE_CODE_REGEX = Regex("""^[A-Z0-9\-]{4,16}$""")
+
     private fun encodeUrlParam(text: String): String =
         URLEncoder.encode(text.trim(), "UTF-8").replace("+", "%20")
+
+    fun crewInviteDeepLink(inviteCode: String): String {
+        val clean = inviteCode.trim().uppercase(Locale.US)
+        return if (clean.isBlank()) "crewpin://join" else "crewpin://join?code=$clean"
+    }
+
+    fun formatCrewInviteShareText(crewName: String, inviteCode: String): String {
+        val cleanCode = inviteCode.trim().uppercase(Locale.US)
+        val link = crewInviteDeepLink(cleanCode)
+        return "Join our live CrewPin group \"$crewName\"!\nTap link: $link\nOr enter code: $cleanCode"
+    }
+
+    fun extractInviteCode(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        val uriMatch = runCatching { Uri.parse(trimmed) }.getOrNull()
+        if (uriMatch != null && uriMatch.scheme.equals("crewpin", ignoreCase = true)) {
+            val fromQuery = uriMatch.getQueryParameter("code")
+                ?: uriMatch.getQueryParameter("invite")
+            val candidate = fromQuery ?: uriMatch.lastPathSegment
+            if (!candidate.isNullOrBlank()) {
+                val cleaned = candidate.trim().uppercase(Locale.US)
+                if (cleaned.matches(VALID_INVITE_CODE_REGEX)) return cleaned
+            }
+        }
+        CREW_CODE_IN_TEXT_REGEX.find(trimmed)?.value?.uppercase(Locale.US)?.let { return it }
+        val compact = trimmed.uppercase(Locale.US).replace(Regex("""\s+"""), "")
+        if (compact.matches(VALID_INVITE_CODE_REGEX)) return compact
+        return trimmed.uppercase(Locale.US)
+    }
 
     fun shareText(context: Context, title: String, text: String) {
         val intent = Intent(Intent.ACTION_SEND).apply {

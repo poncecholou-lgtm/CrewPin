@@ -477,4 +477,51 @@ class CrewPinDomainTest {
         assertEquals("Maya", latest.replyToSender)
         assertEquals("Anyone free for iced coffee before 5?", latest.replyToPreview)
     }
+
+    @Test
+    fun crewInviteLinksAndSyncedMembers_extractCleanlyAndMergeRoster() {
+        assertEquals(
+            "crewpin://join?code=CREW-AB12CD",
+            com.example.ui.CrewShareHelper.crewInviteDeepLink(" crew-ab12cd ")
+        )
+        val share = com.example.ui.CrewShareHelper.formatCrewInviteShareText("Night Owls", "CREW-AB12CD")
+        assertTrue(share.contains("crewpin://join?code=CREW-AB12CD"))
+        assertTrue(share.contains("CREW-AB12CD"))
+
+        assertEquals(
+            "CREW-AB12CD",
+            com.example.ui.CrewShareHelper.extractInviteCode("crewpin://join?code=crew-ab12cd")
+        )
+        assertEquals(
+            "CREW-99ZZAA",
+            com.example.ui.CrewShareHelper.extractInviteCode("crewpin://invite/CREW-99ZZAA")
+        )
+        assertEquals(
+            "CREW-XY77KQ",
+            com.example.ui.CrewShareHelper.extractInviteCode(share.replace("CREW-AB12CD", "CREW-XY77KQ"))
+        )
+        assertEquals(
+            "CREW-1234",
+            com.example.ui.CrewShareHelper.extractInviteCode("  crew-1234 ")
+        )
+
+        val state = com.example.ui.CrewPinUiState(
+            currentUserId = "uid_me",
+            settings = com.example.data.prefs.CrewSettings(myName = "Alex"),
+            activeCrew = CrewDoc(
+                id = "c1",
+                name = "Night Owls",
+                memberUids = listOf("uid_me", "uid_sam", "uid_kai")
+            ),
+            publicProfiles = listOf(
+                PublicProfileDoc(userId = "uid_sam", displayName = "Sam", isOnline = true),
+                PublicProfileDoc(userId = "uid_kai", displayName = "Kai", isOnline = false)
+            ),
+            friends = listOf(FriendEntity(id = "f1", name = "Maya", emoji = "🎧"))
+        )
+        assertEquals(listOf("Alex", "Sam", "Kai", "Maya"), state.memberNames)
+        val presences = state.memberPresences.associateBy { it.name }
+        assertEquals(com.example.data.prefs.PresenceStatus.ONLINE, presences["Sam"]?.status)
+        assertEquals(com.example.data.prefs.PresenceStatus.OFFLINE, presences["Kai"]?.status)
+    }
 }

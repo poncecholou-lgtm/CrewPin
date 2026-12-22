@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.BuildConfig
 import com.example.ui.theme.CrewTheme
 import com.example.ui.theme.crewCardShadow
 
@@ -95,8 +96,21 @@ fun EarlyDevNoticeDialog(
                     textAlign = TextAlign.Center
                 )
 
+                Surface(
+                    shape = CircleShape,
+                    color = if (tokens.isSunny) tokens.softAccent else MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Text(
+                        text = "v${BuildConfig.VERSION_NAME}",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+
                 Text(
-                    text = "This app is still in early development. Many new features, improvements, and fixes are coming soon.",
+                    text = "CrewPin is in active alpha development. Every update brings new features, polish, and fixes while we build.",
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
                     color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -116,11 +130,11 @@ fun EarlyDevNoticeDialog(
                     ) {
                         NoticeBulletRow(
                             icon = Icons.Outlined.AutoAwesome,
-                            text = "New social, music, and crew features are actively being built and added."
+                            text = "One-tap crew invite links, live synced member presence, faster crew onboarding, and unified card polish across tabs."
                         )
                         NoticeBulletRow(
                             icon = Icons.Outlined.Info,
-                            text = "Some parts (like Music and Spotify sync) may change or have minor bugs along the way."
+                            text = "Soundtrip 30s previews & YouTube playback work for everyone, while Spotify library sync remains invite-only in alpha."
                         )
                     }
                 }

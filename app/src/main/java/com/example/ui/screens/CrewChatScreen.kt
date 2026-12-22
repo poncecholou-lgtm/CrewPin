@@ -638,19 +638,90 @@ fun CrewChatScreen(
                         .padding(20.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = "Welcome to #general",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Send messages, photos, camera snaps, files, or voice notes.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
+                    if (!uiState.isLoading && !uiState.isGuestMode && uiState.activeCrew == null) {
+                        val onboardingShape = RoundedCornerShape(tokens.cardRadius)
+                        Surface(
+                            shape = onboardingShape,
+                            color = if (tokens.isSunny) tokens.card else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = if (tokens.isSunny) BorderStroke(1.dp, tokens.borderSubtle) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 420.dp)
+                                .crewCardShadow(onboardingShape, tokens)
+                                .testTag("chat_no_crew_onboarding_card")
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(tokens.tileRadius))
+                                        .background(tokens.softAccent),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CrewIcon(
+                                        name = "nav-crew",
+                                        contentDescription = null,
+                                        tint = tokens.accentText,
+                                        size = 24.dp
+                                    )
+                                }
+                                Text(
+                                    text = "Create or join your crew",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = tokens.text,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = "Start a new crew or paste a friend's invite link to unlock live chat, shared notes, map pins, and Soundtrip.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.muted,
+                                    textAlign = TextAlign.Center
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = { showCrewQuickDialog = true },
+                                        shape = RoundedCornerShape(22.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = tokens.primary,
+                                            contentColor = tokens.onPrimary
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("chat_onboarding_crew_button")
+                                    ) {
+                                        Text("Create / Join", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "Welcome to #general",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Send messages, photos, camera snaps, files, or voice notes.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 }
             } else {
@@ -1802,14 +1873,15 @@ private fun QuickCrewSwitchDialog(
                 HorizontalDivider()
                 OutlinedTextField(
                     value = inviteCode,
-                    onValueChange = { inviteCode = it.uppercase() },
-                    label = { Text("Invite Code") },
+                    onValueChange = { inviteCode = it.take(180) },
+                    label = { Text("Invite code or link") },
+                    placeholder = { Text("CREW-XXXXXX or crewpin://join...") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedButton(
                     onClick = { if (inviteCode.isNotBlank()) onJoinCrew(inviteCode.trim()) },
-                    enabled = inviteCode.isNotBlank(),
+                    enabled = inviteCode.trim().length >= 4,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Join by Code")

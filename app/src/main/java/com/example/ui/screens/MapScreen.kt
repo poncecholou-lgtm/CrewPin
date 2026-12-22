@@ -635,7 +635,7 @@ fun MapScreen(
 
                         AnimatedVisibility(visible = sheetExpanded && selectedPin != null) {
                             selectedPin?.let { pin ->
-                                val pinCardShape = RoundedCornerShape(if (mapTokens.isSunny) 16.dp else 12.dp)
+                                val pinCardShape = RoundedCornerShape(mapTokens.cardRadius)
                                 Surface(
                                     shape = pinCardShape,
                                     color = if (mapTokens.isSunny) mapTokens.card else MaterialTheme.colorScheme.surfaceContainerHigh,

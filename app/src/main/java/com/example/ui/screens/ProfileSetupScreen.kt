@@ -85,8 +85,16 @@ fun ProfileSetupScreen(
     isSaving: Boolean,
     errorMessage: String?,
     isSunnySelected: Boolean = true,
+    initialInviteCode: String? = null,
     onCheckUsername: suspend (String) -> Result<Boolean>,
-    onContinue: (username: String, displayName: String, gender: UserGender?, avatarChoice: AvatarChoice) -> Unit,
+    onContinue: (
+        username: String,
+        displayName: String,
+        gender: UserGender?,
+        avatarChoice: AvatarChoice,
+        initialCrewName: String,
+        joinInviteCode: String
+    ) -> Unit,
     onSignOut: () -> Unit
 ) {
     // Prevent backing past the mandatory first-login setup gate
@@ -102,6 +110,18 @@ fun ProfileSetupScreen(
     var userManuallyPickedAvatar by rememberSaveable { mutableStateOf(false) }
     var avatarChoiceKey by rememberSaveable { mutableStateOf(AvatarChoice.BLUE.key) }
     val avatarChoice = remember(avatarChoiceKey) { AvatarChoice.fromKey(avatarChoiceKey) }
+
+    var crewSetupMode by rememberSaveable {
+        mutableStateOf(if (!initialInviteCode.isNullOrBlank()) "join" else "create")
+    }
+    var firstCrewName by rememberSaveable { mutableStateOf("") }
+    var inviteCodeInput by rememberSaveable { mutableStateOf(initialInviteCode.orEmpty()) }
+    LaunchedEffect(initialInviteCode) {
+        if (!initialInviteCode.isNullOrBlank() && inviteCodeInput.isBlank()) {
+            crewSetupMode = "join"
+            inviteCodeInput = initialInviteCode
+        }
+    }
 
     var checkState by remember { mutableStateOf<HandleCheckState>(HandleCheckState.Idle) }
 
@@ -452,6 +472,82 @@ fun ProfileSetupScreen(
                 }
             )
 
+            Spacer(modifier = Modifier.height(18.dp))
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = colors.surfaceContainerHigh.copy(alpha = 0.65f),
+                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.6f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("setup_crew_card")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (!initialInviteCode.isNullOrBlank()) "Invite link ready" else "Your first crew",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface
+                        )
+                        Text(
+                            text = "Optional",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ProfileSelectableChip(
+                            label = "Start crew",
+                            selected = crewSetupMode == "create",
+                            onClick = { crewSetupMode = "create" },
+                            modifier = Modifier.testTag("setup_crew_mode_create")
+                        )
+                        ProfileSelectableChip(
+                            label = "Join with invite",
+                            selected = crewSetupMode == "join",
+                            onClick = { crewSetupMode = "join" },
+                            modifier = Modifier.testTag("setup_crew_mode_join")
+                        )
+                    }
+                    if (crewSetupMode == "create") {
+                        ProfileInputBox(
+                            value = firstCrewName,
+                            onValueChange = { firstCrewName = it.take(40) },
+                            placeholder = "e.g. Night Owls, Barkada (or skip)",
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Words,
+                                imeAction = ImeAction.Done
+                            ),
+                            modifier = Modifier.testTag("setup_crew_name_input")
+                        )
+                    } else {
+                        ProfileInputBox(
+                            value = inviteCodeInput,
+                            onValueChange = { inviteCodeInput = it.take(160) },
+                            placeholder = "CREW-XXXXXX or paste invite link",
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Characters,
+                                autoCorrectEnabled = false,
+                                imeAction = ImeAction.Done
+                            ),
+                            modifier = Modifier.testTag("setup_invite_code_input")
+                        )
+                    }
+                }
+            }
+
             if (!errorMessage.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
@@ -465,7 +561,16 @@ fun ProfileSetupScreen(
             Spacer(modifier = Modifier.height(22.dp))
             Button(
                 onClick = {
-                    onContinue(cleanUsername, displayName.trim(), selectedGender, avatarChoice)
+                    val chosenCrewName = if (crewSetupMode == "create") firstCrewName.trim() else ""
+                    val chosenInviteCode = if (crewSetupMode == "join") inviteCodeInput.trim() else ""
+                    onContinue(
+                        cleanUsername,
+                        displayName.trim(),
+                        selectedGender,
+                        avatarChoice,
+                        chosenCrewName,
+                        chosenInviteCode
+                    )
                 },
                 enabled = canContinue,
                 shape = RoundedCornerShape(24.dp),

@@ -263,10 +263,16 @@ class CrewPinRepository(
         }
     }
 
-    suspend fun joinCrewByInviteCode(rawCode: String): Result<String> {
-        val code = rawCode.trim().uppercase(Locale.US)
+    data class JoinedCrewResult(
+        val crewId: String,
+        val crewName: String,
+        val alreadyMember: Boolean = false
+    )
+
+    suspend fun joinCrewByInviteCode(rawCode: String): Result<JoinedCrewResult> {
+        val code = com.example.ui.CrewShareHelper.extractInviteCode(rawCode)
         if (!code.matches(Regex("^[A-Z0-9\\-]{4,16}$"))) {
-            return Result.failure(IllegalArgumentException("Enter a valid invite code (like CREW-AB12CD)."))
+            return Result.failure(IllegalArgumentException("Enter a valid invite code or link (like CREW-AB12CD)."))
         }
         var docPath = "crewInvites/$code"
         return try {
@@ -281,7 +287,24 @@ class CrewPinRepository(
             docPath = "crews/$crewId"
 
             val crewRef = db.collection("crews").document(crewId)
+            val existingCrewSnap = runCatching { crewRef.get().await() }.getOrNull()
+            if (existingCrewSnap != null && existingCrewSnap.exists()) {
+                val existingMembers = (existingCrewSnap.get("memberUids") as? List<*>)
+                    ?.mapNotNull { it as? String }
+                    .orEmpty()
+                if (uid in existingMembers) {
+                    setActiveCrewId(crewId)
+                    val resolvedName = existingCrewSnap.getString("name")?.takeIf { it.isNotBlank() } ?: crewName
+                    return Result.success(JoinedCrewResult(crewId = crewId, crewName = resolvedName, alreadyMember = true))
+                }
+            }
+
             val claimRef = crewRef.collection("joinClaims").document(uid)
+            // Rules forbid updating an existing joinClaim; delete any stale claim from a previous membership before creating.
+            val existingClaimSnap = runCatching { claimRef.get().await() }.getOrNull()
+            if (existingClaimSnap != null && existingClaimSnap.exists()) {
+                runCatching { claimRef.delete().await() }
+            }
 
             val batch = db.batch()
             batch.set(
@@ -301,7 +324,7 @@ class CrewPinRepository(
             )
             batch.commit().await()
             setActiveCrewId(crewId)
-            Result.success(crewName)
+            Result.success(JoinedCrewResult(crewId = crewId, crewName = crewName, alreadyMember = false))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

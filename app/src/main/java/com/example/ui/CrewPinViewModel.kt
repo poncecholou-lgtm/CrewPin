@@ -55,8 +55,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -152,10 +154,27 @@ data class CrewPinUiState(
     val nowPlaying: JamTrackEntity?
         get() = jamTracks.firstOrNull { it.playing }
 
+    val syncedCrewMembers: List<PublicProfileDoc>
+        get() {
+            val uids = activeCrew?.memberUids.orEmpty()
+            return uids.mapNotNull { uid ->
+                if (uid.isBlank() || uid == currentUserId || isHiddenMember(uid)) null
+                else publicProfileFor(uid)
+            }
+        }
+
     val memberNames: List<String>
         get() {
-            val fromFriends = friends.map { it.name }.filter { it.isNotBlank() }
-            return if (settings.myName in fromFriends) fromFriends else listOf(settings.myName) + fromFriends
+            val combined = buildList {
+                add(settings.myName)
+                syncedCrewMembers.forEach { pub ->
+                    if (pub.displayName.isNotBlank()) add(pub.displayName)
+                }
+                friends.forEach { friend ->
+                    if (friend.name.isNotBlank()) add(friend.name)
+                }
+            }
+            return combined.distinctBy { it.lowercase() }
         }
 
     val settlements: List<SettlementTransfer>
@@ -231,13 +250,16 @@ data class CrewPinUiState(
                         isLastPlayed = myIsLastPlayed
                     )
                 } else {
-                    val resolvedStatus = parsedFromMsg ?: PresenceStatus.ONLINE
+                    val pub = publicProfileFor("", name)
                     val resolvedUid = latestStatusMsg?.userId?.takeIf { it.isNotBlank() }
                         ?: chatMessages.lastOrNull { it.senderName == name && it.userId.isNotBlank() }?.userId
-                        ?: publicProfileFor("", name)?.userId?.takeIf { it.isNotBlank() }
+                        ?: pub?.userId?.takeIf { it.isNotBlank() }
                         ?: friend?.id
                         ?: ""
                     if (isHiddenMember(resolvedUid)) return@mapNotNull null
+                    val resolvedPub = pub ?: publicProfileFor(resolvedUid, name)
+                    val resolvedStatus = parsedFromMsg
+                        ?: if (resolvedPub != null && !resolvedPub.isOnline) PresenceStatus.OFFLINE else PresenceStatus.ONLINE
                     val resolvedBubble = latestStatusMsg?.content?.takeIf { it.isNotBlank() }
                         ?: friend?.roleTag?.takeIf { it.isNotBlank() }
                         ?: resolvedStatus.hint
@@ -709,6 +731,21 @@ class CrewPinViewModel(
                         streamTrackForced(nowPlaying, appContext)
                     }
                 }
+            }
+        }
+        if (repository != null) {
+            viewModelScope.launch {
+                combine(profileFlow, crewsFlow) { profile, crews ->
+                    val peerUids = crews.flatMap { it.memberUids }.filter { it != currentUserId }.distinct().sorted()
+                    val crewIds = crews.map { it.id }.distinct().sorted()
+                    Triple(profile?.username.orEmpty(), peerUids, crewIds)
+                }
+                    .distinctUntilChanged()
+                    .collect { (username, _, _) ->
+                        if (username.isNotBlank()) {
+                            syncPublicProfileSnapshot(isOnline = isAppForeground)
+                        }
+                    }
             }
         }
         viewModelScope.launch {
@@ -2418,8 +2455,14 @@ class CrewPinViewModel(
         val repo = repository ?: return
         viewModelScope.launch {
             val res = repo.joinCrewByInviteCode(code)
-            res.onSuccess { crewName ->
-                snackbarFlow.value = "Joined \"$crewName\"!"
+            res.onSuccess { joined ->
+                selectedCrewIdFlow.value = joined.crewId
+                syncPublicProfileSnapshot(isOnline = isAppForeground)
+                snackbarFlow.value = if (joined.alreadyMember) {
+                    "Switched to \"${joined.crewName}\" (already a member)"
+                } else {
+                    "Joined \"${joined.crewName}\"!"
+                }
             }.onFailure { err ->
                 errorFlow.value = err.localizedMessage ?: "Could not join crew"
             }
@@ -3722,11 +3765,15 @@ class CrewPinViewModel(
         displayName: String,
         gender: UserGender?,
         avatarChoice: AvatarChoice,
+        initialCrewName: String = "",
+        joinInviteCode: String = "",
         onComplete: () -> Unit = {}
     ) {
         if (_profileSaveInProgress.value) return
         val cleanHandle = normalizeUsernameInput(username)
         val cleanName = displayName.trim().take(MAX_DISPLAY_NAME_LENGTH)
+        val cleanJoinCode = CrewShareHelper.extractInviteCode(joinInviteCode)
+        val cleanCrewName = initialCrewName.trim()
         val state = uiState.value
         val visiblePeers = state.crews.flatMap { it.memberUids }.filter { it != currentUserId }.distinct()
         val crewIds = state.crews.map { it.id }.distinct()
@@ -3764,13 +3811,38 @@ class CrewPinViewModel(
                 theme = if (appSettingsFlow.value.isSunny) "sunny" else "midnight",
                 themeTransition = appSettingsFlow.value.transitionMode
             )
-            _profileSaveInProgress.value = false
             res.onSuccess {
                 prefsRepo?.syncProfileExtras(cleanHandle, cleanName, "", gender?.storageKey, false, avatarChoice.key, initialGooglePhotoUrl)
+                var welcomeBanner = "Welcome, @$cleanHandle!"
+                when {
+                    cleanJoinCode.isNotBlank() -> {
+                        repo.joinCrewByInviteCode(cleanJoinCode)
+                            .onSuccess { joined ->
+                                selectedCrewIdFlow.value = joined.crewId
+                                welcomeBanner = "Welcome, @$cleanHandle! Joined \"${joined.crewName}\"."
+                            }
+                            .onFailure { joinErr ->
+                                errorFlow.value = joinErr.localizedMessage ?: "Profile saved, but couldn't join crew."
+                            }
+                    }
+                    cleanCrewName.isNotBlank() -> {
+                        repo.createCrew(cleanCrewName, defaultCurrency)
+                            .onSuccess { created ->
+                                selectedCrewIdFlow.value = created.id
+                                welcomeBanner = "Welcome, @$cleanHandle! Crew \"${created.name}\" ready (${created.inviteCode})."
+                            }
+                            .onFailure { createErr ->
+                                errorFlow.value = createErr.localizedMessage ?: "Profile saved, but couldn't create crew."
+                            }
+                    }
+                }
                 _profileSetupCompletedOnce.value = true
-                snackbarFlow.value = "Welcome, @$cleanHandle!"
+                _profileSaveInProgress.value = false
+                syncPublicProfileSnapshot(isOnline = isAppForeground)
+                snackbarFlow.value = welcomeBanner
                 onComplete()
             }.onFailure { err ->
+                _profileSaveInProgress.value = false
                 errorFlow.value = err.message ?: "Couldn't finish profile setup."
             }
         }

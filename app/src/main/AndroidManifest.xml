@@ -59,6 +59,19 @@
                     android:host="spotify-callback"
                     android:scheme="crewpin" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:host="join"
+                    android:scheme="crewpin" />
+                <data
+                    android:host="invite"
+                    android:scheme="crewpin" />
+            </intent-filter>
         </activity>
     </application>
 

@@ -216,8 +216,8 @@ fun VaultScreen(
                 modifier = Modifier
                     .weight(1f)
                     .testTag("vault_lazy_column"),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (tabIndex) {
                     0 -> {

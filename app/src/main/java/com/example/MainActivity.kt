@@ -58,25 +58,41 @@ import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private var pendingSpotifyCallbackUri by mutableStateOf<Uri?>(null)
+    private var pendingCrewInviteCode by mutableStateOf<String?>(null)
     private var pendingOpenRoute by mutableStateOf<String?>(null)
 
-    private fun handleIncomingSpotifyIntent(incoming: Intent?) {
+    private fun handleIncomingIntent(incoming: Intent?) {
         val openRoute = incoming?.getStringExtra(com.example.notifications.CrewNotificationHelper.EXTRA_OPEN_ROUTE)
         if (!openRoute.isNullOrBlank()) {
             pendingOpenRoute = openRoute
             incoming.removeExtra(com.example.notifications.CrewNotificationHelper.EXTRA_OPEN_ROUTE)
         }
         val data = incoming?.data ?: return
-        if (data.scheme == "crewpin" && data.host == "spotify-callback") {
-            pendingSpotifyCallbackUri = data
-            incoming.data = null
+        if (data.scheme.equals("crewpin", ignoreCase = true)) {
+            when (data.host?.lowercase(Locale.US)) {
+                "spotify-callback" -> {
+                    pendingSpotifyCallbackUri = data
+                    incoming.data = null
+                }
+                "join", "invite" -> {
+                    val raw = data.getQueryParameter("code")
+                        ?: data.getQueryParameter("invite")
+                        ?: data.lastPathSegment
+                        ?: data.toString()
+                    val code = com.example.ui.CrewShareHelper.extractInviteCode(raw)
+                    if (code.isNotBlank()) {
+                        pendingCrewInviteCode = code
+                    }
+                    incoming.data = null
+                }
+            }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIncomingSpotifyIntent(intent)
+        handleIncomingIntent(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -98,7 +114,7 @@ class MainActivity : ComponentActivity() {
             }
         )
         super.onCreate(savedInstanceState)
-        handleIncomingSpotifyIntent(intent)
+        handleIncomingIntent(intent)
         runCatching {
             if (FirebaseApp.getApps(this).isEmpty()) {
                 FirebaseApp.initializeApp(this)
@@ -172,14 +188,20 @@ class MainActivity : ComponentActivity() {
                         if (user != null) isGuestMode = false
                     }
 
+                    val currentVersionCode = BuildConfig.VERSION_CODE
                     var showEarlyDevNotice by remember {
-                        mutableStateOf(!syncPrefs.getBoolean("early_dev_notice_seen", false))
+                        mutableStateOf(
+                            syncPrefs.getInt("early_dev_notice_seen_version", 0) < currentVersionCode
+                        )
                     }
                     if (showEarlyDevNotice) {
                         EarlyDevNoticeDialog(
                             onDismiss = {
                                 showEarlyDevNotice = false
-                                syncPrefs.edit().putBoolean("early_dev_notice_seen", true).apply()
+                                syncPrefs.edit()
+                                    .putBoolean("early_dev_notice_seen", true)
+                                    .putInt("early_dev_notice_seen_version", currentVersionCode)
+                                    .apply()
                             }
                         )
                     }
@@ -229,16 +251,22 @@ class MainActivity : ComponentActivity() {
                                         ProfileSetupScreen(
                                             initialDisplayName = user.displayName ?: "",
                                             googlePhotoUrl = user.photoUrl?.toString(),
+                                            initialInviteCode = pendingCrewInviteCode,
                                             isSaving = isSavingProfile,
                                             errorMessage = signedInUiState.errorMessage,
                                             isSunnySelected = activeIsSunny,
                                             onCheckUsername = { crewViewModel.checkUsernameAvailability(it) },
-                                            onContinue = { username, displayName, gender, avatarChoice ->
+                                            onContinue = { username, displayName, gender, avatarChoice, initialCrewName, joinInviteCode ->
+                                                if (joinInviteCode.isNotBlank()) {
+                                                    pendingCrewInviteCode = null
+                                                }
                                                 crewViewModel.completeProfileSetup(
                                                     username = username,
                                                     displayName = displayName,
                                                     gender = gender,
-                                                    avatarChoice = avatarChoice
+                                                    avatarChoice = avatarChoice,
+                                                    initialCrewName = initialCrewName,
+                                                    joinInviteCode = joinInviteCode
                                                 )
                                             },
                                             onSignOut = {
@@ -247,6 +275,11 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                     else -> {
+                                        LaunchedEffect(pendingCrewInviteCode) {
+                                            val invite = pendingCrewInviteCode ?: return@LaunchedEffect
+                                            pendingCrewInviteCode = null
+                                            crewViewModel.joinCrewByCode(invite)
+                                        }
                                         CrewPinApp(
                                             viewModel = crewViewModel,
                                             pendingOpenRoute = pendingOpenRoute,
