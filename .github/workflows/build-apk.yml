@@ -74,15 +74,24 @@ jobs:
             fi
           fi
 
-      - name: Prepare .env for Spotify
+      - name: Prepare .env for Spotify and Cloudinary
         env:
           SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_UPLOAD_PRESET: ${{ secrets.CLOUDINARY_UPLOAD_PRESET }}
         run: |
+          printf 'SPOTIFY_CLIENT_ID=%s\n' "${SPOTIFY_CLIENT_ID:-YOUR_SPOTIFY_CLIENT_ID}" > .env
+          printf 'CLOUDINARY_CLOUD_NAME=%s\n' "${CLOUDINARY_CLOUD_NAME:-YOUR_CLOUDINARY_CLOUD_NAME}" >> .env
+          printf 'CLOUDINARY_UPLOAD_PRESET=%s\n' "${CLOUDINARY_UPLOAD_PRESET:-YOUR_CLOUDINARY_UPLOAD_PRESET}" >> .env
           if [ -n "$SPOTIFY_CLIENT_ID" ]; then
-            printf 'SPOTIFY_CLIENT_ID=%s\n' "$SPOTIFY_CLIENT_ID" > .env
             echo "Loaded SPOTIFY_CLIENT_ID from GitHub Actions secret."
           else
             echo "Warning: SPOTIFY_CLIENT_ID secret not set; Spotify PKCE login will stay unconfigured in this APK."
+          fi
+          if [ -n "$CLOUDINARY_CLOUD_NAME" ] && [ -n "$CLOUDINARY_UPLOAD_PRESET" ]; then
+            echo "Loaded Cloudinary upload settings from GitHub Actions secrets."
+          else
+            echo "Warning: CLOUDINARY_CLOUD_NAME or CLOUDINARY_UPLOAD_PRESET secret not set; signed-in image/GIF uploads need both."
           fi
 
       - name: Set up Gradle

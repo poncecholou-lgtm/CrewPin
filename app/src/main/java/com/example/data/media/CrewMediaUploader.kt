@@ -7,6 +7,7 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
 import android.util.Log
+import com.example.BuildConfig
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.storage.StorageException
@@ -16,8 +17,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -147,8 +152,9 @@ fun isHtmlSharePageHost(url: String): Boolean {
 object CrewMediaUploader {
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
             .followRedirects(true)
             .build()
     }
@@ -344,7 +350,7 @@ object CrewMediaUploader {
         }
 
         return uploadPreparedPayload(
-            storagePathPrefix = "crews/$cleanCrewId/$folder/${uid}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}",
+            publicIdBase = "${cleanCrewId}_${folder}_${uid}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}",
             payload = payload
         )
     }
@@ -425,45 +431,102 @@ object CrewMediaUploader {
     }
 
     private suspend fun uploadPreparedPayload(
-        storagePathPrefix: String,
+        publicIdBase: String,
         payload: PreparedImagePayload
-    ): Result<UploadedMediaUrls> = try {
-        val storage = Firebase.storage
-        val mainRef = storage.reference.child("$storagePathPrefix.${payload.extension}")
-        val mainMeta = StorageMetadata.Builder()
-            .setContentType(payload.contentType)
+    ): Result<UploadedMediaUrls> = withContext(Dispatchers.IO) {
+        try {
+            val (cloudName, uploadPreset) = cloudinaryConfig()
+            val downloadUrl = uploadToCloudinary(
+                cloudName = cloudName,
+                uploadPreset = uploadPreset,
+                bytes = payload.fullBytes,
+                contentType = payload.contentType,
+                fileName = "$publicIdBase.${payload.extension}"
+            )
+
+            val thumbUrl = payload.thumbBytes?.let { thumbBytes ->
+                runCatching {
+                    uploadToCloudinary(
+                        cloudName = cloudName,
+                        uploadPreset = uploadPreset,
+                        bytes = thumbBytes,
+                        contentType = "image/jpeg",
+                        fileName = "${publicIdBase}_thumb.jpg"
+                    )
+                }.onFailure { err ->
+                    Log.w(TAG, "Cloudinary thumbnail upload failed (using main URL)", err)
+                }.getOrNull()
+            }
+
+            Log.d(TAG, "Uploaded media to Cloudinary (${payload.fullBytes.size}B) url=$downloadUrl thumb=$thumbUrl")
+            Result.success(
+                UploadedMediaUrls(
+                    downloadUrl = downloadUrl,
+                    thumbUrl = thumbUrl,
+                    isGif = payload.isGif,
+                    sizeBytes = payload.fullBytes.size.toLong()
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Cloudinary media upload failed: ${e.javaClass.simpleName} ${e.message}", e)
+            Result.failure(e)
+        }
+    }
+
+    private fun cloudinaryConfig(): Pair<String, String> {
+        val cloudName = BuildConfig.CLOUDINARY_CLOUD_NAME.trim()
+        val uploadPreset = BuildConfig.CLOUDINARY_UPLOAD_PRESET.trim()
+        val cloudOk = cloudName.isNotBlank() && !cloudName.startsWith("YOUR_", ignoreCase = true)
+        val presetOk = uploadPreset.isNotBlank() && !uploadPreset.startsWith("YOUR_", ignoreCase = true)
+        if (!cloudOk || !presetOk) {
+            throw IllegalStateException(
+                "Cloudinary is not set up. Add CLOUDINARY_CLOUD_NAME and CLOUDINARY_UPLOAD_PRESET to .env or app secrets, then rebuild."
+            )
+        }
+        return cloudName to uploadPreset
+    }
+
+    private fun uploadToCloudinary(
+        cloudName: String,
+        uploadPreset: String,
+        bytes: ByteArray,
+        contentType: String,
+        fileName: String
+    ): String {
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("upload_preset", uploadPreset)
+            .addFormDataPart(
+                "file",
+                fileName,
+                bytes.toRequestBody(contentType.toMediaTypeOrNull())
+            )
+            .build()
+        val request = Request.Builder()
+            .url("https://api.cloudinary.com/v1_1/$cloudName/image/upload")
+            .header("Accept", "application/json")
+            .post(multipart)
             .build()
 
-        mainRef.putBytes(payload.fullBytes, mainMeta).await()
-        val downloadUrl = mainRef.downloadUrl.await().toString()
-        require(downloadUrl.startsWith("https://")) { "Storage did not return a valid HTTPS download URL." }
-
-        val thumbUrl = payload.thumbBytes?.let { thumbBytes ->
-            runCatching {
-                val thumbRef = storage.reference.child("${storagePathPrefix}_thumb.jpg")
-                val thumbMeta = StorageMetadata.Builder()
-                    .setContentType("image/jpeg")
-                    .build()
-                thumbRef.putBytes(thumbBytes, thumbMeta).await()
-                thumbRef.downloadUrl.await().toString()
-            }.onFailure { err ->
-                Log.w(TAG, "Thumbnail upload failed (falling back to main URL)", err)
-            }.getOrNull()
+        httpClient.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val apiMessage = runCatching {
+                    JSONObject(body).optJSONObject("error")?.optString("message").orEmpty()
+                }.getOrNull().orEmpty()
+                val detail = apiMessage.ifBlank { "HTTP ${response.code}" }
+                throw IllegalStateException("Cloudinary upload failed: $detail")
+            }
+            val secureUrl = runCatching {
+                JSONObject(body).optString("secure_url")
+            }.getOrNull().orEmpty()
+            require(secureUrl.startsWith("https://")) {
+                "Cloudinary did not return a valid HTTPS image URL."
+            }
+            return secureUrl
         }
-
-        Log.d(TAG, "Uploaded media (${payload.fullBytes.size}B) url=$downloadUrl thumb=$thumbUrl")
-        Result.success(
-            UploadedMediaUrls(
-                downloadUrl = downloadUrl,
-                thumbUrl = thumbUrl,
-                isGif = payload.isGif,
-                sizeBytes = payload.fullBytes.size.toLong()
-            )
-        )
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Result.failure(mapStorageException(e))
     }
 
     private fun mapStorageException(e: Exception): Exception {
