@@ -18,31 +18,31 @@
 </p>
 
 <p align="center">
-  <a href="#app-preview">Preview</a> •
-  <a href="#what-you-can-do">Features</a> •
-  <a href="#how-it-works">How It Works</a> •
-  <a href="#getting-started">Getting Started</a> •
-  <a href="#privacy-and-permissions">Privacy</a> •
-  <a href="#download">Download</a>
+  <a href="#-app-preview">Preview</a> •
+  <a href="#-what-you-can-do">Features</a> •
+  <a href="#-how-it-works">How It Works</a> •
+  <a href="#-getting-started">Getting Started</a> •
+  <a href="#-privacy-and-permissions">Privacy</a> •
+  <a href="#-download">Download</a>
 </p>
 
 ---
 
-## App Preview
+## ✨ App Preview
 
 <p align="center">
-  <img src="docs/images/all-screens.png" alt="CrewPin Sunny Theme Overview" width="100%" />
+  <img src="docs/images/all-screens.jpg" alt="CrewPin Sunny Theme Overview" width="100%" />
 </p>
 
 <table>
   <tr>
     <td align="center" width="20%">
-      <img src="docs/images/chat-sunny.png" alt="CrewPin Chat Screen" width="180" /><br />
+      <img src="docs/images/chat-sunny.jpg" alt="CrewPin Chat Screen" width="180" /><br />
       <strong>Chat</strong><br />
       <sub>Notes, replies, pins & typing</sub>
     </td>
     <td align="center" width="20%">
-      <img src="docs/images/map-sunny.png" alt="CrewPin Map Screen" width="180" /><br />
+      <img src="docs/images/map-sunny.jpg" alt="CrewPin Map Screen" width="180" /><br />
       <strong>Map</strong><br />
       <sub>Live pings & saved spots</sub>
     </td>
@@ -52,12 +52,12 @@
       <sub>Chill stations & listening room</sub>
     </td>
     <td align="center" width="20%">
-      <img src="docs/images/vault-sunny.png" alt="CrewPin Vault Screen" width="180" /><br />
+      <img src="docs/images/vault-sunny.jpg" alt="CrewPin Vault Screen" width="180" /><br />
       <strong>Vault</strong><br />
       <sub>Memes, quotes & capsules</sub>
     </td>
     <td align="center" width="20%">
-      <img src="docs/images/crew-sunny.png" alt="CrewPin Crew Screen" width="180" /><br />
+      <img src="docs/images/crew-sunny.jpg" alt="CrewPin Crew Screen" width="180" /><br />
       <strong>Crew</strong><br />
       <sub>Streaks, invites & tools</sub>
     </td>
@@ -68,7 +68,7 @@
 
 ---
 
-## What You Can Do
+## 🎯 What You Can Do
 
 CrewPin opens right into **Chat** (you can change your start screen anytime) and organizes everything into **five tabs** you can reorder or hide:
 
@@ -112,7 +112,7 @@ CrewPin opens right into **Chat** (you can change your start screen anytime) and
 
 ---
 
-## How It Works
+## ⚡ How It Works
 
 | Mode | Best For | Sync & Account |
 | :--- | :--- | :--- |
@@ -125,7 +125,7 @@ CrewPin opens right into **Chat** (you can change your start screen anytime) and
 
 ---
 
-## Getting Started
+## 🚀 Getting Started
 
 ### Option A — Install the APK (Fastest)
 1. Open the repository's **Releases → Latest** page.
@@ -139,7 +139,7 @@ CrewPin opens right into **Chat** (you can change your start screen anytime) and
 
 ---
 
-## Privacy and Permissions
+## 🔒 Privacy and Permissions
 
 CrewPin is built with least-privilege permissions so it only asks for what a feature actually needs:
 
@@ -157,7 +157,7 @@ CrewPin is built with least-privilege permissions so it only asks for what a fea
 
 ---
 
-## Tech Stack
+## 🛠️ Tech Stack
 
 | Layer | Technology |
 | :--- | :--- |
@@ -180,7 +180,7 @@ FIRESTORE_EMULATOR_HOST="127.0.0.1:8085" node --test firestore.test.js
 
 ---
 
-## Download
+## 📦 Download
 
 Grab the latest Android APK directly from this repository's **Releases → Latest** page and install it on your device.
 
