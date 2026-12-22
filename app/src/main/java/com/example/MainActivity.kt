@@ -40,6 +40,7 @@ import com.example.data.repository.GUEST_USER_ID
 import com.example.data.repository.GuestCrewPinStore
 import com.example.ui.CrewPinApp
 import com.example.ui.CrewPinViewModel
+import com.example.ui.components.EarlyDevNoticeDialog
 import com.example.ui.screens.CrewAuthScreen
 import com.example.ui.screens.CrewLoadingSkeleton
 import com.example.ui.screens.ProfileSetupScreen
@@ -168,6 +169,18 @@ class MainActivity : ComponentActivity() {
                     val user = currentUser
                     LaunchedEffect(user?.uid) {
                         if (user != null) isGuestMode = false
+                    }
+
+                    var showEarlyDevNotice by remember {
+                        mutableStateOf(!syncPrefs.getBoolean("early_dev_notice_seen", false))
+                    }
+                    if (showEarlyDevNotice) {
+                        EarlyDevNoticeDialog(
+                            onDismiss = {
+                                showEarlyDevNotice = false
+                                syncPrefs.edit().putBoolean("early_dev_notice_seen", true).apply()
+                            }
+                        )
                     }
 
                     when {
