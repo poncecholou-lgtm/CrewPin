@@ -336,24 +336,52 @@ fun SpotifyLibrarySection(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(20.dp),
+                            .padding(horizontal = 18.dp, vertical = 20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
+                            text = "Spotify blocked this request",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
                             text = spotifyState.libraryError,
-                            fontSize = 13.sp,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
                             color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        TextButton(
-                            onClick = onRefresh,
-                            modifier = Modifier.minimumInteractiveComponentSize()
+                        Text(
+                            text = "Invite-only right now: ask the CrewPin owner to add your Spotify email under Users & Access in the Spotify Developer Dashboard (limit: 5 users).",
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            color = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.primary
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Try again",
-                                color = if (tokens.isSunny) tokens.primary else SpotifyGreen,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            TextButton(
+                                onClick = onRefresh,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Text(
+                                    text = "Try again",
+                                    color = if (tokens.isSunny) tokens.primary else SpotifyGreen,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            TextButton(
+                                onClick = onConnectSpotify,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Text(
+                                    text = "Reconnect",
+                                    color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         }
                     }
                 }
@@ -485,6 +513,19 @@ private fun SpotifyConnectPromptCard(
                         color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+            Surface(
+                shape = RoundedCornerShape(tokens.tileRadius),
+                color = if (tokens.isSunny) tokens.softAccent else MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Invite-only access: ask the CrewPin owner to add your Spotify email to the allowlist before connecting (Spotify limits Development Mode apps to 5 users).",
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                )
             }
             Button(
                 onClick = onConnectClick,

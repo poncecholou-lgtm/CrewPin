@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
 
 const val SPOTIFY_REDIRECT_URI = "crewpin://spotify-callback"
 private const val SPOTIFY_SCOPES =
-    "user-read-currently-playing user-read-playback-state user-read-recently-played user-top-read user-library-read playlist-read-private"
+    "user-read-private user-read-currently-playing user-read-playback-state user-read-recently-played user-top-read user-library-read playlist-read-private"
 
 class SpotifyUnauthorizedException : Exception("Spotify token expired")
 
@@ -26,7 +26,8 @@ class SpotifyRateLimitedException(val retryAfterSeconds: Long) :
     Exception("Spotify rate limit reached. Retrying in ${retryAfterSeconds}s.")
 
 class SpotifyAccessDeniedException(
-    message: String = "This Spotify account needs permission or isn't on the app allowlist for this feature."
+    message: String = "This Spotify account needs permission or isn't on the app allowlist for this feature.",
+    val isScopeMissing: Boolean = false
 ) : Exception(message)
 
 data class SpotifyTokenSession(
@@ -210,7 +211,8 @@ class SpotifyAuthService {
                 val json = httpClient.newCall(req).execute().use { resp ->
                     if (resp.code == 401) throw SpotifyUnauthorizedException()
                     val raw = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) error("Spotify profile error (HTTP ${resp.code})")
+                    if (resp.code == 403) throw buildAccessDeniedException(raw, "Spotify profile")
+                    if (!resp.isSuccessful) error(parseSpotifyErrorMessage(raw, "Spotify profile error", resp.code))
                     JSONObject(raw)
                 }
                 val id = json.optString("id")
@@ -234,13 +236,13 @@ class SpotifyAuthService {
                 httpClient.newCall(req).execute().use { resp ->
                     if (resp.code == 204) return@use null
                     if (resp.code == 401) throw SpotifyUnauthorizedException()
-                    if (resp.code == 403) throw SpotifyAccessDeniedException()
                     if (resp.code == 429) {
                         val retryAfter = resp.header("Retry-After")?.trim()?.toLongOrNull()?.coerceIn(20L, 300L) ?: 40L
                         throw SpotifyRateLimitedException(retryAfter)
                     }
                     val raw = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) error("Spotify playback error (HTTP ${resp.code})")
+                    if (resp.code == 403) throw buildAccessDeniedException(raw, "Spotify playback")
+                    if (!resp.isSuccessful) error(parseSpotifyErrorMessage(raw, "Spotify playback error", resp.code))
                     if (raw.isBlank()) return@use null
                     val root = JSONObject(raw)
                     val item = root.optJSONObject("item") ?: return@use null
@@ -401,7 +403,9 @@ class SpotifyAuthService {
                         val name = pl.optString("name").trim()
                         if (name.isBlank()) continue
                         val id = pl.optString("id").ifBlank { name }
-                        val count = pl.optJSONObject("tracks")?.optInt("total", 0) ?: 0
+                        val count = pl.optJSONObject("tracks")?.optInt("total", 0)
+                            ?: pl.optJSONObject("items")?.optInt("total", 0)
+                            ?: 0
                         val owner = pl.optJSONObject("owner")?.optString("display_name")?.trim().orEmpty()
                         val imageUrl = pl.optJSONArray("images")?.optJSONObject(0)?.optString("url")
                             ?.takeIf { it.startsWith("https://", ignoreCase = true) }
@@ -450,15 +454,44 @@ class SpotifyAuthService {
             .build()
         return httpClient.newCall(req).execute().use { resp ->
             if (resp.code == 401) throw SpotifyUnauthorizedException()
-            if (resp.code == 403) throw SpotifyAccessDeniedException()
             if (resp.code == 429) {
                 val retryAfter = resp.header("Retry-After")?.trim()?.toLongOrNull()?.coerceIn(20L, 300L) ?: 40L
                 throw SpotifyRateLimitedException(retryAfter)
             }
             val raw = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) error("$errorLabel (HTTP ${resp.code})")
+            if (resp.code == 403) throw buildAccessDeniedException(raw, errorLabel)
+            if (!resp.isSuccessful) error(parseSpotifyErrorMessage(raw, errorLabel, resp.code))
             JSONObject(raw)
         }
+    }
+
+    private fun buildAccessDeniedException(rawBody: String, label: String): SpotifyAccessDeniedException {
+        val detail = extractSpotifyBodyMessage(rawBody)
+        val isScopeMissing = detail.contains("scope", ignoreCase = true)
+        val message = if (detail.isNotBlank()) {
+            "$label (403): $detail"
+        } else {
+            "$label (403): Spotify blocked this request. Check that the app owner has Spotify Premium and this account is listed under Users & Access in the Spotify Developer Dashboard."
+        }
+        return SpotifyAccessDeniedException(message = message, isScopeMissing = isScopeMissing)
+    }
+
+    private fun parseSpotifyErrorMessage(rawBody: String, label: String, code: Int): String {
+        val detail = extractSpotifyBodyMessage(rawBody)
+        return if (detail.isNotBlank()) "$label (HTTP $code): $detail" else "$label (HTTP $code)"
+    }
+
+    private fun extractSpotifyBodyMessage(rawBody: String): String {
+        val trimmed = rawBody.trim()
+        if (trimmed.isBlank()) return ""
+        val jsonMsg = runCatching {
+            val obj = JSONObject(trimmed)
+            val errObj = obj.optJSONObject("error")
+            errObj?.optString("message")?.takeIf { it.isNotBlank() }
+                ?: obj.optString("error_description").takeIf { it.isNotBlank() }
+                ?: obj.optString("message").takeIf { it.isNotBlank() }
+        }.getOrNull()
+        return (jsonMsg ?: trimmed).replace("\n", " ").trim().take(240)
     }
 
     private fun parseSpotifyTrackObject(track: JSONObject): MusicSearchResult? {

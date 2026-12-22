@@ -26,6 +26,11 @@ import com.example.data.music.SpotifyRateLimitedException
 import com.example.data.music.SpotifyTokenSession
 import com.example.data.music.SpotifyTokenVault
 import com.example.data.music.SpotifyUnauthorizedException
+import com.example.data.music.YouTubeApiService
+import com.example.data.music.YouTubePlaylistItem
+import com.example.data.music.YouTubeSubscriptionItem
+import com.example.data.music.YouTubeUnauthorizedException
+import com.example.data.music.YouTubeVideoItem
 import com.example.data.prefs.AppBackgroundStyle
 import com.example.data.prefs.AppThemeMode
 import com.example.data.prefs.CrewPetKind
@@ -321,6 +326,20 @@ data class SpotifyAuthUiState(
     val statusNote: String? = null
 )
 
+data class YouTubeAuthUiState(
+    val isConnected: Boolean = false,
+    val isAuthorizing: Boolean = false,
+    val isLoadingLibrary: Boolean = false,
+    val channelTitle: String = "",
+    val channelHandle: String = "",
+    val channelUrl: String = "",
+    val channelAvatarUrl: String? = null,
+    val playlists: List<YouTubePlaylistItem> = emptyList(),
+    val likedVideos: List<YouTubeVideoItem> = emptyList(),
+    val subscriptions: List<YouTubeSubscriptionItem> = emptyList(),
+    val errorMessage: String? = null
+)
+
 data class NoteMusicPickerUiState(
     val query: String = "",
     val isSearching: Boolean = false,
@@ -341,7 +360,8 @@ class CrewPinViewModel(
     private val musicRepository: MusicSearchRepository = MusicSearchRepository(),
     private val audioPlayer: SoundtripAudioPlayer = SoundtripAudioPlayer(),
     private val spotifyAuthService: SpotifyAuthService = SpotifyAuthService(),
-    private val spotifyTokenVault: SpotifyTokenVault? = null
+    private val spotifyTokenVault: SpotifyTokenVault? = null,
+    private val youTubeApiService: YouTubeApiService = YouTubeApiService()
 ) : ViewModel() {
 
     private val isGuestMode: Boolean = guestStore != null
@@ -375,6 +395,10 @@ class CrewPinViewModel(
         SpotifyAuthUiState(isConfigured = spotifyAuthService.isConfigured())
     )
     val spotifyAuthState: StateFlow<SpotifyAuthUiState> = _spotifyAuthState.asStateFlow()
+
+    private var youTubeAccessToken: String? = null
+    private val _youTubeAuthState = MutableStateFlow(YouTubeAuthUiState())
+    val youTubeAuthState: StateFlow<YouTubeAuthUiState> = _youTubeAuthState.asStateFlow()
 
     private val _noteMusicPickerState = MutableStateFlow(NoteMusicPickerUiState())
     val noteMusicPickerState: StateFlow<NoteMusicPickerUiState> = _noteMusicPickerState.asStateFlow()
@@ -1661,7 +1685,9 @@ class CrewPinViewModel(
 
             spotifyAuthService.exchangeCodeForToken(code, verifier)
                 .onSuccess { rawSession ->
-                    val profile = spotifyAuthService.fetchCurrentUser(rawSession.accessToken).getOrNull()
+                    val profileRes = spotifyAuthService.fetchCurrentUser(rawSession.accessToken)
+                    val profile = profileRes.getOrNull()
+                    val profileError = profileRes.exceptionOrNull()?.message
                     val fullSession = rawSession.copy(
                         userId = profile?.id.orEmpty(),
                         displayName = profile?.displayName ?: "Spotify Listener",
@@ -1682,10 +1708,15 @@ class CrewPinViewModel(
                             isAuthorizing = false,
                             displayName = fullSession.displayName,
                             profileUrl = fullSession.profileUrl,
-                            statusNote = "Connected as ${fullSession.displayName}"
+                            libraryError = profileError ?: it.libraryError,
+                            statusNote = profileError ?: "Connected as ${fullSession.displayName}"
                         )
                     }
-                    snackbarFlow.value = "Connected Spotify as ${fullSession.displayName}"
+                    snackbarFlow.value = if (profileError != null) {
+                        profileError
+                    } else {
+                        "Connected Spotify as ${fullSession.displayName}"
+                    }
                     pollSpotifyPlaybackOnce(autoBroadcast = _spotifyAuthState.value.autoStreamSync, showFeedback = false)
                     refreshSpotifyLibrary(force = true)
                     restartSpotifySyncLoop()
@@ -1846,11 +1877,19 @@ class CrewPinViewModel(
 
             val allResults = listOf(fetched.recent, fetched.topTracks, fetched.topArtists, fetched.saved, fetched.playlists)
             val allFailures = allResults.mapNotNull { it.exceptionOrNull() }
-            val needsReconnect = allFailures.any { it is SpotifyAccessDeniedException }
+            val needsReconnect = allFailures.any { it is SpotifyAccessDeniedException && it.isScopeMissing }
             val anySuccess = allResults.any { it.isSuccess }
-            val errorMsg = if (!anySuccess && !needsReconnect) {
-                allFailures.firstOrNull()?.localizedMessage ?: "Couldn't load your Spotify library right now."
-            } else null
+            val errorMsg = when {
+                !anySuccess && allFailures.isNotEmpty() -> {
+                    allFailures.firstOrNull()?.message
+                        ?: allFailures.firstOrNull()?.localizedMessage
+                        ?: "Couldn't load your Spotify library right now."
+                }
+                allFailures.any { it is SpotifyAccessDeniedException && !it.isScopeMissing } -> {
+                    allFailures.firstOrNull { it is SpotifyAccessDeniedException && !it.isScopeMissing }?.message
+                }
+                else -> null
+            }
 
             _spotifyAuthState.update { state ->
                 state.copy(
@@ -1873,6 +1912,118 @@ class CrewPinViewModel(
         val topArtists: Result<List<SpotifyArtistItem>>,
         val saved: Result<List<MusicSearchResult>>,
         val playlists: Result<List<SpotifyPlaylistItem>>
+    )
+
+    fun beginYouTubeAuth() {
+        _youTubeAuthState.update { it.copy(isAuthorizing = true, errorMessage = null) }
+    }
+
+    fun setYouTubeAuthError(message: String) {
+        _youTubeAuthState.update {
+            it.copy(isAuthorizing = false, isLoadingLibrary = false, errorMessage = message)
+        }
+        snackbarFlow.value = message
+    }
+
+    fun onYouTubeAuthorized(accessToken: String) {
+        youTubeAccessToken = accessToken
+        _youTubeAuthState.update {
+            it.copy(
+                isConnected = true,
+                isAuthorizing = false,
+                errorMessage = null
+            )
+        }
+        refreshYouTubeLibrary(accessToken = accessToken, force = true)
+    }
+
+    fun refreshYouTubeLibrary(accessToken: String? = null, force: Boolean = false) {
+        val token = accessToken ?: youTubeAccessToken
+        if (token.isNullOrBlank()) {
+            _youTubeAuthState.update {
+                it.copy(isLoadingLibrary = false, errorMessage = "Tap Connect YouTube to sign in again.")
+            }
+            return
+        }
+        val current = _youTubeAuthState.value
+        val hasAnyData = current.playlists.isNotEmpty() ||
+            current.likedVideos.isNotEmpty() ||
+            current.subscriptions.isNotEmpty()
+        if (!force && (current.isLoadingLibrary || hasAnyData)) return
+
+        _youTubeAuthState.update { it.copy(isLoadingLibrary = true, errorMessage = null) }
+        viewModelScope.launch {
+            val fetched = coroutineScope {
+                val channelDeferred = async { youTubeApiService.fetchMyChannel(token) }
+                val playlistsDeferred = async { youTubeApiService.fetchMyPlaylists(token, maxResults = 15) }
+                val likedDeferred = async { youTubeApiService.fetchLikedVideos(token, maxResults = 15) }
+                val subsDeferred = async { youTubeApiService.fetchMySubscriptions(token, maxResults = 15) }
+                YouTubeLibraryFetch(
+                    channel = channelDeferred.await(),
+                    playlists = playlistsDeferred.await(),
+                    liked = likedDeferred.await(),
+                    subs = subsDeferred.await()
+                )
+            }
+
+            val allResults = listOf(fetched.channel, fetched.playlists, fetched.liked, fetched.subs)
+            val allFailures = allResults.mapNotNull { it.exceptionOrNull() }
+            val anyUnauthorized = allFailures.any { it is YouTubeUnauthorizedException }
+            if (anyUnauthorized) {
+                youTubeAccessToken = null
+            }
+
+            val channelProfile = fetched.channel.getOrNull()
+            if (channelProfile != null && channelProfile.channelUrl.isNotBlank()) {
+                musicProfileFlow.update { it.copy(youtubeAccount = channelProfile.channelUrl) }
+            }
+
+            val anySuccess = allResults.any { it.isSuccess }
+            val errorMsg = when {
+                anyUnauthorized -> "YouTube access expired. Tap Reconnect to sign in again."
+                !anySuccess && allFailures.isNotEmpty() -> {
+                    allFailures.firstOrNull()?.message
+                        ?: allFailures.firstOrNull()?.localizedMessage
+                        ?: "Couldn't load your YouTube library right now."
+                }
+                else -> null
+            }
+
+            _youTubeAuthState.update { state ->
+                state.copy(
+                    isConnected = !anyUnauthorized,
+                    isLoadingLibrary = false,
+                    channelTitle = channelProfile?.title ?: state.channelTitle,
+                    channelHandle = channelProfile?.handle ?: state.channelHandle,
+                    channelUrl = channelProfile?.channelUrl ?: state.channelUrl,
+                    channelAvatarUrl = channelProfile?.avatarUrl ?: state.channelAvatarUrl,
+                    playlists = fetched.playlists.getOrNull() ?: state.playlists,
+                    likedVideos = fetched.liked.getOrNull() ?: state.likedVideos,
+                    subscriptions = fetched.subs.getOrNull() ?: state.subscriptions,
+                    errorMessage = errorMsg
+                )
+            }
+
+            if (channelProfile != null && force) {
+                snackbarFlow.value = "Connected YouTube as ${channelProfile.title}"
+            } else if (errorMsg != null && force) {
+                snackbarFlow.value = errorMsg
+            }
+        }
+    }
+
+    fun disconnectYouTube() {
+        youTubeAccessToken = null
+        _youTubeAuthState.value = YouTubeAuthUiState()
+        musicProfileFlow.update { it.copy(youtubeAccount = "") }
+        snackbarFlow.value = "Disconnected YouTube"
+    }
+
+    private data class YouTubeLibraryFetch(
+        val channel: Result<com.example.data.music.YouTubeChannelProfile?>,
+        val playlists: Result<List<YouTubePlaylistItem>>,
+        val liked: Result<List<YouTubeVideoItem>>,
+        val subs: Result<List<YouTubeSubscriptionItem>>
     )
 
     private fun restartSpotifySyncLoop() {

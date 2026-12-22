@@ -107,7 +107,11 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.credentials.CredentialManager
 import com.example.data.firebase.signOut
 import com.example.data.prefs.PresenceStatus
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.music.YouTubeOAuthHelper
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
@@ -319,9 +323,41 @@ fun ProfileAndSettingsOverlay(
     }
 
     if (showMusicDialog) {
+        val dlgContext = LocalContext.current
+        val dlgSpotifyState by viewModel.spotifyAuthState.collectAsStateWithLifecycle()
+        val dlgYouTubeState by viewModel.youTubeAuthState.collectAsStateWithLifecycle()
+        val dlgYouTubeLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.StartIntentSenderForResult()
+        ) { result ->
+            if (result.resultCode == Activity.RESULT_OK) {
+                YouTubeOAuthHelper.handleAuthorizationResult(
+                    context = dlgContext,
+                    data = result.data,
+                    onAuthorized = { token -> viewModel.onYouTubeAuthorized(token) },
+                    onError = { msg -> viewModel.setYouTubeAuthError(msg) }
+                )
+            } else {
+                viewModel.setYouTubeAuthError("YouTube sign-in was canceled.")
+            }
+        }
         ConnectMusicAccountsDialog(
             currentSettings = uiState.settings,
             currentUserEmail = uiState.currentUserEmail,
+            spotifyState = dlgSpotifyState,
+            youtubeState = dlgYouTubeState,
+            onConnectSpotifyOAuth = { viewModel.connectSpotifyWithAuth(dlgContext) },
+            onDisconnectSpotify = { viewModel.disconnectSpotifyAuth() },
+            onToggleAutoStreamSync = { viewModel.setSpotifyAutoStreamSync(it) },
+            onConnectYouTubeOAuth = {
+                viewModel.beginYouTubeAuth()
+                YouTubeOAuthHelper.authorize(
+                    context = dlgContext,
+                    onAuthorized = { token -> viewModel.onYouTubeAuthorized(token) },
+                    onNeedsResolution = { request -> dlgYouTubeLauncher.launch(request) },
+                    onError = { msg -> viewModel.setYouTubeAuthError(msg) }
+                )
+            },
+            onDisconnectYouTube = { viewModel.disconnectYouTube() },
             onDismiss = { showMusicDialog = false },
             onSave = { spotify, youtube, genres, artists, anthem ->
                 viewModel.updateMusicConnections(spotify, youtube, genres, artists, anthem)

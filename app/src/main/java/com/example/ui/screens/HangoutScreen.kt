@@ -96,6 +96,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.CountdownEntity
 import com.example.ui.components.CrewAsyncImage
@@ -103,6 +106,7 @@ import com.example.data.local.JamTrackEntity
 import com.example.data.local.MovieNightEntity
 import com.example.data.local.PollEntity
 import com.example.data.music.MusicSearchResult
+import com.example.data.music.YouTubeOAuthHelper
 import com.example.data.music.PreviewPlayerState
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
@@ -138,6 +142,32 @@ fun HangoutScreen(
     val audioState by viewModel.audioPlayerState.collectAsStateWithLifecycle()
     val trackMediaCache by viewModel.trackMediaCache.collectAsStateWithLifecycle()
     val spotifyAuthState by viewModel.spotifyAuthState.collectAsStateWithLifecycle()
+    val youTubeAuthState by viewModel.youTubeAuthState.collectAsStateWithLifecycle()
+
+    val youTubeAuthLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            YouTubeOAuthHelper.handleAuthorizationResult(
+                context = context,
+                data = result.data,
+                onAuthorized = { token -> viewModel.onYouTubeAuthorized(token) },
+                onError = { msg -> viewModel.setYouTubeAuthError(msg) }
+            )
+        } else {
+            viewModel.setYouTubeAuthError("YouTube sign-in was canceled.")
+        }
+    }
+
+    val startYouTubeOAuth: () -> Unit = {
+        viewModel.beginYouTubeAuth()
+        YouTubeOAuthHelper.authorize(
+            context = context,
+            onAuthorized = { token -> viewModel.onYouTubeAuthorized(token) },
+            onNeedsResolution = { request -> youTubeAuthLauncher.launch(request) },
+            onError = { msg -> viewModel.setYouTubeAuthError(msg) }
+        )
+    }
 
     var tabIndex by remember { mutableIntStateOf(0) }
     val tabs = listOf("Soundtrip", "Movies", "Polls")
@@ -451,6 +481,33 @@ fun HangoutScreen(
                                         artist = track.artist,
                                         mood = "Spotify",
                                         linkUrl = track.openSpotifyUrl,
+                                        addedBy = uiState.settings.myName
+                                    )
+                                },
+                                onOpenExternalUrl = { url ->
+                                    CrewShareHelper.openExternalUrl(context, url)
+                                }
+                            )
+                        }
+
+                        // Connected YouTube Library (Playlists, Liked Videos, Subscriptions)
+                        item {
+                            YouTubeLibrarySection(
+                                youtubeState = youTubeAuthState,
+                                onConnectYouTube = startYouTubeOAuth,
+                                onRefresh = {
+                                    if (youTubeAuthState.isConnected) {
+                                        viewModel.refreshYouTubeLibrary(force = true)
+                                    } else {
+                                        startYouTubeOAuth()
+                                    }
+                                },
+                                onAddVideoToQueue = { video ->
+                                    viewModel.addJamTrack(
+                                        title = video.title,
+                                        artist = video.channelTitle,
+                                        mood = "YouTube",
+                                        linkUrl = video.videoUrl,
                                         addedBy = uiState.settings.myName
                                     )
                                 },
@@ -856,9 +913,12 @@ fun HangoutScreen(
             currentSettings = uiState.settings,
             currentUserEmail = uiState.currentUserEmail,
             spotifyState = spotifyAuthState,
+            youtubeState = youTubeAuthState,
             onConnectSpotifyOAuth = { viewModel.connectSpotifyWithAuth(context) },
             onDisconnectSpotify = { viewModel.disconnectSpotifyAuth() },
             onToggleAutoStreamSync = { viewModel.setSpotifyAutoStreamSync(it) },
+            onConnectYouTubeOAuth = startYouTubeOAuth,
+            onDisconnectYouTube = { viewModel.disconnectYouTube() },
             onDismiss = { showConnectAccountsDialog = false },
             onSave = { spotify, youtube, genres, artists, anthem ->
                 viewModel.updateMusicConnections(spotify, youtube, genres, artists, anthem)

@@ -101,6 +101,7 @@ import com.example.ui.LinkImportUiState
 import com.example.ui.LiveStreamUiState
 import com.example.ui.MusicSearchUiState
 import com.example.ui.SpotifyAuthUiState
+import com.example.ui.YouTubeAuthUiState
 import com.example.ui.theme.CrewTheme
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.GoldenAmber
@@ -1264,15 +1265,18 @@ fun ConnectMusicAccountsDialog(
     currentSettings: CrewSettings,
     currentUserEmail: String?,
     spotifyState: SpotifyAuthUiState = SpotifyAuthUiState(),
+    youtubeState: YouTubeAuthUiState = YouTubeAuthUiState(),
     onConnectSpotifyOAuth: (() -> Unit)? = null,
     onDisconnectSpotify: (() -> Unit)? = null,
     onToggleAutoStreamSync: ((Boolean) -> Unit)? = null,
+    onConnectYouTubeOAuth: (() -> Unit)? = null,
+    onDisconnectYouTube: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (spotify: String, youtube: String, genres: String, artists: String, anthem: String) -> Unit
 ) {
     val context = LocalContext.current
-    var spotify by remember(currentSettings.spotifyAccount) { mutableStateOf(currentSettings.spotifyAccount) }
-    var youtube by remember(currentSettings.youtubeAccount) { mutableStateOf(currentSettings.youtubeAccount) }
+    val spotify = spotifyState.profileUrl.ifBlank { currentSettings.spotifyAccount }
+    val youtube = youtubeState.channelUrl.ifBlank { currentSettings.youtubeAccount }
     var selectedGenres by remember(currentSettings.favoriteGenres) {
         mutableStateOf(
             currentSettings.favoriteGenres
@@ -1364,100 +1368,114 @@ fun ConnectMusicAccountsDialog(
                     }
                 }
 
-                Row(
+                // Connected to YouTube card
+                if (youtubeState.isConnected) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = YouTubeRed.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, YouTubeRed.copy(alpha = 0.40f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Connected to YouTube",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = YouTubeRed
+                                )
+                                Text(
+                                    text = youtubeState.channelTitle.ifBlank { "YouTube Account" },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (onDisconnectYouTube != null) {
+                                OutlinedButton(
+                                    onClick = onDisconnectYouTube,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(32.dp)
+                                ) {
+                                    Text("Disconnect", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Full-width real OAuth buttons (no truncation!)
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
                         onClick = {
                             if (onConnectSpotifyOAuth != null) {
                                 onConnectSpotifyOAuth()
-                            } else {
-                                val appIntent = context.packageManager.getLaunchIntentForPackage("com.spotify.music")
-                                    ?: android.content.Intent(
-                                        android.content.Intent.ACTION_VIEW,
-                                        android.net.Uri.parse("spotify://")
-                                    )
-                                val openedApp = runCatching {
-                                    context.startActivity(appIntent)
-                                    true
-                                }.getOrDefault(false)
-                                if (!openedApp) {
-                                    runCatching {
-                                        context.startActivity(
-                                            android.content.Intent(
-                                                android.content.Intent.ACTION_VIEW,
-                                                android.net.Uri.parse("https://accounts.spotify.com/en/login?continue=https://open.spotify.com")
-                                            )
-                                        )
-                                    }
-                                }
                             }
                         },
+                        enabled = onConnectSpotifyOAuth != null,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = CrewTheme.tokens.statusHomeBg,
                             contentColor = CrewTheme.tokens.statusHomeText
                         ),
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .testTag("connect_spotify_web_button")
                     ) {
-                        Text(if (spotifyState.isConnected) "Reconnect Spotify" else "Connect Spotify", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            text = if (spotifyState.isConnected) "Reconnect Spotify" else "Connect Spotify",
+                            maxLines = 1
+                        )
                     }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = CrewTheme.tokens.softAccent,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Spotify is invite-only during Development Mode. Ask the CrewPin owner to add your Spotify email under Users & Access (limit: 5 users) before connecting.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CrewTheme.tokens.accentText,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+
                     OutlinedButton(
                         onClick = {
-                            val appIntent = context.packageManager.getLaunchIntentForPackage("com.google.android.apps.youtube.music")
-                                ?: context.packageManager.getLaunchIntentForPackage("com.google.android.youtube")
-                            val openedApp = appIntent?.let {
-                                runCatching {
-                                    context.startActivity(it)
-                                    true
-                                }.getOrDefault(false)
-                            } ?: false
-                            if (!openedApp) {
-                                runCatching {
-                                    context.startActivity(
-                                        android.content.Intent(
-                                            android.content.Intent.ACTION_VIEW,
-                                            android.net.Uri.parse("https://music.youtube.com")
-                                        )
-                                    )
-                                }
+                            if (onConnectYouTubeOAuth != null) {
+                                onConnectYouTubeOAuth()
                             }
                         },
+                        enabled = onConnectYouTubeOAuth != null && !youtubeState.isAuthorizing,
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .testTag("connect_youtube_web_button")
                     ) {
-                        Text("Connect YouTube", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            text = when {
+                                youtubeState.isAuthorizing -> "Opening Google sign-in…"
+                                youtubeState.isConnected -> "Reconnect YouTube"
+                                else -> "Connect YouTube with Google"
+                            },
+                            maxLines = 1
+                        )
                     }
-                }
-
-                OutlinedTextField(
-                    value = spotify,
-                    onValueChange = { spotify = it },
-                    label = { Text("Spotify Username or Profile/Playlist Link") },
-                    placeholder = { Text("e.g. open.spotify.com/user/... or @name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = youtube,
-                    onValueChange = { youtube = it },
-                    label = { Text("YouTube Handle or Channel/Playlist Link") },
-                    placeholder = { Text("e.g. @yourhandle or youtube.com/@...") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (!currentUserEmail.isNullOrBlank()) {
-                    val handleSuggestion = "@" + currentUserEmail.substringBefore("@")
-                    FilterChip(
-                        selected = youtube == handleSuggestion,
-                        onClick = { youtube = handleSuggestion },
-                        label = { Text("Use Google account ($handleSuggestion)", maxLines = 1) }
-                    )
+                    if (!youtubeState.errorMessage.isNullOrBlank()) {
+                        Text(
+                            text = youtubeState.errorMessage,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
 
                 Text("Favorite Vibes / Genres", style = MaterialTheme.typography.labelLarge)
