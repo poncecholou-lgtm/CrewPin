@@ -41,10 +41,14 @@ data class MusicSearchResult(
     val artworkUrl: String?,
     val previewUrl: String?,
     val appleMusicUrl: String?,
-    val genre: String
+    val genre: String,
+    val spotifyUrl: String? = null
 ) {
     val spotifySearchUrl: String
         get() = "https://open.spotify.com/search/${urlEncode("$title $artist")}"
+
+    val openSpotifyUrl: String
+        get() = spotifyUrl?.takeIf { it.startsWith("https://", ignoreCase = true) } ?: spotifySearchUrl
 
     val youtubeSearchUrl: String
         get() = "https://www.youtube.com/results?search_query=${urlEncode("$title $artist official audio")}"

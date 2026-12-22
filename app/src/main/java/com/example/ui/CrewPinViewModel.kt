@@ -18,8 +18,10 @@ import com.example.data.music.MusicSearchResult
 import com.example.data.music.PreviewPlayerState
 import com.example.data.music.SoundtripAudioPlayer
 import com.example.data.music.SpotifyAccessDeniedException
+import com.example.data.music.SpotifyArtistItem
 import com.example.data.music.SpotifyAuthService
 import com.example.data.music.SpotifyNowPlayingTrack
+import com.example.data.music.SpotifyPlaylistItem
 import com.example.data.music.SpotifyRateLimitedException
 import com.example.data.music.SpotifyTokenSession
 import com.example.data.music.SpotifyTokenVault
@@ -37,6 +39,8 @@ import com.example.data.repository.SettlementTransfer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
@@ -287,13 +291,6 @@ data class LiveStreamUiState(
     val currentStreamerName: String? = null
 )
 
-data class ChillMusicUiState(
-    val selectedStationId: String = "lofi",
-    val isLoading: Boolean = false,
-    val tracks: List<MusicSearchResult> = emptyList(),
-    val errorMessage: String? = null
-)
-
 data class ActiveAudioMeta(
     val title: String = "",
     val artist: String = "",
@@ -313,6 +310,14 @@ data class SpotifyAuthUiState(
     val isLastPlayedDimmed: Boolean = false,
     val showStoppedListeningSheet: Boolean = false,
     val recentTracks: List<MusicSearchResult> = emptyList(),
+    val topTimeRange: String = "short_term",
+    val isLoadingLibrary: Boolean = false,
+    val needsReconnectForScopes: Boolean = false,
+    val topTracks: List<MusicSearchResult> = emptyList(),
+    val topArtists: List<SpotifyArtistItem> = emptyList(),
+    val savedTracks: List<MusicSearchResult> = emptyList(),
+    val playlists: List<SpotifyPlaylistItem> = emptyList(),
+    val libraryError: String? = null,
     val statusNote: String? = null
 )
 
@@ -362,9 +367,6 @@ class CrewPinViewModel(
 
     private val _liveStreamState = MutableStateFlow(LiveStreamUiState())
     val liveStreamState: StateFlow<LiveStreamUiState> = _liveStreamState.asStateFlow()
-
-    private val _chillMusicState = MutableStateFlow(ChillMusicUiState())
-    val chillMusicState: StateFlow<ChillMusicUiState> = _chillMusicState.asStateFlow()
 
     private val _activeAudioMeta = MutableStateFlow<ActiveAudioMeta?>(null)
     val activeAudioMeta: StateFlow<ActiveAudioMeta?> = _activeAudioMeta.asStateFlow()
@@ -1486,48 +1488,33 @@ class CrewPinViewModel(
         audioPlayer.playPreview("hit_${hit.track.id}", url)
     }
 
-    fun loadChillStation(stationId: String, query: String, force: Boolean = false) {
-        val current = _chillMusicState.value
-        if (!force && current.selectedStationId == stationId && current.tracks.isNotEmpty()) return
-        _chillMusicState.update {
-            it.copy(selectedStationId = stationId, isLoading = true, errorMessage = null)
-        }
-        viewModelScope.launch {
-            musicRepository.searchSongs(query, limit = 10)
-                .onSuccess { list ->
-                    val playable = list.filter { !it.previewUrl.isNullOrBlank() }.ifEmpty { list }
-                    _chillMusicState.update { state ->
-                        if (state.selectedStationId == stationId) {
-                            state.copy(isLoading = false, tracks = playable, errorMessage = null)
-                        } else state
-                    }
-                }
-                .onFailure {
-                    _chillMusicState.update { state ->
-                        if (state.selectedStationId == stationId) {
-                            state.copy(
-                                isLoading = false,
-                                errorMessage = "Connect to the internet to stream chill music."
-                            )
-                        } else state
-                    }
-                }
-        }
-    }
-
-    fun toggleChillTrackPreview(track: MusicSearchResult) {
-        val url = track.previewUrl
-        if (url.isNullOrBlank()) {
-            snackbarFlow.value = "No 30s preview available for \"${track.title}\""
-            return
-        }
-        val trackId = "chill_${track.id}"
+    fun toggleTrackPreview(track: MusicSearchResult) {
+        val trackId = "sp_preview_${track.id}"
         if (audioPlayerState.value.activeTrackId == trackId && (audioPlayerState.value.isPlaying || audioPlayerState.value.isBuffering)) {
             stopAudioPreview()
             return
         }
-        _activeAudioMeta.value = ActiveAudioMeta(track.title, track.artist, track.artworkUrl)
-        audioPlayer.playPreview(trackId, url, toggleIfSame = false)
+        val directUrl = track.previewUrl
+        if (!directUrl.isNullOrBlank()) {
+            _activeAudioMeta.value = ActiveAudioMeta(track.title, track.artist, track.artworkUrl)
+            audioPlayer.playPreview(trackId, directUrl, toggleIfSame = false)
+            return
+        }
+        // Spotify often omits preview_url; fall back to matching a 30s preview clip via catalog search
+        viewModelScope.launch {
+            val match = musicRepository.resolveBestMatch(track.title, track.artist)
+            val fallbackUrl = match?.previewUrl
+            if (!fallbackUrl.isNullOrBlank()) {
+                _activeAudioMeta.value = ActiveAudioMeta(
+                    track.title,
+                    track.artist,
+                    track.artworkUrl ?: match.artworkUrl
+                )
+                audioPlayer.playPreview(trackId, fallbackUrl, toggleIfSame = false)
+            } else {
+                snackbarFlow.value = "No 30s preview available for \"${track.title}\"."
+            }
+        }
     }
 
     fun loadTopHits(regionCode: String = _chartHitsState.value.regionCode, force: Boolean = false) {
@@ -1700,6 +1687,7 @@ class CrewPinViewModel(
                     }
                     snackbarFlow.value = "Connected Spotify as ${fullSession.displayName}"
                     pollSpotifyPlaybackOnce(autoBroadcast = _spotifyAuthState.value.autoStreamSync, showFeedback = false)
+                    refreshSpotifyLibrary(force = true)
                     restartSpotifySyncLoop()
                 }
                 .onFailure { failure ->
@@ -1735,6 +1723,14 @@ class CrewPinViewModel(
                 isLastPlayedDimmed = false,
                 showStoppedListeningSheet = false,
                 recentTracks = emptyList(),
+                topTimeRange = "short_term",
+                isLoadingLibrary = false,
+                needsReconnectForScopes = false,
+                topTracks = emptyList(),
+                topArtists = emptyList(),
+                savedTracks = emptyList(),
+                playlists = emptyList(),
+                libraryError = null,
                 statusNote = null
             )
         }
@@ -1781,6 +1777,103 @@ class CrewPinViewModel(
             pollSpotifyPlaybackOnce(autoBroadcast = _spotifyAuthState.value.autoStreamSync, showFeedback = manual)
         }
     }
+
+    fun setSpotifyTopTimeRange(range: String) {
+        val safeRange = range.takeIf { it in SpotifyAuthService.VALID_TOP_RANGES } ?: "short_term"
+        if (_spotifyAuthState.value.topTimeRange == safeRange && _spotifyAuthState.value.topTracks.isNotEmpty()) {
+            return
+        }
+        _spotifyAuthState.update { it.copy(topTimeRange = safeRange) }
+        refreshSpotifyLibrary(force = true, timeRange = safeRange)
+    }
+
+    fun refreshSpotifyLibrary(force: Boolean = false, timeRange: String? = null) {
+        if (!spotifyTokenSession.isConnected) return
+        val current = _spotifyAuthState.value
+        val hasAnyData = current.recentTracks.isNotEmpty() ||
+            current.topTracks.isNotEmpty() ||
+            current.topArtists.isNotEmpty() ||
+            current.savedTracks.isNotEmpty() ||
+            current.playlists.isNotEmpty()
+        if (!force && (current.isLoadingLibrary || hasAnyData)) return
+
+        val targetRange = (timeRange ?: current.topTimeRange)
+            .takeIf { it in SpotifyAuthService.VALID_TOP_RANGES } ?: "short_term"
+
+        _spotifyAuthState.update {
+            it.copy(
+                isLoadingLibrary = true,
+                libraryError = null,
+                topTimeRange = targetRange
+            )
+        }
+
+        viewModelScope.launch {
+            val token = ensureValidSpotifyToken() ?: run {
+                _spotifyAuthState.update {
+                    it.copy(
+                        isLoadingLibrary = false,
+                        libraryError = "Couldn't refresh Spotify session. Try reconnecting."
+                    )
+                }
+                return@launch
+            }
+
+            suspend fun <T> callWithRefresh(block: suspend (String) -> Result<T>): Result<T> {
+                val first = block(token)
+                return if (first.exceptionOrNull() is SpotifyUnauthorizedException) {
+                    val fresh = ensureValidSpotifyToken(forceRefresh = true)
+                    if (fresh != null) block(fresh) else first
+                } else {
+                    first
+                }
+            }
+
+            val fetched = coroutineScope {
+                val recentDeferred = async { callWithRefresh { spotifyAuthService.fetchRecentlyPlayed(it, limit = 15) } }
+                val topTracksDeferred = async { callWithRefresh { spotifyAuthService.fetchTopTracks(it, timeRange = targetRange, limit = 15) } }
+                val topArtistsDeferred = async { callWithRefresh { spotifyAuthService.fetchTopArtists(it, timeRange = targetRange, limit = 12) } }
+                val savedDeferred = async { callWithRefresh { spotifyAuthService.fetchSavedTracks(it, limit = 15) } }
+                val playlistsDeferred = async { callWithRefresh { spotifyAuthService.fetchUserPlaylists(it, limit = 12) } }
+                SpotifyLibraryFetch(
+                    recent = recentDeferred.await(),
+                    topTracks = topTracksDeferred.await(),
+                    topArtists = topArtistsDeferred.await(),
+                    saved = savedDeferred.await(),
+                    playlists = playlistsDeferred.await()
+                )
+            }
+
+            val allResults = listOf(fetched.recent, fetched.topTracks, fetched.topArtists, fetched.saved, fetched.playlists)
+            val allFailures = allResults.mapNotNull { it.exceptionOrNull() }
+            val needsReconnect = allFailures.any { it is SpotifyAccessDeniedException }
+            val anySuccess = allResults.any { it.isSuccess }
+            val errorMsg = if (!anySuccess && !needsReconnect) {
+                allFailures.firstOrNull()?.localizedMessage ?: "Couldn't load your Spotify library right now."
+            } else null
+
+            _spotifyAuthState.update { state ->
+                state.copy(
+                    isLoadingLibrary = false,
+                    needsReconnectForScopes = needsReconnect,
+                    recentTracks = fetched.recent.getOrNull() ?: state.recentTracks,
+                    topTracks = fetched.topTracks.getOrNull() ?: state.topTracks,
+                    topArtists = fetched.topArtists.getOrNull() ?: state.topArtists,
+                    savedTracks = fetched.saved.getOrNull() ?: state.savedTracks,
+                    playlists = fetched.playlists.getOrNull() ?: state.playlists,
+                    libraryError = errorMsg
+                )
+            }
+        }
+    }
+
+    private data class SpotifyLibraryFetch(
+        val recent: Result<List<MusicSearchResult>>,
+        val topTracks: Result<List<MusicSearchResult>>,
+        val topArtists: Result<List<SpotifyArtistItem>>,
+        val saved: Result<List<MusicSearchResult>>,
+        val playlists: Result<List<SpotifyPlaylistItem>>
+    )
 
     private fun restartSpotifySyncLoop() {
         spotifyPollJob?.cancel()

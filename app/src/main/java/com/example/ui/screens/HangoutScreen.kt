@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -136,7 +137,6 @@ fun HangoutScreen(
     val liveStreamState by viewModel.liveStreamState.collectAsStateWithLifecycle()
     val audioState by viewModel.audioPlayerState.collectAsStateWithLifecycle()
     val trackMediaCache by viewModel.trackMediaCache.collectAsStateWithLifecycle()
-    val chillMusicState by viewModel.chillMusicState.collectAsStateWithLifecycle()
     val spotifyAuthState by viewModel.spotifyAuthState.collectAsStateWithLifecycle()
 
     var tabIndex by remember { mutableIntStateOf(0) }
@@ -157,11 +157,12 @@ fun HangoutScreen(
         viewModel.onNowPlayingChangedRemotely(uiState.nowPlaying, context)
     }
 
-    LaunchedEffect(tabIndex) {
+    LaunchedEffect(tabIndex, spotifyAuthState.isConnected) {
         if (tabIndex == 0) {
             viewModel.loadTopHits()
-            val defaultStation = CHILL_STATIONS.first()
-            viewModel.loadChillStation(defaultStation.id, defaultStation.query)
+            if (spotifyAuthState.isConnected) {
+                viewModel.refreshSpotifyLibrary()
+            }
         }
     }
 
@@ -240,6 +241,55 @@ fun HangoutScreen(
             ) {
                 when (tabIndex) {
                     0 -> {
+                        // In-development notice for Music / Soundtrip
+                        item {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("music_in_development_banner"),
+                                shape = RoundedCornerShape(tokens.cardRadius),
+                                color = if (tokens.isSunny) tokens.softAccent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (tokens.isSunny) tokens.borderSubtle else MaterialTheme.colorScheme.outlineVariant
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Info,
+                                        contentDescription = "Music in development notice",
+                                        tint = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .padding(top = 1.dp)
+                                            .size(18.dp)
+                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Music (still in development)",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "Spotify library stats, live listening sync, and track previews are still being improved. Some songs may not have previews yet, and features may change as we build.",
+                                            fontSize = 12.sp,
+                                            lineHeight = 16.sp,
+                                            color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         // Real Music Search, Upload & Share Playlist Quick Actions (right at the top)
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -385,26 +435,27 @@ fun HangoutScreen(
                             }
                         }
 
-                        // Curated Chill Music (real playable previews)
+                        // Connected Spotify Library (Recently Played, Top Tracks, Top Artists, Liked Songs, Playlists)
                         item {
-                            ChillMusicSection(
-                                chillState = chillMusicState,
+                            SpotifyLibrarySection(
+                                spotifyState = spotifyAuthState,
                                 audioState = audioState,
-                                onSelectStation = { station ->
-                                    viewModel.loadChillStation(station.id, station.query, force = true)
-                                },
-                                onPlayTrack = { track ->
-                                    viewModel.toggleChillTrackPreview(track)
-                                },
+                                onConnectSpotify = { viewModel.connectSpotifyWithAuth(context) },
+                                onRefresh = { viewModel.refreshSpotifyLibrary(force = true) },
+                                onSelectTimeRange = { range -> viewModel.setSpotifyTopTimeRange(range) },
+                                onPlayTrack = { track -> viewModel.toggleTrackPreview(track) },
                                 onAddTrackToQueue = { track ->
                                     viewModel.cacheTrackMetadata(track.title, track.artist, track)
                                     viewModel.addJamTrack(
                                         title = track.title,
                                         artist = track.artist,
-                                        mood = "Chill",
-                                        linkUrl = track.spotifySearchUrl,
+                                        mood = "Spotify",
+                                        linkUrl = track.openSpotifyUrl,
                                         addedBy = uiState.settings.myName
                                     )
+                                },
+                                onOpenExternalUrl = { url ->
+                                    CrewShareHelper.openExternalUrl(context, url)
                                 }
                             )
                         }

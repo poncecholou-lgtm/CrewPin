@@ -201,7 +201,19 @@ class CrewPinDomainTest {
         assertEquals(1.0f, defaults.fontScale, 0.001f)
         assertEquals(0, defaults.chatBgPreset)
         assertTrue(com.example.data.prefs.AppBackgroundStyle.entries.size >= 8)
-        assertTrue(com.example.ui.screens.CHILL_STATIONS.size >= 5)
+        assertEquals(3, com.example.data.music.SpotifyAuthService.VALID_TOP_RANGES.size)
+        val track = com.example.data.music.MusicSearchResult(
+            id = "sp_1",
+            title = "Test Song",
+            artist = "Test Artist",
+            albumName = "Album",
+            artworkUrl = null,
+            previewUrl = null,
+            appleMusicUrl = null,
+            genre = "Spotify",
+            spotifyUrl = "https://open.spotify.com/track/123"
+        )
+        assertEquals("https://open.spotify.com/track/123", track.openSpotifyUrl)
     }
 
     @Test

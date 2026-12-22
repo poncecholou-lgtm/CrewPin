@@ -557,22 +557,20 @@ fun QuickJumpDialog(
                     }
                 )
             )
-            // Chill Music stations (City Pop & OPM Chill first!)
-            CHILL_STATIONS.take(4).forEach { station ->
-                add(
-                    QuickJumpEntry(
-                        section = "Stations",
-                        title = station.title,
-                        subtitle = station.subtitle,
-                        icon = Icons.Default.MusicNote,
-                        action = {
-                            viewModel.loadChillStation(station.id, station.query)
-                            onNavigateRoute(ROUTE_HANGOUT)
-                            onDismiss()
-                        }
-                    )
+            // Your Spotify Quick Jump entry
+            add(
+                QuickJumpEntry(
+                    section = "Music",
+                    title = "Your Spotify",
+                    subtitle = "Recently played, top tracks, artists & playlists",
+                    icon = Icons.Default.MusicNote,
+                    action = {
+                        viewModel.refreshSpotifyLibrary()
+                        onNavigateRoute(ROUTE_HANGOUT)
+                        onDismiss()
+                    }
                 )
-            }
+            )
             // Vault items (Notes, Memories, Quotes, Memes, Capsules)
             uiState.crewNotes.take(10).forEach { note ->
                 add(

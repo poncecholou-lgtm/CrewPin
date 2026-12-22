@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
 
 const val SPOTIFY_REDIRECT_URI = "crewpin://spotify-callback"
 private const val SPOTIFY_SCOPES =
-    "user-read-currently-playing user-read-playback-state"
+    "user-read-currently-playing user-read-playback-state user-read-recently-played user-top-read user-library-read playlist-read-private"
 
 class SpotifyUnauthorizedException : Exception("Spotify token expired")
 
@@ -26,7 +26,7 @@ class SpotifyRateLimitedException(val retryAfterSeconds: Long) :
     Exception("Spotify rate limit reached. Retrying in ${retryAfterSeconds}s.")
 
 class SpotifyAccessDeniedException(
-    message: String = "This Spotify account isn't on the app allowlist or needs Spotify Premium for live playback sync."
+    message: String = "This Spotify account needs permission or isn't on the app allowlist for this feature."
 ) : Exception(message)
 
 data class SpotifyTokenSession(
@@ -61,6 +61,23 @@ data class SpotifyNowPlayingTrack(
     val isPlaying: Boolean,
     val progressMs: Long,
     val durationMs: Long
+)
+
+data class SpotifyArtistItem(
+    val id: String,
+    val name: String,
+    val genres: List<String>,
+    val imageUrl: String?,
+    val spotifyUrl: String
+)
+
+data class SpotifyPlaylistItem(
+    val id: String,
+    val name: String,
+    val trackCount: Int,
+    val ownerName: String,
+    val imageUrl: String?,
+    val spotifyUrl: String
 )
 
 class SpotifyAuthService {
@@ -261,24 +278,14 @@ class SpotifyAuthService {
             }
         }
 
-    suspend fun fetchRecentlyPlayed(accessToken: String, limit: Int = 10): Result<List<MusicSearchResult>> =
+    suspend fun fetchRecentlyPlayed(accessToken: String, limit: Int = 15): Result<List<MusicSearchResult>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val req = Request.Builder()
-                    .url("https://api.spotify.com/v1/me/player/recently-played?limit=${limit.coerceIn(1, 20)}")
-                    .header("Authorization", "Bearer $accessToken")
-                    .build()
-                val json = httpClient.newCall(req).execute().use { resp ->
-                    if (resp.code == 401) throw SpotifyUnauthorizedException()
-                    if (resp.code == 403) throw SpotifyAccessDeniedException()
-                    if (resp.code == 429) {
-                        val retryAfter = resp.header("Retry-After")?.trim()?.toLongOrNull()?.coerceIn(20L, 300L) ?: 40L
-                        throw SpotifyRateLimitedException(retryAfter)
-                    }
-                    val raw = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) error("Spotify recent tracks error (HTTP ${resp.code})")
-                    JSONObject(raw)
-                }
+                val json = getAuthedJson(
+                    url = "https://api.spotify.com/v1/me/player/recently-played?limit=${limit.coerceIn(1, 50)}",
+                    accessToken = accessToken,
+                    errorLabel = "Spotify recent tracks error"
+                )
                 val items = json.optJSONArray("items") ?: return@runCatching emptyList()
                 val seen = HashSet<String>()
                 buildList {
@@ -293,21 +300,139 @@ class SpotifyAuthService {
             }
         }
 
+    suspend fun fetchTopTracks(
+        accessToken: String,
+        timeRange: String = "short_term",
+        limit: Int = 15
+    ): Result<List<MusicSearchResult>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val safeRange = timeRange.takeIf { it in VALID_TOP_RANGES } ?: "short_term"
+            val json = getAuthedJson(
+                url = "https://api.spotify.com/v1/me/top/tracks?time_range=$safeRange&limit=${limit.coerceIn(1, 50)}",
+                accessToken = accessToken,
+                errorLabel = "Spotify top tracks error"
+            )
+            val items = json.optJSONArray("items") ?: return@runCatching emptyList()
+            buildList {
+                for (i in 0 until items.length()) {
+                    val track = items.optJSONObject(i) ?: continue
+                    parseSpotifyTrackObject(track)?.let(::add)
+                }
+            }
+        }
+    }
+
+    suspend fun fetchTopArtists(
+        accessToken: String,
+        timeRange: String = "short_term",
+        limit: Int = 12
+    ): Result<List<SpotifyArtistItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val safeRange = timeRange.takeIf { it in VALID_TOP_RANGES } ?: "short_term"
+            val json = getAuthedJson(
+                url = "https://api.spotify.com/v1/me/top/artists?time_range=$safeRange&limit=${limit.coerceIn(1, 50)}",
+                accessToken = accessToken,
+                errorLabel = "Spotify top artists error"
+            )
+            val items = json.optJSONArray("items") ?: return@runCatching emptyList()
+            buildList {
+                for (i in 0 until items.length()) {
+                    val artist = items.optJSONObject(i) ?: continue
+                    val name = artist.optString("name").trim()
+                    if (name.isBlank()) continue
+                    val id = artist.optString("id").ifBlank { name }
+                    val genresArr = artist.optJSONArray("genres")
+                    val genres = buildList {
+                        if (genresArr != null) {
+                            for (g in 0 until minOf(genresArr.length(), 2)) {
+                                genresArr.optString(g).trim().takeIf { it.isNotBlank() }?.let(::add)
+                            }
+                        }
+                    }
+                    val imageUrl = artist.optJSONArray("images")?.optJSONObject(0)?.optString("url")
+                        ?.takeIf { it.startsWith("https://", ignoreCase = true) }
+                    val url = artist.optJSONObject("external_urls")?.optString("spotify")
+                        ?.takeIf { it.startsWith("https://", ignoreCase = true) }
+                        ?: "https://open.spotify.com/search/${urlEncode(name)}"
+                    add(
+                        SpotifyArtistItem(
+                            id = id,
+                            name = name,
+                            genres = genres,
+                            imageUrl = imageUrl,
+                            spotifyUrl = url
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun fetchSavedTracks(accessToken: String, limit: Int = 15): Result<List<MusicSearchResult>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val json = getAuthedJson(
+                    url = "https://api.spotify.com/v1/me/tracks?limit=${limit.coerceIn(1, 50)}",
+                    accessToken = accessToken,
+                    errorLabel = "Spotify liked songs error"
+                )
+                val items = json.optJSONArray("items") ?: return@runCatching emptyList()
+                buildList {
+                    for (i in 0 until items.length()) {
+                        val track = items.optJSONObject(i)?.optJSONObject("track") ?: continue
+                        parseSpotifyTrackObject(track)?.let(::add)
+                    }
+                }
+            }
+        }
+
+    suspend fun fetchUserPlaylists(accessToken: String, limit: Int = 12): Result<List<SpotifyPlaylistItem>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val json = getAuthedJson(
+                    url = "https://api.spotify.com/v1/me/playlists?limit=${limit.coerceIn(1, 50)}",
+                    accessToken = accessToken,
+                    errorLabel = "Spotify playlists error"
+                )
+                val items = json.optJSONArray("items") ?: return@runCatching emptyList()
+                buildList {
+                    for (i in 0 until items.length()) {
+                        val pl = items.optJSONObject(i) ?: continue
+                        val name = pl.optString("name").trim()
+                        if (name.isBlank()) continue
+                        val id = pl.optString("id").ifBlank { name }
+                        val count = pl.optJSONObject("tracks")?.optInt("total", 0) ?: 0
+                        val owner = pl.optJSONObject("owner")?.optString("display_name")?.trim().orEmpty()
+                        val imageUrl = pl.optJSONArray("images")?.optJSONObject(0)?.optString("url")
+                            ?.takeIf { it.startsWith("https://", ignoreCase = true) }
+                        val url = pl.optJSONObject("external_urls")?.optString("spotify")
+                            ?.takeIf { it.startsWith("https://", ignoreCase = true) }
+                            ?: "https://open.spotify.com/search/${urlEncode(name)}"
+                        add(
+                            SpotifyPlaylistItem(
+                                id = id,
+                                name = name,
+                                trackCount = count,
+                                ownerName = owner,
+                                imageUrl = imageUrl,
+                                spotifyUrl = url
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
     suspend fun searchTracks(accessToken: String, query: String, limit: Int = 12): Result<List<MusicSearchResult>> =
         withContext(Dispatchers.IO) {
             val trimmed = query.trim()
             if (trimmed.isBlank()) return@withContext Result.success(emptyList())
             runCatching {
-                val req = Request.Builder()
-                    .url("https://api.spotify.com/v1/search?type=track&limit=${limit.coerceIn(1, 20)}&q=${urlEncode(trimmed)}")
-                    .header("Authorization", "Bearer $accessToken")
-                    .build()
-                val json = httpClient.newCall(req).execute().use { resp ->
-                    if (resp.code == 401) throw SpotifyUnauthorizedException()
-                    val raw = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) error("Spotify search error (HTTP ${resp.code})")
-                    JSONObject(raw)
-                }
+                val json = getAuthedJson(
+                    url = "https://api.spotify.com/v1/search?type=track&limit=${limit.coerceIn(1, 20)}&q=${urlEncode(trimmed)}",
+                    accessToken = accessToken,
+                    errorLabel = "Spotify search error"
+                )
                 val items = json.optJSONObject("tracks")?.optJSONArray("items") ?: return@runCatching emptyList()
                 buildList {
                     for (i in 0 until items.length()) {
@@ -317,6 +442,24 @@ class SpotifyAuthService {
                 }
             }
         }
+
+    private fun getAuthedJson(url: String, accessToken: String, errorLabel: String): JSONObject {
+        val req = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .build()
+        return httpClient.newCall(req).execute().use { resp ->
+            if (resp.code == 401) throw SpotifyUnauthorizedException()
+            if (resp.code == 403) throw SpotifyAccessDeniedException()
+            if (resp.code == 429) {
+                val retryAfter = resp.header("Retry-After")?.trim()?.toLongOrNull()?.coerceIn(20L, 300L) ?: 40L
+                throw SpotifyRateLimitedException(retryAfter)
+            }
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) error("$errorLabel (HTTP ${resp.code})")
+            JSONObject(raw)
+        }
+    }
 
     private fun parseSpotifyTrackObject(track: JSONObject): MusicSearchResult? {
         val title = track.optString("name").trim()
@@ -335,6 +478,8 @@ class SpotifyAuthService {
         val artwork = albumObj?.optJSONArray("images")?.optJSONObject(0)?.optString("url")
             ?.takeIf { it.isNotBlank() }
         val preview = track.optString("preview_url").takeIf { it.isNotBlank() && it != "null" }
+        val spotifyUrl = track.optJSONObject("external_urls")?.optString("spotify")
+            ?.takeIf { it.startsWith("https://", ignoreCase = true) }
         val id = track.optString("id").ifBlank { "${title}_$artist" }
         return MusicSearchResult(
             id = "sp_$id",
@@ -344,10 +489,15 @@ class SpotifyAuthService {
             artworkUrl = artwork,
             previewUrl = preview,
             appleMusicUrl = null,
-            genre = "Spotify"
+            genre = "Spotify",
+            spotifyUrl = spotifyUrl
         )
     }
 
     private fun urlEncode(value: String): String =
         URLEncoder.encode(value.trim(), "UTF-8").replace("+", "%20")
+
+    companion object {
+        val VALID_TOP_RANGES = setOf("short_term", "medium_term", "long_term")
+    }
 }
