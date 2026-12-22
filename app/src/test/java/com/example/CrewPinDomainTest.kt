@@ -524,4 +524,36 @@ class CrewPinDomainTest {
         assertEquals(com.example.data.prefs.PresenceStatus.ONLINE, presences["Sam"]?.status)
         assertEquals(com.example.data.prefs.PresenceStatus.OFFLINE, presences["Kai"]?.status)
     }
+
+    @Test
+    fun parseYouTubeApiError_extractsActivationUrlAndFriendlyMessage() {
+        val raw403 = """
+            {
+              "error": {
+                "code": 403,
+                "message": "YouTube Data API v3 has not been used in project 227953655586 before or it is disabled. Enable it by visiting https://console.developers.google.com/apis/api/youtube.googleapis.com/overview?project=227953655586 then retry.",
+                "errors": [
+                  {
+                    "message": "YouTube Data API v3 has not been used in project 227953655586 before or it is disabled.",
+                    "domain": "usageLimits",
+                    "reason": "accessNotConfigured"
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val parsed = com.example.data.music.parseYouTubeApiError(
+            httpCode = 403,
+            rawBody = raw403,
+            errorLabel = "YouTube channel error"
+        )
+        assertTrue(parsed.isApiDisabled)
+        assertEquals(
+            "https://console.developers.google.com/apis/api/youtube.googleapis.com/overview?project=227953655586",
+            parsed.actionUrl
+        )
+        assertTrue(parsed.userMessage.contains("YouTube Data API v3"))
+        assertTrue(!parsed.userMessage.contains("https://console"))
+    }
 }

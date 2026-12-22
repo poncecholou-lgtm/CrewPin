@@ -15,6 +15,7 @@ import kotlin.math.abs
 
 object CrewShareHelper {
 
+    const val DEVELOPER_CONTACT_URL = "https://www.tiktok.com/@hotsauuzzz?_r=1&_t=ZS-9CRue0EJpGX"
     private val CREW_CODE_IN_TEXT_REGEX = Regex("""\bCREW-[A-Z0-9]{4,12}\b""", RegexOption.IGNORE_CASE)
     private val VALID_INVITE_CODE_REGEX = Regex("""^[A-Z0-9\-]{4,16}$""")
 

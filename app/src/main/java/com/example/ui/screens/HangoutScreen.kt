@@ -35,6 +35,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.CheckCircle
@@ -91,9 +92,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.app.Activity
@@ -667,7 +674,7 @@ fun HangoutScreen(
                                     )
                                     Column(
                                         modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Text(
                                             text = "My Library (Beta)",
@@ -675,12 +682,67 @@ fun HangoutScreen(
                                             fontWeight = FontWeight.Bold,
                                             color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
                                         )
+                                        val devLinkColor = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.primary
+                                        val noticeText = buildAnnotatedString {
+                                            append("30s previews and YouTube / YT Music playback work for everyone. Personal library sync requires allowlist access from the owner/developer — ")
+                                            withLink(
+                                                LinkAnnotation.Url(
+                                                    url = CrewShareHelper.DEVELOPER_CONTACT_URL,
+                                                    styles = TextLinkStyles(
+                                                        style = SpanStyle(
+                                                            color = devLinkColor,
+                                                            fontWeight = FontWeight.Bold,
+                                                            textDecoration = TextDecoration.Underline
+                                                        )
+                                                    ),
+                                                    linkInteractionListener = {
+                                                        CrewShareHelper.openExternalUrl(context, CrewShareHelper.DEVELOPER_CONTACT_URL)
+                                                    }
+                                                )
+                                            ) {
+                                                append("click me")
+                                            }
+                                            append(" to message the developer.")
+                                        }
                                         Text(
-                                            text = "30s previews and YouTube / YT Music playback work for everyone. Personal Spotify library sync requires allowlist access in dev mode.",
+                                            text = noticeText,
                                             fontSize = 12.sp,
-                                            lineHeight = 16.sp,
+                                            lineHeight = 17.sp,
                                             color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                        Surface(
+                                            onClick = {
+                                                CrewShareHelper.openExternalUrl(context, CrewShareHelper.DEVELOPER_CONTACT_URL)
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (tokens.isSunny) tokens.card else MaterialTheme.colorScheme.surfaceContainer,
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (tokens.isSunny) tokens.borderSubtle else MaterialTheme.colorScheme.outlineVariant
+                                            ),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("developer_allowlist_contact_button")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Message the developer · Click me",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = devLinkColor
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                                    contentDescription = "Message developer",
+                                                    tint = devLinkColor,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -741,7 +803,8 @@ fun HangoutScreen(
                                 },
                                 onOpenExternalUrl = { url ->
                                     CrewShareHelper.openExternalUrl(context, url)
-                                }
+                                },
+                                onDisconnectYouTube = { viewModel.disconnectYouTube() }
                             )
                         }
                     }

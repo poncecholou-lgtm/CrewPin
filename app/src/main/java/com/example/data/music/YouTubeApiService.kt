@@ -18,7 +18,91 @@ const val YOUTUBE_READONLY_SCOPE = "https://www.googleapis.com/auth/youtube.read
 
 class YouTubeUnauthorizedException : Exception("YouTube access expired. Please reconnect.")
 
-class YouTubeApiException(message: String, val httpCode: Int) : Exception(message)
+class YouTubeApiException(
+    message: String,
+    val httpCode: Int,
+    val actionUrl: String? = null,
+    val isApiDisabled: Boolean = false
+) : Exception(message)
+
+data class ParsedYouTubeApiError(
+    val userMessage: String,
+    val actionUrl: String? = null,
+    val isApiDisabled: Boolean = false
+)
+
+internal fun parseYouTubeApiError(
+    httpCode: Int,
+    rawBody: String,
+    errorLabel: String
+): ParsedYouTubeApiError {
+    val trimmed = rawBody.trim()
+    val rawMessage = runCatching {
+        JSONObject(trimmed).optJSONObject("error")?.optString("message").orEmpty()
+    }.getOrNull().orEmpty().replace("\n", " ").trim()
+
+    val reason = runCatching {
+        val errObj = JSONObject(trimmed).optJSONObject("error")
+        val firstReason = errObj?.optJSONArray("errors")?.optJSONObject(0)?.optString("reason").orEmpty()
+        if (firstReason.isNotBlank()) {
+            firstReason
+        } else {
+            val details = errObj?.optJSONArray("details")
+            var found = ""
+            if (details != null) {
+                for (i in 0 until details.length()) {
+                    val d = details.optJSONObject(i) ?: continue
+                    val r = d.optString("reason")
+                    if (r.isNotBlank()) {
+                        found = r
+                        break
+                    }
+                }
+            }
+            found
+        }
+    }.getOrNull().orEmpty()
+
+    val activationUrl = Regex("""https://console\.(?:developers|cloud)\.google\.com/[^\s"'<>\\]+""")
+        .find(trimmed)
+        ?.value
+        ?.trimEnd('.', ',', ';', ')')
+
+    val apiDisabled = httpCode == 403 && (
+        reason.equals("accessNotConfigured", ignoreCase = true) ||
+            reason.equals("SERVICE_DISABLED", ignoreCase = true) ||
+            trimmed.contains("accessNotConfigured", ignoreCase = true) ||
+            trimmed.contains("SERVICE_DISABLED", ignoreCase = true) ||
+            rawMessage.contains("has not been used in project", ignoreCase = true) ||
+            trimmed.contains("has not been used in project", ignoreCase = true) ||
+            rawMessage.contains("it is disabled", ignoreCase = true) ||
+            trimmed.contains("it is disabled", ignoreCase = true)
+        )
+
+    if (apiDisabled) {
+        return ParsedYouTubeApiError(
+            userMessage = "YouTube Data API v3 isn't enabled yet for this app's Google Cloud project. Enable it in Cloud Console (then wait 1–2 min) and tap Try again.",
+            actionUrl = activationUrl,
+            isApiDisabled = true
+        )
+    }
+
+    if (httpCode == 403 && (reason.contains("quota", ignoreCase = true) || trimmed.contains("quotaExceeded", ignoreCase = true))) {
+        return ParsedYouTubeApiError(
+            userMessage = "YouTube API daily quota is full right now. Try again later.",
+            actionUrl = null,
+            isApiDisabled = false
+        )
+    }
+
+    val cleanDetail = rawMessage.take(200)
+    val msg = if (cleanDetail.isNotBlank()) {
+        "$errorLabel ($httpCode): $cleanDetail"
+    } else {
+        "$errorLabel (HTTP $httpCode)"
+    }
+    return ParsedYouTubeApiError(userMessage = msg, actionUrl = activationUrl)
+}
 
 data class YouTubeChannelProfile(
     val id: String,
@@ -257,9 +341,13 @@ class YouTubeApiService {
             val raw = resp.body?.string().orEmpty()
             if (resp.code == 401) throw YouTubeUnauthorizedException()
             if (!resp.isSuccessful) {
-                val detail = extractErrorMessage(raw)
-                val msg = if (detail.isNotBlank()) "$errorLabel (${resp.code}): $detail" else "$errorLabel (HTTP ${resp.code})"
-                throw YouTubeApiException(msg, resp.code)
+                val parsed = parseYouTubeApiError(resp.code, raw, errorLabel)
+                throw YouTubeApiException(
+                    message = parsed.userMessage,
+                    httpCode = resp.code,
+                    actionUrl = parsed.actionUrl,
+                    isApiDisabled = parsed.isApiDisabled
+                )
             }
             JSONObject(raw)
         }
@@ -275,14 +363,5 @@ class YouTubeApiService {
             }
         }
         return null
-    }
-
-    private fun extractErrorMessage(rawBody: String): String {
-        val trimmed = rawBody.trim()
-        if (trimmed.isBlank()) return ""
-        return runCatching {
-            val errObj = JSONObject(trimmed).optJSONObject("error")
-            errObj?.optString("message")?.takeIf { it.isNotBlank() }
-        }.getOrNull().orEmpty().replace("\n", " ").trim().take(240)
     }
 }

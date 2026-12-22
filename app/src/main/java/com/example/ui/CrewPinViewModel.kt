@@ -360,7 +360,8 @@ data class YouTubeAuthUiState(
     val playlists: List<YouTubePlaylistItem> = emptyList(),
     val likedVideos: List<YouTubeVideoItem> = emptyList(),
     val subscriptions: List<YouTubeSubscriptionItem> = emptyList(),
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val actionUrl: String? = null
 )
 
 data class NoteMusicPickerUiState(
@@ -2029,15 +2030,18 @@ class CrewPinViewModel(
             }
 
             val anySuccess = allResults.any { it.isSuccess }
+            val primaryApiException = allFailures.filterIsInstance<com.example.data.music.YouTubeApiException>().firstOrNull()
             val errorMsg = when {
                 anyUnauthorized -> "YouTube access expired. Tap Reconnect to sign in again."
                 !anySuccess && allFailures.isNotEmpty() -> {
-                    allFailures.firstOrNull()?.message
+                    primaryApiException?.message
+                        ?: allFailures.firstOrNull()?.message
                         ?: allFailures.firstOrNull()?.localizedMessage
                         ?: "Couldn't load your YouTube library right now."
                 }
                 else -> null
             }
+            val actionUrl = if (!anySuccess && !anyUnauthorized) primaryApiException?.actionUrl else null
 
             _youTubeAuthState.update { state ->
                 state.copy(
@@ -2050,7 +2054,8 @@ class CrewPinViewModel(
                     playlists = fetched.playlists.getOrNull() ?: state.playlists,
                     likedVideos = fetched.liked.getOrNull() ?: state.likedVideos,
                     subscriptions = fetched.subs.getOrNull() ?: state.subscriptions,
-                    errorMessage = errorMsg
+                    errorMessage = errorMsg,
+                    actionUrl = actionUrl
                 )
             }
 

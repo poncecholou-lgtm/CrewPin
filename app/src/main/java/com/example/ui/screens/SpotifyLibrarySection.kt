@@ -58,6 +58,7 @@ import com.example.data.music.MusicSearchResult
 import com.example.data.music.PreviewPlayerState
 import com.example.data.music.SpotifyArtistItem
 import com.example.data.music.SpotifyPlaylistItem
+import com.example.ui.CrewShareHelper
 import com.example.ui.SpotifyAuthUiState
 import com.example.ui.components.CrewAsyncImage
 import com.example.ui.theme.CrewTheme
@@ -151,7 +152,8 @@ fun SpotifyLibrarySection(
             SpotifyConnectPromptCard(
                 isConfigured = spotifyState.isConfigured,
                 isAuthorizing = spotifyState.isAuthorizing,
-                onConnectClick = onConnectSpotify
+                onConnectClick = onConnectSpotify,
+                onContactDeveloper = { onOpenExternalUrl(CrewShareHelper.DEVELOPER_CONTACT_URL) }
             )
             return@Column
         }
@@ -353,11 +355,22 @@ fun SpotifyLibrarySection(
                             color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "Spotify Dev Mode limits personal library access to 5 allowlisted emails. Soundtrip 30s previews & YouTube playback work normally without connecting.",
+                            text = "Personal library sync requires allowlist access from the owner/developer. Soundtrip 30s previews & YouTube playback work normally without connecting.",
                             fontSize = 11.sp,
                             lineHeight = 15.sp,
                             color = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.primary
                         )
+                        TextButton(
+                            onClick = { onOpenExternalUrl(CrewShareHelper.DEVELOPER_CONTACT_URL) },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Text(
+                                text = "Message developer · Click me",
+                                fontSize = 12.sp,
+                                color = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -463,7 +476,8 @@ private fun isTabEmpty(tab: SpotifyLibraryTab, state: SpotifyAuthUiState): Boole
 private fun SpotifyConnectPromptCard(
     isConfigured: Boolean,
     isAuthorizing: Boolean,
-    onConnectClick: () -> Unit
+    onConnectClick: () -> Unit,
+    onContactDeveloper: () -> Unit
 ) {
     val tokens = CrewTheme.tokens
     val cardShape = RoundedCornerShape(tokens.cardRadius)
@@ -515,17 +529,32 @@ private fun SpotifyConnectPromptCard(
                 }
             }
             Surface(
+                onClick = onContactDeveloper,
                 shape = RoundedCornerShape(tokens.tileRadius),
                 color = if (tokens.isSunny) tokens.softAccent else MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
             ) {
-                Text(
-                    text = "Invite-only (up to 5 allowlisted emails in Spotify Dev Mode).",
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
-                    color = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Personal library sync requires allowlist access from the owner/developer — click me",
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = "Message developer",
+                        tint = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
             }
             Button(
                 onClick = onConnectClick,

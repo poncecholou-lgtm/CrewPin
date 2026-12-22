@@ -71,6 +71,7 @@ fun YouTubeLibrarySection(
     onRefresh: () -> Unit,
     onAddVideoToQueue: (YouTubeVideoItem) -> Unit,
     onOpenExternalUrl: (String) -> Unit,
+    onDisconnectYouTube: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = CrewTheme.tokens
@@ -315,6 +316,22 @@ fun YouTubeLibrarySection(
                             lineHeight = 17.sp,
                             color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        youtubeState.actionUrl?.takeIf { it.isNotBlank() }?.let { enableUrl ->
+                            Button(
+                                onClick = { onOpenExternalUrl(enableUrl) },
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (tokens.isSunny) tokens.liveCoral else MaterialTheme.colorScheme.error,
+                                    contentColor = if (tokens.isSunny) tokens.onLiveCoral else MaterialTheme.colorScheme.onError
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("youtube_enable_api_button")
+                            ) {
+                                Text("Open Cloud Console", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -335,6 +352,16 @@ fun YouTubeLibrarySection(
                             ) {
                                 Text(
                                     text = "Reconnect",
+                                    color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            TextButton(
+                                onClick = onDisconnectYouTube,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Text(
+                                    text = "Disconnect",
                                     color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontWeight = FontWeight.Medium
                                 )
