@@ -323,7 +323,8 @@ data class SpotifyAuthUiState(
     val savedTracks: List<MusicSearchResult> = emptyList(),
     val playlists: List<SpotifyPlaylistItem> = emptyList(),
     val libraryError: String? = null,
-    val statusNote: String? = null
+    val statusNote: String? = null,
+    val clientIdPreview: String = ""
 )
 
 data class YouTubeAuthUiState(
@@ -392,9 +393,13 @@ class CrewPinViewModel(
     val activeAudioMeta: StateFlow<ActiveAudioMeta?> = _activeAudioMeta.asStateFlow()
 
     private val _spotifyAuthState = MutableStateFlow(
-        SpotifyAuthUiState(isConfigured = spotifyAuthService.isConfigured())
+        SpotifyAuthUiState(
+            isConfigured = spotifyAuthService.isConfigured(),
+            clientIdPreview = maskClientId(spotifyAuthService.clientId())
+        )
     )
     val spotifyAuthState: StateFlow<SpotifyAuthUiState> = _spotifyAuthState.asStateFlow()
+    private var lastHandledSpotifyCode: String? = null
 
     private var youTubeAccessToken: String? = null
     private val _youTubeAuthState = MutableStateFlow(YouTubeAuthUiState())
@@ -1665,6 +1670,8 @@ class CrewPinViewModel(
         }
         val code = uri.getQueryParameter("code")
         if (code.isNullOrBlank()) return
+        if (code == lastHandledSpotifyCode) return
+        lastHandledSpotifyCode = code
         val callbackState = uri.getQueryParameter("state").orEmpty()
 
         _spotifyAuthState.update { it.copy(isAuthorizing = true, statusNote = null) }
@@ -1913,6 +1920,12 @@ class CrewPinViewModel(
         val saved: Result<List<MusicSearchResult>>,
         val playlists: Result<List<SpotifyPlaylistItem>>
     )
+
+    private fun maskClientId(raw: String): String {
+        val clean = raw.trim()
+        if (clean.isBlank() || clean.startsWith("YOUR_", ignoreCase = true)) return "not set"
+        return if (clean.length <= 10) clean else "${clean.take(6)}…${clean.takeLast(4)}"
+    }
 
     fun beginYouTubeAuth() {
         _youTubeAuthState.update { it.copy(isAuthorizing = true, errorMessage = null) }

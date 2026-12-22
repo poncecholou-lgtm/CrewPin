@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity() {
         val data = incoming?.data ?: return
         if (data.scheme == "crewpin" && data.host == "spotify-callback") {
             pendingSpotifyCallbackUri = data
+            incoming.data = null
         }
     }
 

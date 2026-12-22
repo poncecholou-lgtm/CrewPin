@@ -358,6 +358,14 @@ fun SpotifyLibrarySection(
                             lineHeight = 15.sp,
                             color = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.primary
                         )
+                        if (spotifyState.clientIdPreview.isNotBlank()) {
+                            Text(
+                                text = "Active App Client ID: ${spotifyState.clientIdPreview} (make sure your signed-in Spotify email is in Users & Access for this exact app, and rebuild if you changed SPOTIFY_CLIENT_ID).",
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically
