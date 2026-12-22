@@ -18,17 +18,17 @@
 </p>
 
 <p align="center">
-  <a href="#-app-preview">Preview</a> •
-  <a href="#-what-you-can-do">Features</a> •
-  <a href="#-how-it-works">How It Works</a> •
-  <a href="#-getting-started">Getting Started</a> •
-  <a href="#-privacy--permissions">Privacy</a> •
-  <a href="#-download--github-builds">Downloads</a>
+  <a href="#app-preview">Preview</a> •
+  <a href="#what-you-can-do">Features</a> •
+  <a href="#how-it-works">How It Works</a> •
+  <a href="#getting-started">Getting Started</a> •
+  <a href="#privacy-and-permissions">Privacy</a> •
+  <a href="#download">Download</a>
 </p>
 
 ---
 
-## ✨ App Preview
+## App Preview
 
 <p align="center">
   <img src="docs/images/all-screens.png" alt="CrewPin Sunny Theme Overview" width="100%" />
@@ -68,37 +68,37 @@
 
 ---
 
-## 🎯 What You Can Do
+## What You Can Do
 
 CrewPin opens right into **Chat** (you can change your start screen anytime) and organizes everything into **five tabs** you can reorder or hide:
 
-### 💬 1. Chat
+### 1. Chat
 - **Message Replies:** Swipe or long-press any message to reply with a quoted preview — tap the quote to jump back and highlight the original message.
 - **Pinned Messages Banner:** Pin important plans (addresses, times, links) straight to a compact bar under the notes strip. Cycle through multiple pins, tap to jump, or unpin in one tap.
 - **Live Typing Indicator:** Animated dots show who in your crew is currently typing in real time.
 - **Active Notes Strip:** Post short Instagram Notes-style status bubbles (mood, song, or quick update) at the top of chat — collapse them whenever you want a cleaner screen.
 - **Rich Sharing:** Send text, emoji reactions, camera snaps, photos (via the zero-permission Android Photo Picker), files, and voice messages.
 
-### 📍 2. Map
+### 2. Map
 - **I'm Out (Opt-In):** Turn on temporary live sharing with an auto-stop timer when you head out.
 - **Come Through Pin:** Drop a meetup pin so friends know where to pull up.
 - **Home Safe Check-In:** One-tap reassurance that notifies your crew you made it back.
 - **Our Spots:** Save favorite cafés, restaurants, hangout spots, and *"Never Again"* warnings.
 
-### 🎧 3. Music (Hangout)
+### 3. Music (Hangout)
 - **Chill Music Stations:** Play curated **City Pop**, **OPM Chill**, and **Lo-fi** mixes.
 - **Jams & Listening Room:** Queue tracks, upvote songs, and tune into what your crew is playing with a persistent mini-player across tabs.
 - **Movie Nights:** Shared watchlist with star ratings and a **"Spin to Pick"** tie-breaker.
 - **Quick Polls & Countdowns:** Vote on hangout plans and count down to trips or events.
 
-### 🗂️ 4. Vault
+### 4. Vault
 - **Notes & Status:** Browse crew life updates, rants, and wins with wrapping reaction chips.
 - **Memes:** Save stickers, photos, and animated GIFs with fullscreen preview and laugh counts.
 - **Memories:** Keep favorite group moments tied to photos and locations.
 - **Quotes:** Collect iconic crew quotes and play **"Guess Who Said It?"**.
 - **Time Capsules:** Seal notes that stay locked until a chosen future date.
 
-### 👥 5. Crew
+### 5. Crew
 - **Crew Switcher:** Create multiple crews or switch between them with quick pills at the top.
 - **Easy Invites:** Copy, share, or tap the invite code icon to open a **large, readable invite code card** for friends sitting next to you.
 - **Daily Check-In Streak:** Answer today's crew prompt to extend your streak and automatically sync it to the leaderboard.
@@ -112,7 +112,7 @@ CrewPin opens right into **Chat** (you can change your start screen anytime) and
 
 ---
 
-## ⚡ How It Works
+## How It Works
 
 | Mode | Best For | Sync & Account |
 | :--- | :--- | :--- |
@@ -125,7 +125,7 @@ CrewPin opens right into **Chat** (you can change your start screen anytime) and
 
 ---
 
-## 🚀 Getting Started
+## Getting Started
 
 ### Option A — Install the APK (Fastest)
 1. Open the repository's **Releases → Latest** page.
@@ -134,15 +134,12 @@ CrewPin opens right into **Chat** (you can change your start screen anytime) and
 
 ### Option B — Build Locally from Source
 1. Clone this repository and open it in **Android Studio**.
-2. Copy `.env.example` to `.env` if you want optional Spotify or Cloudinary features:
-   - `SPOTIFY_CLIENT_ID` — optional, for Spotify PKCE login (`crewpin://spotify-callback`) and Now Playing sync.
-   - `CLOUDINARY_CLOUD_NAME` & `CLOUDINARY_UPLOAD_PRESET` — optional, for signed-in photo/GIF uploads.
-3. Make sure your `app/google-services.json` is in place if you want Google Sign-In and Firestore sync. *(Without it, Guest Preview still works.)*
-4. Run the app on an Android device or emulator.
+2. Add your own Firebase, music, and media configuration if you want cloud sync and uploads. *(Without cloud setup, **Explore as Guest** works locally out of the box.)*
+3. Run the app on an Android device or emulator.
 
 ---
 
-## 🔒 Privacy & Permissions
+## Privacy and Permissions
 
 CrewPin is built with least-privilege permissions so it only asks for what a feature actually needs:
 
@@ -160,7 +157,7 @@ CrewPin is built with least-privilege permissions so it only asks for what a fea
 
 ---
 
-## 🛠️ Tech Stack
+## Tech Stack
 
 | Layer | Technology |
 | :--- | :--- |
@@ -183,23 +180,9 @@ FIRESTORE_EMULATOR_HOST="127.0.0.1:8085" node --test firestore.test.js
 
 ---
 
-## 📦 Download & GitHub Builds
+## Download
 
-Pushing to `main` or `master` (or running the **Build Android APK** GitHub Actions workflow manually) automatically builds and publishes APKs to **Releases → Latest**:
-
-- **`CrewPin-debug.apk`** — built automatically using `debug.keystore.base64` (matching the Firebase SHA-1 registered for Google Sign-In), ready to install directly.
-- **`CrewPin-release.apk`** *(optional)* — attached automatically once you add these repository secrets for your upload keystore:
-  - `RELEASE_KEYSTORE_BASE64`
-  - `STORE_PASSWORD`
-  - `KEY_PASSWORD`
-
-Other optional GitHub Actions secrets supported by the workflow:
-
-- `DEBUG_KEYSTORE_BASE64`
-- `GOOGLE_SERVICES_JSON_BASE64`
-- `SPOTIFY_CLIENT_ID`
-- `CLOUDINARY_CLOUD_NAME`
-- `CLOUDINARY_UPLOAD_PRESET`
+Grab the latest Android APK directly from this repository's **Releases → Latest** page and install it on your device.
 
 ---
 
