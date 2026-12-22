@@ -788,3 +788,94 @@ test("User profile theme preferences accept sunny/midnight and ripple/fade, and 
     })
   );
 });
+
+test("Chat messages allow valid reply metadata and reject oversized or non-member replies", async () => {
+  await seedCrewWithAlice();
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const eve = testEnv.authenticatedContext(EVE_UID).firestore();
+  const now = pastDate(5000);
+
+  // Parent message
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("messages").doc("msg_parent").set({
+      userId: ALICE_UID,
+      senderName: "Alice",
+      senderEmoji: "😎",
+      content: "Anyone free tonight?",
+      kind: "TEXT",
+      refLabel: "",
+      reactions: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Valid reply message matching CrewPinRepository.postChatMessage
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("messages").doc("msg_reply").set({
+      userId: ALICE_UID,
+      senderName: "Alice",
+      senderEmoji: "😎",
+      content: "I am down!",
+      kind: "TEXT",
+      refLabel: "",
+      reactions: [],
+      replyToId: "msg_parent",
+      replyToSender: "Alice",
+      replyToPreview: "Anyone free tonight?",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Reaction and author edit still succeed on a reply message
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("messages").doc("msg_reply").update({
+      reactions: ["❤️"],
+      updatedAt: pastDate(1000),
+    })
+  );
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("messages").doc("msg_reply").update({
+      content: "I am down at 8!",
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Oversized replyToPreview (> 140 chars) is rejected
+  await assertFails(
+    alice.collection("crews").doc(CREW_ID).collection("messages").doc("msg_reply_too_long").set({
+      userId: ALICE_UID,
+      senderName: "Alice",
+      senderEmoji: "😎",
+      content: "Oops",
+      kind: "TEXT",
+      refLabel: "",
+      reactions: [],
+      replyToId: "msg_parent",
+      replyToSender: "Alice",
+      replyToPreview: "x".repeat(141),
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Non-member cannot post a reply in Alice's crew
+  await assertFails(
+    eve.collection("crews").doc(CREW_ID).collection("messages").doc("msg_reply_eve").set({
+      userId: EVE_UID,
+      senderName: "Eve",
+      senderEmoji: "🕵️",
+      content: "Let me in",
+      kind: "TEXT",
+      refLabel: "",
+      reactions: [],
+      replyToId: "msg_parent",
+      replyToSender: "Alice",
+      replyToPreview: "Anyone free tonight?",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+});
+

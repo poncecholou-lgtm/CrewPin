@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,7 +52,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,12 +78,6 @@ private val authFeatures = listOf(
     AuthFeature("nav-chat", "Group chat", "Talk it out"),
     AuthFeature("nav-music", "Shared music", "Play together"),
     AuthFeature("nav-vault", "Memory vault", "Keep the moments")
-)
-
-private val authHeroBadges = listOf(
-    "💬" to Alignment.TopStart,
-    "📍" to Alignment.TopEnd,
-    "🎵" to Alignment.CenterEnd
 )
 
 @Composable
@@ -134,24 +128,13 @@ fun CrewAuthScreen(
     )
 
     // Skip the infinite transition entirely when the phone has animations off.
-    val heroScaleState: State<Float>?
     val floatPhaseState: State<Float>?
     val dotPulseState: State<Float>?
     if (reduceMotion) {
-        heroScaleState = null
         floatPhaseState = null
         dotPulseState = null
     } else {
         val motion = rememberInfiniteTransition(label = "authMotion")
-        heroScaleState = motion.animateFloat(
-            initialValue = 1f,
-            targetValue = 1.08f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 7000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "authHeroScale"
-        )
         floatPhaseState = motion.animateFloat(
             initialValue = 0f,
             targetValue = 6.283185f,
@@ -196,7 +179,6 @@ fun CrewAuthScreen(
                 .widthIn(max = 460.dp)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
                 .padding(top = 10.dp, bottom = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -204,6 +186,7 @@ fun CrewAuthScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
                     .graphicsLayer {
                         alpha = heroIn
                         translationY = (1f - heroIn) * 16.dp.toPx()
@@ -249,83 +232,76 @@ fun CrewAuthScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Hero image card
+            // Hero map banner (full width, 250dp tall, 28dp rounded bottom corners)
+            val bannerShape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(230.dp)
+                    .height(250.dp)
                     .graphicsLayer {
                         alpha = heroIn
                         translationY = (1f - heroIn) * 22.dp.toPx()
                     }
-                    .clip(RoundedCornerShape(28.dp))
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_crewpin_hero_1797619867573),
-                    contentDescription = "Friends hanging out together",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val scale = heroScaleState?.value ?: 1f
-                            scaleX = scale
-                            scaleY = scale
-                        }
-                )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0f to Color.Transparent,
-                                    0.45f to Color.Transparent,
-                                    1f to tokens.overlayScrim.copy(alpha = 0.78f)
+                        .clip(bannerShape)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.crewpin_banner_map),
+                        contentDescription = "CrewPin map banner",
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.Center,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(60.dp)
+                            .align(Alignment.BottomCenter)
+                            .background(
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0f to Color.Transparent,
+                                        1f to tokens.overlayScrim.copy(alpha = 0.18f)
+                                    )
                                 )
                             )
-                        )
-                )
-                authHeroBadges.forEachIndexed { index, (emoji, alignment) ->
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = tokens.card.copy(alpha = 0.93f),
-                        shadowElevation = 2.dp,
-                        modifier = Modifier
-                            .align(alignment)
-                            .padding(10.dp)
-                            .clearAndSetSemantics {}
-                            .offset {
-                                val phase = floatPhaseState?.value ?: 0f
-                                IntOffset(0, (sin(phase + index * 2.1f) * 4f * density).roundToInt())
-                            }
-                    ) {
-                        Text(
-                            text = emoji,
-                            fontSize = 15.sp,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(18.dp)
-                ) {
-                    Text(
-                        text = "Good times, pinned.",
-                        fontSize = 22.sp,
-                        lineHeight = 26.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.whiteOnMedia
                     )
-                    Text(
-                        text = "Your crew's hangouts, all in one place.",
-                        fontSize = 12.sp,
-                        color = tokens.whiteOnMedia.copy(alpha = 0.85f)
+                }
+
+                // CrewPin icon (64dp) centered at bottom of banner with 4dp background border
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .offset(y = 32.dp)
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(tokens.background)
+                        .border(4.dp, tokens.background, RoundedCornerShape(24.dp))
+                        .padding(4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.crewpin_icon_logo),
+                        contentDescription = "CrewPin icon",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(20.dp))
                     )
                 }
             }
 
+            Spacer(modifier = Modifier.height(32.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
             Spacer(modifier = Modifier.height(18.dp))
 
             Text(
@@ -557,6 +533,7 @@ fun CrewAuthScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.graphicsLayer { alpha = actionsIn }
             )
+            }
         }
     }
 }
