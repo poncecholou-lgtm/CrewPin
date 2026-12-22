@@ -316,9 +316,19 @@ service cloud.firestore {
         (!('replyToId' in data) || (data.replyToId is string && data.replyToId.size() <= 128)) &&
         (!('replyToSender' in data) || (data.replyToSender is string && data.replyToSender.size() <= 50)) &&
         (!('replyToPreview' in data) || (data.replyToPreview is string && data.replyToPreview.size() <= 140)) &&
+        (!('pinned' in data) || data.pinned is bool) &&
+        (!('pinnedBy' in data) || (data.pinnedBy is string && data.pinnedBy.size() <= 50)) &&
+        (!('pinnedAtMs' in data) || (data.pinnedAtMs is int && data.pinnedAtMs >= 0)) &&
         data.reactions is list && data.reactions.size() <= 20 &&
         (data.reactions.size() == 0 || data.reactions[0] is string) &&
         isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTypingStatus(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
+        data.isTyping is bool &&
         isValidTimestamp(data.updatedAt);
     }
 
@@ -746,7 +756,7 @@ service cloud.firestore {
         allow create: if isSignedIn() && isValidId(messageId) && isValidMessage(incoming()) &&
           incoming().userId == request.auth.uid &&
           incoming().keys().hasAll(['userId', 'senderName', 'senderEmoji', 'content', 'kind', 'refLabel', 'reactions', 'createdAt', 'updatedAt']) &&
-          incoming().keys().hasOnly(['userId', 'senderName', 'senderEmoji', 'content', 'thumbUri', 'kind', 'refLabel', 'reactions', 'replyToId', 'replyToSender', 'replyToPreview', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'senderName', 'senderEmoji', 'content', 'thumbUri', 'kind', 'refLabel', 'reactions', 'replyToId', 'replyToSender', 'replyToPreview', 'pinned', 'pinnedBy', 'pinnedAtMs', 'createdAt', 'updatedAt']) &&
           isCrewMember(crewId);
         allow update: if isSignedIn() && isValidId(messageId) && isValidMessage(incoming()) &&
           incoming().userId == existing().userId &&
@@ -757,11 +767,28 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           isCrewMember(crewId) && (
             incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'pinnedBy', 'pinnedAtMs', 'updatedAt']) ||
             (existing().userId == request.auth.uid &&
               incoming().diff(existing()).affectedKeys().hasOnly(['content', 'updatedAt']))
           );
         allow delete: if isValidId(messageId) && isCrewMember(crewId) &&
           (existing().userId == request.auth.uid || isCrewAdmin(crewId));
+      }
+
+      // ---- Live Typing Indicators ----
+      match /typing/{typingUid} {
+        allow get: if isValidId(typingUid) && isCrewMember(crewId);
+        allow list: if isCrewMember(crewId);
+        allow create, update: if isSignedIn() && isValidId(typingUid) &&
+          typingUid == request.auth.uid &&
+          isValidTypingStatus(incoming()) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll(['userId', 'displayName', 'isTyping', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'displayName', 'isTyping', 'updatedAt']) &&
+          isCrewMember(crewId);
+        allow delete: if isSignedIn() && isValidId(typingUid) &&
+          isCrewMember(crewId) &&
+          (typingUid == request.auth.uid || isCrewAdmin(crewId));
       }
 
       // ---- Shared Expenses ----

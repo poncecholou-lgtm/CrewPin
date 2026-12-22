@@ -879,3 +879,109 @@ test("Chat messages allow valid reply metadata and reject oversized or non-membe
   );
 });
 
+test("Crew members can pin/unpin messages and manage own typing status only", async () => {
+  await seedCrewWithAlice();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("crews").doc(CREW_ID).update({
+      memberUids: [ALICE_UID, BOB_UID],
+    });
+  });
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const eve = testEnv.authenticatedContext(EVE_UID).firestore();
+  const now = pastDate(3000);
+
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("messages").doc("msg_pin_1").set({
+      userId: ALICE_UID,
+      senderName: "Alice",
+      senderEmoji: "😎",
+      content: "Meet at 7pm sharp!",
+      kind: "TEXT",
+      refLabel: "",
+      reactions: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Another crew member (Bob) can pin the message
+  await assertSucceeds(
+    bob.collection("crews").doc(CREW_ID).collection("messages").doc("msg_pin_1").update({
+      pinned: true,
+      pinnedBy: "Bob",
+      pinnedAtMs: Date.now(),
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Non-member cannot pin
+  await assertFails(
+    eve.collection("crews").doc(CREW_ID).collection("messages").doc("msg_pin_1").update({
+      pinned: false,
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Unpinning succeeds
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("messages").doc("msg_pin_1").update({
+      pinned: false,
+      updatedAt: pastDate(300),
+    })
+  );
+
+  // Reject changing content and pinned in same update (separate update branches)
+  await assertFails(
+    bob.collection("crews").doc(CREW_ID).collection("messages").doc("msg_pin_1").update({
+      content: "Tampered",
+      pinned: true,
+      updatedAt: pastDate(200),
+    })
+  );
+
+  // Alice can write & update her own typing indicator
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("typing").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice",
+      isTyping: true,
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Bob can read Alice's typing status
+  await assertSucceeds(
+    bob.collection("crews").doc(CREW_ID).collection("typing").doc(ALICE_UID).get()
+  );
+
+  // Bob cannot spoof Alice's typing status
+  await assertFails(
+    bob.collection("crews").doc(CREW_ID).collection("typing").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice",
+      isTyping: false,
+      updatedAt: pastDate(100),
+    })
+  );
+
+  // Non-member Eve cannot read or write typing indicators
+  await assertFails(
+    eve.collection("crews").doc(CREW_ID).collection("typing").doc(ALICE_UID).get()
+  );
+  await assertFails(
+    eve.collection("crews").doc(CREW_ID).collection("typing").doc(EVE_UID).set({
+      userId: EVE_UID,
+      displayName: "Eve",
+      isTyping: true,
+      updatedAt: pastDate(100),
+    })
+  );
+
+  // Alice can delete her own typing doc
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("typing").doc(ALICE_UID).delete()
+  );
+});
+
+

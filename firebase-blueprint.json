@@ -330,10 +330,25 @@
         "replyToId": { "type": "string" },
         "replyToSender": { "type": "string" },
         "replyToPreview": { "type": "string" },
+        "pinned": { "type": "boolean" },
+        "pinnedBy": { "type": "string" },
+        "pinnedAtMs": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "senderName", "senderEmoji", "content", "kind", "refLabel", "reactions", "createdAt", "updatedAt"]
+    },
+    "TypingStatus": {
+      "title": "TypingStatus",
+      "description": "Ephemeral typing indicator per member inside a crew chat.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "isTyping": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "isTyping", "updatedAt"]
     },
     "Expense": {
       "title": "Expense",
@@ -372,6 +387,7 @@
     "/crews/{crewId}/polls/{pollId}": { "schema": { "$ref": "#/entities/Poll" }, "description": "Quick crew polls." },
     "/crews/{crewId}/countdowns/{countdownId}": { "schema": { "$ref": "#/entities/Countdown" }, "description": "Event countdowns." },
     "/crews/{crewId}/messages/{messageId}": { "schema": { "$ref": "#/entities/CrewMessage" }, "description": "Group chat and activity feed." },
+    "/crews/{crewId}/typing/{typingUid}": { "schema": { "$ref": "#/entities/TypingStatus" }, "description": "Live chat typing indicators." },
     "/crews/{crewId}/expenses/{expenseId}": { "schema": { "$ref": "#/entities/Expense" }, "description": "Shared expenses." }
   }
 }

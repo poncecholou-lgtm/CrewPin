@@ -83,10 +83,15 @@ data class CrewPinUiState(
     val polls: List<PollEntity> = emptyList(),
     val countdowns: List<CountdownEntity> = emptyList(),
     val chatMessages: List<CrewMessageEntity> = emptyList(),
+    val typingStatuses: List<TypingStatusDoc> = emptyList(),
     val expenses: List<ExpenseEntity> = emptyList(),
     val snackbarMessage: String? = null,
     val errorMessage: String? = null
 ) {
+    val pinnedMessages: List<CrewMessageEntity>
+        get() = chatMessages
+            .filter { it.pinned && !it.refLabel.startsWith("STATUS:") && !it.refLabel.startsWith("NOTE:") }
+            .sortedByDescending { it.pinnedAtMs ?: it.updatedAtMs }
     val myBlockedUids: Set<String>
         get() = profile?.blockedUids?.toSet().orEmpty()
 
@@ -401,6 +406,14 @@ class CrewPinViewModel(
     private var spotifyPollJob: Job? = null
 
     private var appContext: Context? = null
+    private val seenMessageIds = mutableSetOf<String>()
+    private var messagesNotifSeeded = false
+    private val seenPingIds = mutableSetOf<String>()
+    private var pingsNotifSeeded = false
+    private var lastNotifCrewId: String? = null
+    private var lastTypingWriteMs: Long = 0L
+    private var lastTypingCrewId: String? = null
+    private var typingAutoClearJob: Job? = null
 
     val audioPlayerState: StateFlow<PreviewPlayerState> = audioPlayer.state
 
@@ -476,6 +489,7 @@ class CrewPinViewModel(
     private val pollsFlow = guestStore?.polls ?: crewListFlow({ requireNotNull(repository).observePolls(it, currentUserId) }, "Failed to load polls")
     private val countdownsFlow = guestStore?.countdowns ?: crewListFlow({ requireNotNull(repository).observeCountdowns(it, currentUserId) }, "Failed to load countdowns")
     private val messagesFlow = guestStore?.messages ?: crewListFlow({ requireNotNull(repository).observeMessages(it, currentUserId) }, "Failed to load chat")
+    private val typingStatusesFlow = guestStore?.typingStatuses ?: crewListFlow({ requireNotNull(repository).observeTypingStatuses(it, currentUserId) }, "Failed to load typing")
     private val expensesFlow = guestStore?.expenses ?: crewListFlow({ requireNotNull(repository).observeExpenses(it, currentUserId) }, "Failed to load expenses")
 
     private val localPrefsFlow = combine(
@@ -518,8 +532,8 @@ class CrewPinViewModel(
         HangoutSlice(t, m, p, c)
     }
 
-    private val commFlow = combine(messagesFlow, expensesFlow, snackbarFlow, errorFlow) { msg, exp, snack, err ->
-        CommSlice(msg, exp, snack, err)
+    private val commFlow = combine(messagesFlow, expensesFlow, typingStatusesFlow, snackbarFlow, errorFlow) { msg, exp, typing, snack, err ->
+        CommSlice(msg, exp, typing, snack, err)
     }
 
     private val directoryFlow = combine(publicProfilesFlow, blockedByUidsFlow, _profileSetupCompletedOnce) { pubs, blockedBy, setupDone ->
@@ -626,6 +640,7 @@ class CrewPinViewModel(
             polls = hangout.polls,
             countdowns = hangout.countdowns,
             chatMessages = comm.messages,
+            typingStatuses = comm.typingStatuses,
             expenses = comm.expenses,
             snackbarMessage = comm.snackbar,
             errorMessage = comm.error
@@ -661,6 +676,88 @@ class CrewPinViewModel(
                         playNextLiveTrack(appContext)
                     } else if (live.autoPlayQueue) {
                         streamTrackForced(nowPlaying, appContext)
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            activeCrewFlow.collect { crew ->
+                if (crew?.id != lastNotifCrewId) {
+                    lastNotifCrewId = crew?.id
+                    seenMessageIds.clear()
+                    messagesNotifSeeded = false
+                    seenPingIds.clear()
+                    pingsNotifSeeded = false
+                }
+            }
+        }
+        viewModelScope.launch {
+            messagesFlow.collect { list ->
+                val state = uiState.value
+                val currentCrewId = state.activeCrew?.id
+                if (currentCrewId == null) return@collect
+                if (!messagesNotifSeeded) {
+                    seenMessageIds.addAll(list.map { it.id })
+                    messagesNotifSeeded = true
+                    return@collect
+                }
+                val ctx = appContext ?: run {
+                    seenMessageIds.addAll(list.map { it.id })
+                    return@collect
+                }
+                val myMuted = state.myMutedUids
+                list.forEach { msg ->
+                    if (seenMessageIds.add(msg.id)) {
+                        val isRealChat = !msg.refLabel.startsWith("STATUS:") && !msg.refLabel.startsWith("NOTE:")
+                        val isFromOther = msg.userId.isNotBlank() && msg.userId != currentUserId
+                        val isAllowed = msg.userId !in myMuted && !state.isHiddenMember(msg.userId)
+                        if (isRealChat && isFromOther && isAllowed && !isAppForeground) {
+                            val preview = if (msg.refLabel.startsWith("MEDIA:")) "Sent an attachment" else msg.content
+                            com.example.notifications.CrewNotificationHelper.notifyNewMessage(
+                                context = ctx,
+                                messageId = msg.id,
+                                senderName = msg.senderName.ifBlank { "Crew member" },
+                                preview = preview,
+                                crewName = state.settings.crewName
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            pingsFlow.collect { list ->
+                val state = uiState.value
+                val currentCrewId = state.activeCrew?.id
+                if (currentCrewId == null) return@collect
+                if (!pingsNotifSeeded) {
+                    seenPingIds.addAll(list.map { it.id })
+                    pingsNotifSeeded = true
+                    return@collect
+                }
+                val ctx = appContext ?: run {
+                    seenPingIds.addAll(list.map { it.id })
+                    return@collect
+                }
+                val myMuted = state.myMutedUids
+                list.forEach { ping ->
+                    if (seenPingIds.add(ping.id)) {
+                        val isFromOther = ping.userId.isNotBlank() && ping.userId != currentUserId
+                        val isAllowed = ping.userId !in myMuted && !state.isHiddenMember(ping.userId)
+                        if (isFromOther && isAllowed && !isAppForeground) {
+                            val label = when (ping.pingKind) {
+                                PingKind.HOME_SAFE -> "Home safe"
+                                PingKind.COME_THROUGH -> "Come through"
+                                PingKind.LIVE_OUT -> "Live out"
+                            }
+                            com.example.notifications.CrewNotificationHelper.notifyNewCheckIn(
+                                context = ctx,
+                                pingId = ping.id,
+                                memberName = ping.friendName.ifBlank { "Crew member" },
+                                statusLabel = label,
+                                placeLabel = ping.statusText
+                            )
+                        }
                     }
                 }
             }
@@ -950,6 +1047,7 @@ class CrewPinViewModel(
         if (postToChat) {
             sendChat("Checked in for Day $nextCount: $promptTitle", uiState.value.settings.myName)
         }
+        syncPublicProfileSnapshot(isOnline = isAppForeground)
         snackbarFlow.value = "Streak extended to Day $nextCount"
     }
 
@@ -1086,6 +1184,12 @@ class CrewPinViewModel(
         _spotifyAuthState.update { it.copy(showStoppedListeningSheet = false) }
     }
 
+    fun bindAppContext(context: Context) {
+        val app = context.applicationContext
+        appContext = app
+        com.example.notifications.CrewNotificationHelper.ensureChannels(app)
+    }
+
     fun setAppForeground(foreground: Boolean) {
         if (isAppForeground == foreground) return
         isAppForeground = foreground
@@ -1094,6 +1198,7 @@ class CrewPinViewModel(
         } else {
             spotifyPollJob?.cancel()
             spotifyPollJob = null
+            clearTypingStatus()
         }
     }
 
@@ -2908,6 +3013,7 @@ class CrewPinViewModel(
         replyToPreview: String? = null
     ) {
         if (content.isBlank()) return
+        clearTypingStatus()
         val sender = senderName.ifBlank { uiState.value.settings.myName }
         guestStore?.let {
             it.postChat(
@@ -3149,6 +3255,61 @@ class CrewPinViewModel(
         val crewId = activeCrewIdOrWarn() ?: return
         val repo = repository ?: return
         viewModelScope.launch { reportResult(repo.toggleReaction(crewId, message, emoji)) }
+    }
+
+    fun togglePinMessage(message: CrewMessageEntity) {
+        val nextPinned = !message.pinned
+        val pinner = uiState.value.settings.myName.ifBlank { "Member" }
+        guestStore?.let {
+            it.setMessagePinned(message.id, nextPinned, pinner)
+            snackbarFlow.value = if (nextPinned) "Message pinned" else "Message unpinned"
+            return
+        }
+        val crewId = activeCrewIdOrWarn() ?: return
+        val repo = repository ?: return
+        viewModelScope.launch {
+            reportResult(
+                repo.setMessagePinned(crewId, message.id, nextPinned, pinner),
+                if (nextPinned) "Message pinned" else "Message unpinned"
+            )
+        }
+    }
+
+    fun onChatDraftChanged(draft: String) {
+        val repo = repository ?: return
+        val crewId = uiState.value.activeCrew?.id ?: return
+        val displayName = uiState.value.settings.myName.ifBlank { "Member" }
+        if (draft.isBlank()) {
+            clearTypingStatus()
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (lastTypingCrewId != crewId || now - lastTypingWriteMs >= 2_500L) {
+            lastTypingWriteMs = now
+            lastTypingCrewId = crewId
+            viewModelScope.launch {
+                repo.setTypingStatus(crewId, displayName, isTyping = true)
+            }
+        }
+        typingAutoClearJob?.cancel()
+        typingAutoClearJob = viewModelScope.launch {
+            delay(5_000L)
+            clearTypingStatus()
+        }
+    }
+
+    fun clearTypingStatus() {
+        typingAutoClearJob?.cancel()
+        typingAutoClearJob = null
+        val repo = repository ?: return
+        val crewId = lastTypingCrewId ?: uiState.value.activeCrew?.id ?: return
+        if (lastTypingWriteMs == 0L) return
+        lastTypingWriteMs = 0L
+        lastTypingCrewId = null
+        val displayName = uiState.value.settings.myName.ifBlank { "Member" }
+        viewModelScope.launch {
+            repo.setTypingStatus(crewId, displayName, isTyping = false)
+        }
     }
 
     fun editChatMessage(id: String, newContent: String) {
@@ -3652,6 +3813,7 @@ class CrewPinViewModel(
     private data class CommSlice(
         val messages: List<CrewMessageEntity>,
         val expenses: List<ExpenseEntity>,
+        val typingStatuses: List<TypingStatusDoc>,
         val snackbar: String?,
         val error: String?
     )

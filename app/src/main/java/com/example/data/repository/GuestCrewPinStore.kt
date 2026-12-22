@@ -18,6 +18,7 @@ import com.example.data.local.QuoteEntity
 import com.example.data.local.SpotCategory
 import com.example.data.local.SpotEntity
 import com.example.data.local.TimeCapsuleEntity
+import com.example.data.local.TypingStatusDoc
 import com.example.data.local.UserProfileDoc
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -205,6 +206,9 @@ class GuestCrewPinStore(defaultCurrency: String) {
     )
     val messages: StateFlow<List<CrewMessageEntity>> = _messages.asStateFlow()
 
+    private val _typingStatuses = MutableStateFlow<List<TypingStatusDoc>>(emptyList())
+    val typingStatuses: StateFlow<List<TypingStatusDoc>> = _typingStatuses.asStateFlow()
+
     private val _expenses = MutableStateFlow(
         listOf(
             ExpenseEntity("ex1", GUEST_USER_ID, "Late-night Ramen", "Sam", 48.0, listOf("Guest", "Maya", "Sam", "Leo"), "Midnight Ramen", ts(-200), ts(-200)),
@@ -241,6 +245,20 @@ class GuestCrewPinStore(defaultCurrency: String) {
                 replyToSender = replyToSender?.trim()?.takeIf { it.isNotBlank() }?.take(50),
                 replyToPreview = replyToPreview?.trim()?.takeIf { it.isNotBlank() }?.take(140)
             )
+        }
+    }
+
+    fun setMessagePinned(messageId: String, pinned: Boolean, pinnedBy: String) {
+        _messages.update { list ->
+            list.map { msg ->
+                if (msg.id == messageId) {
+                    msg.copy(
+                        pinned = pinned,
+                        pinnedBy = if (pinned) pinnedBy.take(50) else null,
+                        pinnedAtMs = if (pinned) System.currentTimeMillis() else null
+                    )
+                } else msg
+            }
         }
     }
 

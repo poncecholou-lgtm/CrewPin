@@ -571,6 +571,9 @@ class CrewPinRepository(
         safeSnapshotFlow("crews/$crewId/messages", crewCol(crewId, "messages"), CrewMessageEntity::class.java, uid)
             .map { list -> list.sortedBy { it.createdAtMs } }
 
+    fun observeTypingStatuses(crewId: String, uid: String): Flow<List<TypingStatusDoc>> =
+        safeSnapshotFlow("crews/$crewId/typing", crewCol(crewId, "typing"), TypingStatusDoc::class.java, uid)
+
     fun observeExpenses(crewId: String, uid: String): Flow<List<ExpenseEntity>> =
         safeSnapshotFlow("crews/$crewId/expenses", crewCol(crewId, "expenses"), ExpenseEntity::class.java, uid)
             .map { list -> list.sortedByDescending { it.createdAtMs } }
@@ -1161,6 +1164,69 @@ class CrewPinRepository(
             return Result.failure(IllegalArgumentException("Message cannot be empty."))
         }
         return updateDoc(crewId, "messages", id, mapOf("content" to clean))
+    }
+
+    suspend fun setMessagePinned(
+        crewId: String,
+        messageId: String,
+        pinned: Boolean,
+        pinnedBy: String
+    ): Result<Unit> {
+        val docPath = "crews/$crewId/messages/$messageId"
+        return try {
+            requireUserId()
+            val payload = if (pinned) {
+                mapOf(
+                    "pinned" to true,
+                    "pinnedBy" to pinnedBy.trim().ifBlank { "Member" }.take(50),
+                    "pinnedAtMs" to System.currentTimeMillis(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            } else {
+                mapOf(
+                    "pinned" to false,
+                    "pinnedBy" to FieldValue.delete(),
+                    "pinnedAtMs" to FieldValue.delete(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            }
+            crewCol(crewId, "messages").document(messageId).update(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setTypingStatus(
+        crewId: String,
+        displayName: String,
+        isTyping: Boolean
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.success(Unit)
+        val docRef = crewCol(crewId, "typing").document(uid)
+        return try {
+            if (!isTyping) {
+                docRef.delete().await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "displayName" to displayName.trim().ifBlank { "Member" }.take(50),
+                        "isTyping" to true,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Typing indicator is best-effort ephemeral UX; don't surface noisy snackbars.
+            Result.failure(e)
+        }
     }
 
     suspend fun deleteChatMessage(crewId: String, id: String): Result<Unit> = deleteDoc(crewId, "messages", id)

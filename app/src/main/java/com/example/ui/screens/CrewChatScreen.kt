@@ -217,6 +217,41 @@ fun CrewChatScreen(
 
     val listState = rememberLazyListState()
     val shownMessages = uiState.visibleChatMessages
+    val pinnedMessages = uiState.pinnedMessages
+    var pinnedBannerIndex by remember { mutableStateOf(0) }
+    var nowTypingMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { /* graceful: notifications stay off if denied */ }
+
+    LaunchedEffect(Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+            !com.example.notifications.CrewNotificationHelper.hasNotificationPermission(context)
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    LaunchedEffect(uiState.typingStatuses) {
+        if (uiState.typingStatuses.isNotEmpty()) {
+            nowTypingMs = System.currentTimeMillis()
+            while (true) {
+                delay(2_000L)
+                nowTypingMs = System.currentTimeMillis()
+            }
+        }
+    }
+
+    val activeTypers = remember(uiState.typingStatuses, nowTypingMs, uiState.currentUserId) {
+        uiState.typingStatuses.filter { status ->
+            status.isTyping &&
+                status.userId != uiState.currentUserId &&
+                status.userId !in uiState.myMutedUids &&
+                !uiState.isHiddenMember(status.userId) &&
+                (status.updatedAtMs == 0L || (nowTypingMs - status.updatedAtMs) <= 6_500L)
+        }
+    }
+
     // True while the user is at (or near) the bottom of the chat.
     // It changes only on user scrolls, so a newly added message cannot turn it off
     // before the auto-scroll check below runs.
@@ -224,6 +259,7 @@ fun CrewChatScreen(
 
     DisposableEffect(Unit) {
         onDispose {
+            viewModel.clearTypingStatus()
             voiceRecorder.cancelAndDelete()
             voicePlayer.stop()
         }
@@ -242,6 +278,7 @@ fun CrewChatScreen(
     LaunchedEffect(uiState.activeCrew?.id) {
         replyingToMessage = null
         highlightedMessageId = null
+        pinnedBannerIndex = 0
         stickToBottom = true
     }
 
@@ -569,6 +606,30 @@ fun CrewChatScreen(
                 HorizontalDivider(color = tokens.borderSubtle.copy(alpha = 0.55f))
             }
 
+            PinnedMessagesBanner(
+                pinnedMessages = pinnedMessages,
+                currentIndex = pinnedBannerIndex,
+                onCycleNext = {
+                    if (pinnedMessages.isNotEmpty()) {
+                        pinnedBannerIndex = (pinnedBannerIndex + 1) % pinnedMessages.size
+                    }
+                },
+                onJumpToMessage = { target ->
+                    val idx = shownMessages.indexOfFirst { it.id == target.id }
+                    if (idx >= 0) {
+                        scope.launch {
+                            listState.animateScrollToItem(idx)
+                            highlightedMessageId = target.id
+                        }
+                    } else {
+                        Toast.makeText(context, "Pinned message not found", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onUnpin = { target ->
+                    viewModel.togglePinMessage(target)
+                }
+            )
+
             if (shownMessages.isEmpty() && pendingUploads.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -761,6 +822,12 @@ fun CrewChatScreen(
                 tonalElevation = if (tokens.isSunny) 0.dp else 1.dp
             ) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    AnimatedVisibility(visible = activeTypers.isNotEmpty()) {
+                        LiveTypingIndicatorBar(
+                            typingUsers = activeTypers,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                    }
                     AnimatedVisibility(visible = replyingToMessage != null && !isRecording) {
                         val currentReply = replyingToMessage
                         if (currentReply != null) {
@@ -978,7 +1045,10 @@ fun CrewChatScreen(
                                     }
                                     BasicTextField(
                                         value = draft,
-                                        onValueChange = { draft = it },
+                                        onValueChange = { next ->
+                                            draft = next
+                                            viewModel.onChatDraftChanged(next)
+                                        },
                                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.text),
                                         cursorBrush = SolidColor(tokens.primary),
                                         maxLines = 4,
@@ -1225,6 +1295,10 @@ fun CrewChatScreen(
             onDismiss = { heldMessage = null },
             onReply = {
                 replyingToMessage = messageForActions
+                heldMessage = null
+            },
+            onTogglePin = {
+                viewModel.togglePinMessage(messageForActions)
                 heldMessage = null
             },
             onReact = { emoji ->
@@ -2543,6 +2617,7 @@ private fun MessageActionBottomSheet(
     isCreatorViewer: Boolean,
     onDismiss: () -> Unit,
     onReply: () -> Unit,
+    onTogglePin: () -> Unit,
     onReact: (String) -> Unit,
     onCopy: () -> Unit,
     onSaveEdit: (String) -> Unit,
@@ -2855,6 +2930,15 @@ private fun MessageActionBottomSheet(
                             testTag = "message_action_reply",
                             onClick = onReply
                         )
+
+                        if (!message.refLabel.startsWith("STATUS:") && !message.refLabel.startsWith("NOTE:")) {
+                            SheetActionRow(
+                                crewIconName = "pin-message",
+                                label = if (message.pinned) "Unpin" else "Pin message",
+                                testTag = "message_action_pin",
+                                onClick = onTogglePin
+                            )
+                        }
 
                         if (canCopy) {
                             SheetActionRow(

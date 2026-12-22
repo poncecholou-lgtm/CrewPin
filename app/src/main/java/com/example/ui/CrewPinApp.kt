@@ -161,9 +161,14 @@ fun crewNavTabDescriptors(): List<NavTabDescriptor> =
 @Composable
 fun CrewPinApp(
     viewModel: CrewPinViewModel,
-    onExitGuestMode: () -> Unit = {}
+    onExitGuestMode: () -> Unit = {},
+    pendingOpenRoute: String? = null,
+    onConsumeOpenRoute: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    LaunchedEffect(context, viewModel) {
+        viewModel.bindAppContext(context)
+    }
     val haptic = LocalHapticFeedback.current
     val reduceMotion = remember(context) {
         runCatching {
@@ -267,6 +272,18 @@ fun CrewPinApp(
             popUpTo(navController.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true
             restoreState = true
+        }
+    }
+
+    LaunchedEffect(pendingOpenRoute) {
+        val target = when (pendingOpenRoute) {
+            com.example.notifications.CrewNotificationHelper.OPEN_ROUTE_CHAT -> ROUTE_CHAT
+            com.example.notifications.CrewNotificationHelper.OPEN_ROUTE_MAP -> ROUTE_MAP
+            else -> null
+        }
+        if (target != null) {
+            goToTab(target)
+            onConsumeOpenRoute()
         }
     }
 

@@ -57,8 +57,14 @@ import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private var pendingSpotifyCallbackUri by mutableStateOf<Uri?>(null)
+    private var pendingOpenRoute by mutableStateOf<String?>(null)
 
     private fun handleIncomingSpotifyIntent(incoming: Intent?) {
+        val openRoute = incoming?.getStringExtra(com.example.notifications.CrewNotificationHelper.EXTRA_OPEN_ROUTE)
+        if (!openRoute.isNullOrBlank()) {
+            pendingOpenRoute = openRoute
+            incoming.removeExtra(com.example.notifications.CrewNotificationHelper.EXTRA_OPEN_ROUTE)
+        }
         val data = incoming?.data ?: return
         if (data.scheme == "crewpin" && data.host == "spotify-callback") {
             pendingSpotifyCallbackUri = data
@@ -227,7 +233,11 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                     else -> {
-                                        CrewPinApp(viewModel = crewViewModel)
+                                        CrewPinApp(
+                                            viewModel = crewViewModel,
+                                            pendingOpenRoute = pendingOpenRoute,
+                                            onConsumeOpenRoute = { pendingOpenRoute = null }
+                                        )
                                     }
                                 }
                             }
@@ -267,7 +277,9 @@ class MainActivity : ComponentActivity() {
                                 }
                                 CrewPinApp(
                                     viewModel = guestViewModel,
-                                    onExitGuestMode = { isGuestMode = false }
+                                    onExitGuestMode = { isGuestMode = false },
+                                    pendingOpenRoute = pendingOpenRoute,
+                                    onConsumeOpenRoute = { pendingOpenRoute = null }
                                 )
                             }
                         }

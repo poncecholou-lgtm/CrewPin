@@ -329,7 +329,10 @@ data class CrewMessageEntity(
     @ServerTimestamp val updatedAt: Timestamp? = null,
     val replyToId: String? = null,
     val replyToSender: String? = null,
-    val replyToPreview: String? = null
+    val replyToPreview: String? = null,
+    val pinned: Boolean = false,
+    val pinnedBy: String? = null,
+    val pinnedAtMs: Long? = null
 ) {
     @get:Exclude
     val hasReply: Boolean
@@ -350,6 +353,20 @@ data class CrewMessageEntity(
     @get:Exclude
     val isEdited: Boolean
         get() = updatedAtMs > createdAtMs + 2_000L
+}
+
+@Keep
+@IgnoreExtraProperties
+data class TypingStatusDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val displayName: String = "",
+    val isTyping: Boolean = false,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    @get:Exclude
+    val updatedAtMs: Long
+        get() = updatedAt?.toDate()?.time ?: 0L
 }
 
 @Keep
