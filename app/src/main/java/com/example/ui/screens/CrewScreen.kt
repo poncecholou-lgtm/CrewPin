@@ -44,6 +44,8 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -242,6 +244,21 @@ fun CrewScreen(
                                     showProfileDialog = true
                                 }
                             )
+                            if (activeCrew != null) {
+                                DropdownMenuItem(
+                                    text = { Text(if (uiState.isActiveCrewMuted) "Unmute notifications" else "Mute notifications") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = if (uiState.isActiveCrewMuted) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    onClick = {
+                                        showCrewMenu = false
+                                        viewModel.toggleActiveCrewMuted()
+                                    }
+                                )
+                            }
                             if (activeCrew != null && uiState.isCrewAdmin) {
                                 DropdownMenuItem(
                                     text = { Text("Admin controls") },
@@ -1239,54 +1256,136 @@ fun CrewScreen(
                 fontWeight = FontWeight.Bold,
                 color = tokens.text
             )
+            var billsTab by remember { mutableStateOf("active") }
+            val activeBills = remember(uiState.expenses) {
+                uiState.expenses.filterNot { it.linkedPlace.equals("SETTLEMENT", ignoreCase = true) }
+            }
+            val settledBills = remember(uiState.expenses) {
+                uiState.expenses.filter { it.linkedPlace.equals("SETTLEMENT", ignoreCase = true) }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = billsTab == "active",
+                    onClick = { billsTab = "active" },
+                    label = { Text("Active (${activeBills.size})") },
+                    modifier = Modifier.weight(1f).testTag("bills_tab_active")
+                )
+                FilterChip(
+                    selected = billsTab == "settled",
+                    onClick = { billsTab = "settled" },
+                    label = { Text("Settled (${settledBills.size})") },
+                    modifier = Modifier.weight(1f).testTag("bills_tab_settled")
+                )
+            }
+            val displayedBills = if (billsTab == "active") activeBills else settledBills
             if (uiState.expenses.isEmpty() && uiState.settlements.isEmpty()) {
                 Text(
                     text = "No bills logged yet. Add the first one.",
                     fontSize = 13.sp,
                     color = tokens.muted,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 6.dp, bottom = 16.dp)
+                    modifier = Modifier.padding(top = 10.dp, bottom = 16.dp)
                 )
             } else {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 260.dp)
+                        .heightIn(max = 280.dp)
                         .padding(top = 10.dp, bottom = 14.dp)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (uiState.settlements.isNotEmpty()) {
-                        uiState.settlements.forEach { t ->
+                    if (billsTab == "active") {
+                        if (uiState.settlements.isNotEmpty()) {
                             Text(
-                                text = "${t.fromName} → ${t.toName}: ${formatMoney(t.amount, uiState.settings.currencySymbol)}",
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = "Who owes whom",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = tokens.accentText
+                            )
+                            uiState.settlements.forEach { t ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (tokens.isSunny) tokens.softAccent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${t.fromName} → ${t.toName}",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = tokens.text
+                                            )
+                                            Text(
+                                                text = formatMoney(t.amount, uiState.settings.currencySymbol),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = tokens.muted
+                                            )
+                                        }
+                                        FilledTonalButton(
+                                            onClick = { viewModel.settleTransfer(t.fromName, t.toName, t.amount) },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                            modifier = Modifier.testTag("settle_transfer_button")
+                                        ) {
+                                            Text("Settle up", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+                            }
+                            HorizontalDivider(color = tokens.borderSubtle)
+                        } else if (activeBills.isNotEmpty()) {
+                            Text(
+                                text = "All settled up!",
+                                style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = tokens.text
+                                color = tokens.onlineDot
                             )
                         }
-                        HorizontalDivider(color = tokens.borderSubtle)
                     }
-                    uiState.expenses.forEach { exp ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(exp.title, style = MaterialTheme.typography.bodyMedium, color = tokens.text)
-                                Text(
-                                    text = "${exp.paidBy} paid ${formatMoney(exp.amount, uiState.settings.currencySymbol)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = tokens.muted
-                                )
-                            }
-                            IconButton(onClick = { viewModel.deleteExpense(exp.id) }) {
-                                Icon(
-                                    imageVector = Icons.Default.DeleteOutline,
-                                    contentDescription = "Delete expense",
-                                    tint = tokens.muted,
-                                    modifier = Modifier.size(18.dp)
-                                )
+
+                    if (displayedBills.isEmpty()) {
+                        Text(
+                            text = if (billsTab == "active") "No active bills yet." else "No settled payments yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.muted
+                        )
+                    } else {
+                        displayedBills.forEach { exp ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(exp.title, style = MaterialTheme.typography.bodyMedium, color = tokens.text)
+                                    val placeSuffix = if (exp.linkedPlace.isNotBlank() && !exp.linkedPlace.equals("SETTLEMENT", ignoreCase = true)) {
+                                        " · ${exp.linkedPlace}"
+                                    } else ""
+                                    Text(
+                                        text = "${exp.paidBy} paid ${formatMoney(exp.amount, uiState.settings.currencySymbol)}$placeSuffix",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = tokens.muted
+                                    )
+                                }
+                                IconButton(onClick = { viewModel.deleteExpense(exp.id) }) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteOutline,
+                                        contentDescription = "Delete expense",
+                                        tint = tokens.muted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1892,11 +1991,33 @@ private fun AddExpenseDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedTextField(
+                    value = place,
+                    onValueChange = { place = it },
+                    label = { Text("Place / note (optional)") },
+                    placeholder = { Text("e.g., Corner Ramen") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Text("Paid by", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     members.forEach { m -> FilterChip(selected = payer == m, onClick = { payer = m }, label = { Text(m) }) }
                 }
-                Text("Split among", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Split among (${splitSelection.size})", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = { splitSelection = members.toSet() }) {
+                            Text("All", fontSize = 12.sp)
+                        }
+                        TextButton(onClick = { splitSelection = setOf(payer) }) {
+                            Text("Only payer", fontSize = 12.sp)
+                        }
+                    }
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     members.forEach { m ->
                         val selected = m in splitSelection
@@ -1909,13 +2030,30 @@ private fun AddExpenseDialog(
                         )
                     }
                 }
+                val previewAmt = amountText.toDoubleOrNull() ?: 0.0
+                if (previewAmt > 0.0 && splitSelection.isNotEmpty()) {
+                    val share = previewAmt / splitSelection.size
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "${formatMoney(previewAmt, currency)} ÷ ${splitSelection.size} = ${formatMoney(share, currency)} each",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
             val amt = amountText.toDoubleOrNull() ?: 0.0
             Button(
-                onClick = { onSave(title, payer, amt, splitSelection.toList(), place) },
-                enabled = title.isNotBlank() && amt > 0.0
+                onClick = { onSave(title, payer, amt, splitSelection.toList(), place.trim()) },
+                enabled = title.isNotBlank() && amt > 0.0 && splitSelection.isNotEmpty()
             ) {
                 Text("Save Bill")
             }

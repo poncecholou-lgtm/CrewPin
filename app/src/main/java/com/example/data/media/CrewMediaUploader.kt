@@ -55,7 +55,8 @@ data class UploadedMediaUrls(
     val downloadUrl: String,
     val thumbUrl: String?,
     val isGif: Boolean,
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    val usedInlineFallback: Boolean = false
 )
 
 data class PendingChatUpload(
@@ -73,6 +74,20 @@ data class PendingChatUpload(
     val replyToId: String? = null,
     val replyToSender: String? = null,
     val replyToPreview: String? = null
+)
+
+data class PendingChatMessage(
+    val id: String,
+    val crewId: String,
+    val content: String,
+    val senderName: String,
+    val replyToId: String? = null,
+    val replyToSender: String? = null,
+    val replyToPreview: String? = null,
+    val statusText: String = "Waiting for connection...",
+    val errorMessage: String? = null,
+    val isFailed: Boolean = false,
+    val createdAtMs: Long = System.currentTimeMillis()
 )
 
 data class PreparedImagePayload(
@@ -349,6 +364,10 @@ object CrewMediaUploader {
             return Result.failure(err)
         }
 
+        if (!isCloudinaryConfigured()) {
+            return prepareCompactInlineFallback(payload)
+        }
+
         return uploadPreparedPayload(
             publicIdBase = "${cleanCrewId}_${folder}_${uid}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}",
             payload = payload
@@ -400,13 +419,51 @@ object CrewMediaUploader {
         if (cleanCrewId.isBlank()) {
             return Result.failure(IllegalStateException("Join or select a crew first."))
         }
-        return try {
-            val bytes = withContext(Dispatchers.IO) {
+        val safeExt = extension.trim().ifBlank { "bin" }.lowercase(Locale.ROOT)
+        val safeMime = mimeType.ifBlank { "application/octet-stream" }
+        val isAudio = safeMime.startsWith("audio/", ignoreCase = true) || safeExt in setOf("m4a", "mp4", "aac", "mp3", "ogg", "3gp")
+
+        val bytes = try {
+            withContext(Dispatchers.IO) {
                 readUriBytes(context, Uri.parse(sourceUriString))
             }
-            require(bytes.isNotEmpty()) { "Selected file is empty." }
-            val safeExt = extension.trim().ifBlank { "bin" }.lowercase(Locale.ROOT)
-            val safeMime = mimeType.ifBlank { "application/octet-stream" }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        if (bytes.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Selected file is empty."))
+        }
+
+        if (isAudio) {
+            if (isCloudinaryConfigured()) {
+                val cloudinaryRes = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val (cloudName, uploadPreset) = cloudinaryConfig()
+                        val url = uploadToCloudinary(
+                            cloudName = cloudName,
+                            uploadPreset = uploadPreset,
+                            bytes = bytes,
+                            contentType = safeMime,
+                            fileName = "${cleanCrewId}_${folder}_${uid}_${System.currentTimeMillis()}.$safeExt",
+                            resourceType = "video"
+                        )
+                        UploadedMediaUrls(
+                            downloadUrl = url,
+                            thumbUrl = null,
+                            isGif = false,
+                            sizeBytes = bytes.size.toLong()
+                        )
+                    }
+                }
+                if (cloudinaryRes.isSuccess) return cloudinaryRes
+                Log.w(TAG, "Cloudinary audio upload failed, trying inline fallback", cloudinaryRes.exceptionOrNull())
+            }
+            return prepareInlineAudioFallback(bytes, safeMime)
+        }
+
+        return try {
             val ref = Firebase.storage.reference.child(
                 "crews/$cleanCrewId/$folder/${uid}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.$safeExt"
             )
@@ -428,6 +485,36 @@ object CrewMediaUploader {
         } catch (e: Exception) {
             Result.failure(mapStorageException(e))
         }
+    }
+
+    private fun prepareInlineAudioFallback(
+        bytes: ByteArray,
+        mimeType: String
+    ): Result<UploadedMediaUrls> {
+        val maxRawBytes = 142_000
+        if (bytes.size > maxRawBytes) {
+            return Result.failure(
+                IllegalStateException("Voice note is too long to sync without cloud storage (keep under ~45s).")
+            )
+        }
+        val cleanMime = mimeType.lowercase(Locale.ROOT).takeIf { it.startsWith("audio/") } ?: "audio/mp4"
+        val encoded = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+        val dataUri = "data:$cleanMime;base64,$encoded"
+        if (dataUri.length > 195_000) {
+            return Result.failure(
+                IllegalStateException("Voice note exceeded safe sync size (keep under ~45s).")
+            )
+        }
+        Log.d(TAG, "Using inline audio fallback (${bytes.size}B, uriLen=${dataUri.length})")
+        return Result.success(
+            UploadedMediaUrls(
+                downloadUrl = dataUri,
+                thumbUrl = null,
+                isGif = false,
+                sizeBytes = bytes.size.toLong(),
+                usedInlineFallback = true
+            )
+        )
     }
 
     private suspend fun uploadPreparedPayload(
@@ -475,12 +562,64 @@ object CrewMediaUploader {
         }
     }
 
-    private fun cloudinaryConfig(): Pair<String, String> {
+    fun isCloudinaryConfigured(): Boolean {
         val cloudName = BuildConfig.CLOUDINARY_CLOUD_NAME.trim()
         val uploadPreset = BuildConfig.CLOUDINARY_UPLOAD_PRESET.trim()
         val cloudOk = cloudName.isNotBlank() && !cloudName.startsWith("YOUR_", ignoreCase = true)
         val presetOk = uploadPreset.isNotBlank() && !uploadPreset.startsWith("YOUR_", ignoreCase = true)
-        if (!cloudOk || !presetOk) {
+        return cloudOk && presetOk
+    }
+
+    private suspend fun prepareCompactInlineFallback(
+        payload: PreparedImagePayload
+    ): Result<UploadedMediaUrls> = withContext(Dispatchers.IO) {
+        runCatching {
+            val sourceBytes = payload.thumbBytes ?: payload.fullBytes
+            val maxRawBytes = 42_000
+            val jpegBytes = if (!payload.isGif && sourceBytes.size <= maxRawBytes) {
+                sourceBytes
+            } else {
+                val decoded = decodeSampledBitmap(payload.fullBytes, 480)
+                    ?: decodeSampledBitmap(sourceBytes, 480)
+                    ?: error("Could not create compact preview image.")
+                try {
+                    val attempts = listOf(
+                        380 to 68,
+                        340 to 56,
+                        300 to 44,
+                        260 to 36,
+                        220 to 28,
+                        180 to 24
+                    )
+                    var best: ByteArray = compressScaledBitmap(decoded, 180, 22)
+                    for ((side, quality) in attempts) {
+                        val candidate = compressScaledBitmap(decoded, side, quality)
+                        best = candidate
+                        if (candidate.size <= maxRawBytes) break
+                    }
+                    best
+                } finally {
+                    decoded.recycle()
+                }
+            }
+            val encoded = android.util.Base64.encodeToString(jpegBytes, android.util.Base64.NO_WRAP)
+            val dataUri = "data:image/jpeg;base64,$encoded"
+            require(dataUri.length <= 84_000) { "Compact preview exceeded safe sync size." }
+            Log.d(TAG, "Using compact inline JPEG fallback (${jpegBytes.size}B, uriLen=${dataUri.length}) because Cloudinary is unset")
+            UploadedMediaUrls(
+                downloadUrl = dataUri,
+                thumbUrl = dataUri,
+                isGif = false,
+                sizeBytes = jpegBytes.size.toLong(),
+                usedInlineFallback = true
+            )
+        }
+    }
+
+    private fun cloudinaryConfig(): Pair<String, String> {
+        val cloudName = BuildConfig.CLOUDINARY_CLOUD_NAME.trim()
+        val uploadPreset = BuildConfig.CLOUDINARY_UPLOAD_PRESET.trim()
+        if (!isCloudinaryConfigured()) {
             throw IllegalStateException(
                 "Cloudinary is not set up. Add CLOUDINARY_CLOUD_NAME and CLOUDINARY_UPLOAD_PRESET to .env or app secrets, then rebuild."
             )
@@ -493,7 +632,8 @@ object CrewMediaUploader {
         uploadPreset: String,
         bytes: ByteArray,
         contentType: String,
-        fileName: String
+        fileName: String,
+        resourceType: String = "image"
     ): String {
         val multipart = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
@@ -505,7 +645,7 @@ object CrewMediaUploader {
             )
             .build()
         val request = Request.Builder()
-            .url("https://api.cloudinary.com/v1_1/$cloudName/image/upload")
+            .url("https://api.cloudinary.com/v1_1/$cloudName/$resourceType/upload")
             .header("Accept", "application/json")
             .post(multipart)
             .build()

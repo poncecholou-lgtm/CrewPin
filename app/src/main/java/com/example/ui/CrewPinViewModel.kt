@@ -8,6 +8,7 @@ import com.example.data.firebase.unwrapFirestoreError
 import com.example.data.local.*
 import com.example.data.media.ChatMediaType
 import com.example.data.media.CrewMediaUploader
+import com.example.data.media.PendingChatMessage
 import com.example.data.media.PendingChatUpload
 import com.example.data.media.encodeChatMedia
 import com.example.data.media.isGifMediaHint
@@ -186,6 +187,45 @@ data class CrewPinUiState(
     val unlockedCapsuleCount: Int
         get() = capsules.count { !it.opened && System.currentTimeMillis() >= it.unlockAtMs }
 
+    val isActiveCrewMuted: Boolean
+        get() {
+            val crewId = activeCrew?.id ?: return false
+            return com.example.data.prefs.parseMutedCrewIds(settings.mutedCrewIdsCsv).contains(crewId)
+        }
+
+    val unreadChatCount: Int
+        get() {
+            val crewId = activeCrew?.id ?: return 0
+            val lastRead = com.example.data.prefs.parseCrewTimestampMap(settings.lastReadChatMsByCrewCsv)[crewId] ?: 0L
+            val timestamps = chatMessages
+                .filter {
+                    !it.refLabel.startsWith("STATUS:") &&
+                        !it.refLabel.startsWith("NOTE:") &&
+                        it.userId.isNotBlank() &&
+                        it.userId != currentUserId &&
+                        !isHiddenMember(it.userId)
+                }
+                .map { it.createdAtMs }
+            return com.example.data.prefs.countUnreadAfterWatermark(timestamps, lastRead)
+        }
+
+    val unreadMapCount: Int
+        get() {
+            val crewId = activeCrew?.id ?: return 0
+            val lastSeen = com.example.data.prefs.parseCrewTimestampMap(settings.lastSeenMapMsByCrewCsv)[crewId] ?: 0L
+            val timestamps = pings
+                .filter {
+                    it.userId.isNotBlank() &&
+                        it.userId != currentUserId &&
+                        !isHiddenMember(it.userId)
+                }
+                .map { it.createdAtMs }
+            return com.example.data.prefs.countUnreadAfterWatermark(timestamps, lastSeen)
+        }
+
+    val unsettledBillsCount: Int
+        get() = settlements.size
+
     val isCrewOwner: Boolean
         get() = activeCrew?.ownerId == currentUserId
 
@@ -324,6 +364,16 @@ data class ActiveAudioMeta(
     val artworkUrl: String? = null
 )
 
+data class YouTubeEmbedUiState(
+    val trackId: String? = null,
+    val videoId: String? = null,
+    val title: String = "",
+    val artist: String = "",
+    val isVisible: Boolean = false,
+    val isPlaying: Boolean = false,
+    val errorMessage: String? = null
+)
+
 data class SpotifyAuthUiState(
     val isConfigured: Boolean = false,
     val isConnected: Boolean = false,
@@ -415,6 +465,9 @@ class CrewPinViewModel(
     private val _activeAudioMeta = MutableStateFlow<ActiveAudioMeta?>(null)
     val activeAudioMeta: StateFlow<ActiveAudioMeta?> = _activeAudioMeta.asStateFlow()
 
+    private val _youTubeEmbedState = MutableStateFlow(YouTubeEmbedUiState())
+    val youTubeEmbedState: StateFlow<YouTubeEmbedUiState> = _youTubeEmbedState.asStateFlow()
+
     private val _spotifyAuthState = MutableStateFlow(
         SpotifyAuthUiState(
             isConfigured = spotifyAuthService.isConfigured(),
@@ -446,6 +499,12 @@ class CrewPinViewModel(
     private val _pendingChatUploads = MutableStateFlow<List<PendingChatUpload>>(emptyList())
     val pendingChatUploads: StateFlow<List<PendingChatUpload>> = _pendingChatUploads.asStateFlow()
 
+    private val _pendingChatMessages = MutableStateFlow<List<PendingChatMessage>>(emptyList())
+    val pendingChatMessages: StateFlow<List<PendingChatMessage>> = _pendingChatMessages.asStateFlow()
+
+    private var isAppOnline: Boolean = true
+    private var wasPreviouslyOffline: Boolean = false
+
     private val _profileSetupCompletedOnce = MutableStateFlow(false)
 
     private var spotifyTokenSession: SpotifyTokenSession = SpotifyTokenSession("", "", 0L)
@@ -457,6 +516,7 @@ class CrewPinViewModel(
     private var spotifyBackoffDelayMs: Long = 20_000L
     private var spotifyPausedDueToAccessDenied: Boolean = false
     private var isAppForeground: Boolean = true
+    private var activeRoute: String = "crew_chat"
     private var spotifyPollJob: Job? = null
 
     private var appContext: Context? = null
@@ -665,7 +725,11 @@ class CrewPinViewModel(
             themePicked = ax.themePicked || (profile?.themePicked == true),
             streakCount = ax.streakCount,
             lastCheckInDay = ax.lastCheckInDay,
-            bingoCheckedCsv = ax.bingoCheckedCsv
+            bingoCheckedCsv = ax.bingoCheckedCsv,
+            lastReadChatMsByCrewCsv = ax.lastReadChatMsByCrewCsv,
+            lastSeenMapMsByCrewCsv = ax.lastSeenMapMsByCrewCsv,
+            lastSeenBillsMsByCrewCsv = ax.lastSeenBillsMsByCrewCsv,
+            mutedCrewIdsCsv = ax.mutedCrewIdsCsv
         )
         val requiresSetup = !isGuestMode && !meta.bootstrapping && !dir.setupDone &&
             (profile == null || profile.username.isBlank())
@@ -775,12 +839,14 @@ class CrewPinViewModel(
                     return@collect
                 }
                 val myMuted = state.myMutedUids
+                val crewMuted = state.isActiveCrewMuted
+                val suppressInChat = isAppForeground && activeRoute == "crew_chat"
                 list.forEach { msg ->
                     if (seenMessageIds.add(msg.id)) {
                         val isRealChat = !msg.refLabel.startsWith("STATUS:") && !msg.refLabel.startsWith("NOTE:")
                         val isFromOther = msg.userId.isNotBlank() && msg.userId != currentUserId
                         val isAllowed = msg.userId !in myMuted && !state.isHiddenMember(msg.userId)
-                        if (isRealChat && isFromOther && isAllowed && !isAppForeground) {
+                        if (isRealChat && isFromOther && isAllowed && !crewMuted && !suppressInChat && !isAppForeground) {
                             val preview = if (msg.refLabel.startsWith("MEDIA:")) "Sent an attachment" else msg.content
                             com.example.notifications.CrewNotificationHelper.notifyNewMessage(
                                 context = ctx,
@@ -809,11 +875,13 @@ class CrewPinViewModel(
                     return@collect
                 }
                 val myMuted = state.myMutedUids
+                val crewMuted = state.isActiveCrewMuted
+                val suppressInMap = isAppForeground && activeRoute == "crew_map"
                 list.forEach { ping ->
                     if (seenPingIds.add(ping.id)) {
                         val isFromOther = ping.userId.isNotBlank() && ping.userId != currentUserId
                         val isAllowed = ping.userId !in myMuted && !state.isHiddenMember(ping.userId)
-                        if (isFromOther && isAllowed && !isAppForeground) {
+                        if (isFromOther && isAllowed && !crewMuted && !suppressInMap && !isAppForeground) {
                             val label = when (ping.pingKind) {
                                 PingKind.HOME_SAFE -> "Home safe"
                                 PingKind.COME_THROUGH -> "Come through"
@@ -879,7 +947,11 @@ class CrewPinViewModel(
                         themePicked = prefs.themePicked,
                         streakCount = prefs.streakCount,
                         lastCheckInDay = prefs.lastCheckInDay,
-                        bingoCheckedCsv = prefs.bingoCheckedCsv
+                        bingoCheckedCsv = prefs.bingoCheckedCsv,
+                        lastReadChatMsByCrewCsv = prefs.lastReadChatMsByCrewCsv,
+                        lastSeenMapMsByCrewCsv = prefs.lastSeenMapMsByCrewCsv,
+                        lastSeenBillsMsByCrewCsv = prefs.lastSeenBillsMsByCrewCsv,
+                        mutedCrewIdsCsv = prefs.mutedCrewIdsCsv
                     )
                     if (_chartHitsState.value.hits.isEmpty() && !_chartHitsState.value.isLoading) {
                         _chartHitsState.update { it.copy(regionCode = prefs.preferredHitsRegion) }
@@ -1379,6 +1451,7 @@ class CrewPinViewModel(
 
     private fun streamTrackForced(track: JamTrackEntity, context: Context? = null) {
         if (context != null) appContext = context.applicationContext
+        stopYouTubeInApp()
         val ctx = context ?: appContext
         val key = trackCacheKey(track.title, track.artist)
         val localUri = _localAudioUriCache.value[key]
@@ -1535,7 +1608,112 @@ class CrewPinViewModel(
         }
     }
 
+    fun playYouTubeInApp(track: JamTrackEntity) {
+        val videoId = CrewShareHelper.extractYouTubeVideoId(track.linkUrl)
+        if (videoId == null) {
+            snackbarFlow.value = "No direct YouTube video link on this track — tap YouTube to search."
+            return
+        }
+        audioPlayer.stop()
+        _activeAudioMeta.value = ActiveAudioMeta(track.title, track.artist, _trackMediaCache.value[trackCacheKey(track.title, track.artist)]?.artworkUrl)
+        _youTubeEmbedState.value = YouTubeEmbedUiState(
+            trackId = track.id,
+            videoId = videoId,
+            title = track.title,
+            artist = track.artist,
+            isVisible = true,
+            isPlaying = true,
+            errorMessage = null
+        )
+        playJamTrack(track.id)
+    }
+
+    fun stopYouTubeInApp() {
+        val cur = _youTubeEmbedState.value
+        if (cur.isVisible || cur.videoId != null) {
+            _youTubeEmbedState.value = YouTubeEmbedUiState()
+        }
+    }
+
+    fun setYouTubePlaying(isPlaying: Boolean) {
+        _youTubeEmbedState.update { it.copy(isPlaying = isPlaying) }
+    }
+
+    fun onYouTubeError(message: String) {
+        _youTubeEmbedState.update { it.copy(isPlaying = false, errorMessage = message) }
+    }
+
+    fun onYouTubeEnded(context: Context? = null) {
+        if (context != null) appContext = context.applicationContext
+        val live = _liveStreamState.value
+        val tracks = uiState.value.jamTracks
+        if (live.autoPlayQueue && tracks.size > 1) {
+            val currentId = _youTubeEmbedState.value.trackId ?: uiState.value.nowPlaying?.id
+            val idx = tracks.indexOfFirst { it.id == currentId }
+            val next = if (idx >= 0) tracks[(idx + 1) % tracks.size] else tracks.first()
+            if (CrewShareHelper.extractYouTubeVideoId(next.linkUrl) != null) {
+                playYouTubeInApp(next)
+            } else {
+                stopYouTubeInApp()
+                playJamTrack(next.id)
+                if (live.tunedInLive) streamTrackForced(next, context ?: appContext)
+            }
+        } else {
+            _youTubeEmbedState.update { it.copy(isPlaying = false) }
+        }
+    }
+
+    fun setActiveRoute(route: String) {
+        activeRoute = route
+        when (route) {
+            "crew_chat" -> markActiveCrewChatRead()
+            "crew_map" -> markActiveCrewMapSeen()
+        }
+    }
+
+    fun markActiveCrewChatRead() {
+        val crewId = uiState.value.activeCrew?.id ?: return
+        val maxTs = uiState.value.chatMessages
+            .filter { !it.refLabel.startsWith("STATUS:") && !it.refLabel.startsWith("NOTE:") }
+            .maxOfOrNull { it.createdAtMs }
+            ?: System.currentTimeMillis()
+        val nowTs = maxOf(maxTs, System.currentTimeMillis())
+        val repo = prefsRepo ?: return
+        viewModelScope.launch { repo.markCrewChatRead(crewId, nowTs) }
+    }
+
+    fun markActiveCrewMapSeen() {
+        val crewId = uiState.value.activeCrew?.id ?: return
+        val maxTs = uiState.value.pings.maxOfOrNull { it.createdAtMs } ?: System.currentTimeMillis()
+        val nowTs = maxOf(maxTs, System.currentTimeMillis())
+        val repo = prefsRepo ?: return
+        viewModelScope.launch { repo.markCrewMapSeen(crewId, nowTs) }
+    }
+
+    fun markActiveCrewBillsSeen() {
+        val crewId = uiState.value.activeCrew?.id ?: return
+        val maxTs = uiState.value.expenses.maxOfOrNull { it.createdAtMs } ?: System.currentTimeMillis()
+        val nowTs = maxOf(maxTs, System.currentTimeMillis())
+        val repo = prefsRepo ?: return
+        viewModelScope.launch { repo.markCrewBillsSeen(crewId, nowTs) }
+    }
+
+    fun toggleActiveCrewMuted() {
+        val crewId = uiState.value.activeCrew?.id ?: return
+        val crewName = uiState.value.settings.crewName
+        val repo = prefsRepo ?: return
+        viewModelScope.launch {
+            val muted = repo.toggleCrewMuted(crewId)
+            snackbarFlow.value = if (muted) {
+                "Muted notifications for $crewName"
+            } else {
+                "Unmuted notifications for $crewName"
+            }
+        }
+    }
+
     fun toggleSearchResultPreview(result: MusicSearchResult) {
+        stopYouTubeInApp()
         val url = result.previewUrl
         if (url.isNullOrBlank()) {
             snackbarFlow.value = "No 30s audio preview for this song — tap Spotify or YouTube!"
@@ -1551,6 +1729,7 @@ class CrewPinViewModel(
             snackbarFlow.value = "No 30s audio preview for this hit — tap Spotify or YouTube!"
             return
         }
+        stopYouTubeInApp()
         _activeAudioMeta.value = ActiveAudioMeta(hit.track.title, hit.track.artist, hit.track.artworkUrl)
         audioPlayer.playPreview("hit_${hit.track.id}", url)
     }
@@ -1561,6 +1740,7 @@ class CrewPinViewModel(
             stopAudioPreview()
             return
         }
+        stopYouTubeInApp()
         val directUrl = track.previewUrl
         if (!directUrl.isNullOrBlank()) {
             _activeAudioMeta.value = ActiveAudioMeta(track.title, track.artist, track.artworkUrl)
@@ -2854,6 +3034,9 @@ class CrewPinViewModel(
             }
             finalPhotoUrl = uploaded.downloadUrl
             finalThumbUrl = if (uploaded.isGif) null else uploaded.thumbUrl
+            if (uploaded.usedInlineFallback) {
+                snackbarFlow.value = "Saved compact preview (set Cloudinary secrets for HD)"
+            }
         }
 
         val res = repo.addMemory(
@@ -3000,6 +3183,7 @@ class CrewPinViewModel(
             ?: return Result.failure(IllegalStateException("Join or create a crew first."))
         val repo = repository ?: return Result.failure(IllegalStateException("Repository unavailable."))
 
+        var usedInlineFallback = false
         when (modeKind) {
             "STICKER" -> {
                 finalBackstory = "[MEME_STICKER:${stickerEmoji.trim()}|${stickerTag.trim()}|${caption.trim()}]"
@@ -3014,6 +3198,7 @@ class CrewPinViewModel(
                         sourceUriString = src,
                         isGifHint = isGifMediaHint(src)
                     ).getOrElse { return Result.failure(it) }
+                    usedInlineFallback = uploaded.usedInlineFallback
                     if (uploaded.isGif) {
                         finalThumbUrl = null
                         finalBackstory = "[MEME_GIF:${uploaded.downloadUrl}|${caption.trim()}]"
@@ -3033,6 +3218,7 @@ class CrewPinViewModel(
                         sourceUriString = src,
                         isGifHint = true
                     ).getOrElse { return Result.failure(it) }
+                    usedInlineFallback = uploaded.usedInlineFallback
                     finalThumbUrl = null
                     finalBackstory = "[MEME_GIF:${uploaded.downloadUrl}|${caption.trim()}]"
                 } else if (!externalGifUrl.isNullOrBlank()) {
@@ -3045,7 +3231,11 @@ class CrewPinViewModel(
 
         val res = repo.addJoke(crewId, title, finalBackstory, startedBy, finalThumbUrl)
         return res.map {
-            snackbarFlow.value = "Inside joke added"
+            snackbarFlow.value = if (usedInlineFallback) {
+                "Inside joke added (compact synced photo — set Cloudinary for HD)"
+            } else {
+                "Inside joke added"
+            }
         }.onFailure { err ->
             errorFlow.value = err.message
         }
@@ -3113,6 +3303,7 @@ class CrewPinViewModel(
             ?: return Result.failure(IllegalStateException("Join or create a crew first."))
         val repo = repository ?: return Result.failure(IllegalStateException("Repository unavailable."))
 
+        var usedInlineFallback = false
         if (finalPhotoUrl != null && !finalPhotoUrl.startsWith("https://")) {
             val uploaded = CrewMediaUploader.uploadCrewImage(
                 context = context,
@@ -3121,13 +3312,18 @@ class CrewPinViewModel(
                 sourceUriString = finalPhotoUrl,
                 isGifHint = isGifMediaHint(finalPhotoUrl)
             ).getOrElse { return Result.failure(it) }
+            usedInlineFallback = uploaded.usedInlineFallback
             finalPhotoUrl = uploaded.downloadUrl
             finalThumbUrl = if (uploaded.isGif) null else uploaded.thumbUrl
         }
 
         val res = repo.addCapsule(crewId, title, message, finalPhotoUrl, finalThumbUrl, s.myName, unlockAtMs)
         return res.map {
-            snackbarFlow.value = "Time capsule sealed!"
+            snackbarFlow.value = if (usedInlineFallback) {
+                "Time capsule sealed! (compact synced photo — set Cloudinary for HD)"
+            } else {
+                "Time capsule sealed!"
+            }
         }.onFailure { err ->
             errorFlow.value = err.message
         }
@@ -3310,6 +3506,22 @@ class CrewPinViewModel(
     }
 
     // ---- Chat & Expenses ----
+    fun setAppOnline(online: Boolean, context: Context) {
+        isAppOnline = online
+        if (!online) {
+            wasPreviouslyOffline = true
+            return
+        }
+        if (wasPreviouslyOffline) {
+            wasPreviouslyOffline = false
+            val hasPending = _pendingChatMessages.value.isNotEmpty() ||
+                _pendingChatUploads.value.any { !it.errorMessage.isNullOrBlank() }
+            if (hasPending) {
+                retryAllPendingSends(context.applicationContext)
+            }
+        }
+    }
+
     fun sendChat(
         content: String,
         senderName: String,
@@ -3333,19 +3545,79 @@ class CrewPinViewModel(
         }
         val crewId = activeCrewIdOrWarn() ?: return
         val repo = repository ?: return
+        val pendingId = "pmsg_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(6)}"
+        val queued = PendingChatMessage(
+            id = pendingId,
+            crewId = crewId,
+            content = content,
+            senderName = sender,
+            replyToId = replyToId,
+            replyToSender = replyToSender,
+            replyToPreview = replyToPreview,
+            statusText = if (isAppOnline) "Sending..." else "Waiting for connection...",
+            isFailed = false
+        )
+        if (!isAppOnline) {
+            _pendingChatMessages.update { it + queued }
+            snackbarFlow.value = "Queued offline — will send when back online"
+            return
+        }
+        _pendingChatMessages.update { it + queued }
+        dispatchPendingChatMessage(repo, queued)
+    }
+
+    private fun dispatchPendingChatMessage(repo: com.example.data.repository.CrewPinRepository, msg: PendingChatMessage) {
         viewModelScope.launch {
-            reportResult(
-                repo.postChatMessage(
-                    crewId = crewId,
-                    senderName = sender,
-                    senderEmoji = emojiForMember(sender),
-                    content = content,
-                    kind = ChatKind.TEXT,
-                    replyToId = replyToId,
-                    replyToSender = replyToSender,
-                    replyToPreview = replyToPreview
-                )
+            val res = repo.postChatMessage(
+                crewId = msg.crewId,
+                senderName = msg.senderName,
+                senderEmoji = emojiForMember(msg.senderName),
+                content = msg.content,
+                kind = ChatKind.TEXT,
+                replyToId = msg.replyToId,
+                replyToSender = msg.replyToSender,
+                replyToPreview = msg.replyToPreview
             )
+            res.onSuccess {
+                _pendingChatMessages.update { list -> list.filterNot { it.id == msg.id } }
+            }.onFailure { err ->
+                val detail = err.message ?: "Failed to send"
+                _pendingChatMessages.update { list ->
+                    list.map {
+                        if (it.id == msg.id) it.copy(
+                            statusText = if (isAppOnline) "Failed to send · Tap to retry" else "Waiting for connection...",
+                            errorMessage = detail,
+                            isFailed = true
+                        ) else it
+                    }
+                }
+            }
+        }
+    }
+
+    fun retryPendingChatMessage(messageId: String) {
+        val pending = _pendingChatMessages.value.firstOrNull { it.id == messageId } ?: return
+        val repo = repository ?: return
+        val updated = pending.copy(statusText = "Retrying...", errorMessage = null, isFailed = false)
+        _pendingChatMessages.update { list -> list.map { if (it.id == messageId) updated else it } }
+        dispatchPendingChatMessage(repo, updated)
+    }
+
+    fun dismissPendingChatMessage(messageId: String) {
+        _pendingChatMessages.update { list -> list.filterNot { it.id == messageId } }
+    }
+
+    fun retryAllPendingSends(context: Context) {
+        val failedMessages = _pendingChatMessages.value.toList()
+        val failedUploads = _pendingChatUploads.value.filter { !it.errorMessage.isNullOrBlank() }
+        if (failedMessages.isEmpty() && failedUploads.isEmpty()) return
+        val repo = repository
+        if (repo != null) {
+            failedMessages.forEach { msg -> retryPendingChatMessage(msg.id) }
+        }
+        failedUploads.forEach { upload -> retryPendingChatUpload(context.applicationContext, upload.id) }
+        if (failedMessages.isNotEmpty() || failedUploads.isNotEmpty()) {
+            snackbarFlow.value = "Back online — retrying ${failedMessages.size + failedUploads.size} pending item(s)"
         }
     }
 
@@ -3514,6 +3786,13 @@ class CrewPinViewModel(
                 )
                 postRes.onSuccess {
                     _pendingChatUploads.update { list -> list.filterNot { it.id == uploadId } }
+                    if (uploaded.usedInlineFallback) {
+                        snackbarFlow.value = if (type == ChatMediaType.VOICE) {
+                            "Voice message sent (synced directly)"
+                        } else {
+                            "Sent compact preview (set Cloudinary secrets for HD)"
+                        }
+                    }
                 }.onFailure { err ->
                     val msg = err.message ?: "Failed to save message"
                     _pendingChatUploads.update { list ->
@@ -3700,6 +3979,43 @@ class CrewPinViewModel(
                     currencySymbol = uiState.value.settings.currencySymbol
                 ),
                 "Logged expense for ${title.trim()}"
+            )
+        }
+    }
+
+    fun settleTransfer(fromName: String, toName: String, amount: Double) {
+        val cleanFrom = fromName.trim()
+        val cleanTo = toName.trim()
+        if (cleanFrom.isBlank() || cleanTo.isBlank() || amount <= 0.0) return
+        val title = "Settled up with $cleanTo"
+        guestStore?.let {
+            it.addExpense(
+                title = title,
+                paidBy = cleanFrom,
+                paidByEmoji = emojiForMember(cleanFrom),
+                amount = amount,
+                splitAmong = listOf(cleanTo),
+                linkedPlace = "SETTLEMENT",
+                currencySymbol = uiState.value.settings.currencySymbol
+            )
+            snackbarFlow.value = "Marked $cleanFrom → $cleanTo settled!"
+            return
+        }
+        val crewId = activeCrewIdOrWarn() ?: return
+        val repo = repository ?: return
+        viewModelScope.launch {
+            reportResult(
+                repo.addExpense(
+                    crewId = crewId,
+                    title = title,
+                    paidBy = cleanFrom,
+                    paidByEmoji = emojiForMember(cleanFrom),
+                    amount = amount,
+                    splitAmong = listOf(cleanTo),
+                    linkedPlace = "SETTLEMENT",
+                    currencySymbol = uiState.value.settings.currencySymbol
+                ),
+                "Marked $cleanFrom → $cleanTo settled!"
             )
         }
     }
@@ -4103,7 +4419,11 @@ class CrewPinViewModel(
         val themePicked: Boolean = false,
         val streakCount: Int = 0,
         val lastCheckInDay: String = "",
-        val bingoCheckedCsv: String = ""
+        val bingoCheckedCsv: String = "",
+        val lastReadChatMsByCrewCsv: String = "",
+        val lastSeenMapMsByCrewCsv: String = "",
+        val lastSeenBillsMsByCrewCsv: String = "",
+        val mutedCrewIdsCsv: String = ""
     )
 
     private data class LocalPrefsSlice(

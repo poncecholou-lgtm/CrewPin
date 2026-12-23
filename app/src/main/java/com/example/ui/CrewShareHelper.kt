@@ -103,6 +103,44 @@ object CrewShareHelper {
         return "https://music.youtube.com/search?q=${encodeUrlParam(query)}"
     }
 
+    private val YOUTUBE_ID_REGEX = Regex("""^[A-Za-z0-9_-]{11}$""")
+
+    fun extractYouTubeVideoId(url: String?): String? {
+        val raw = url?.trim().orEmpty()
+        if (raw.isBlank()) return null
+        if (YOUTUBE_ID_REGEX.matches(raw)) return raw
+        val normalized = if (raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true)) {
+            raw
+        } else {
+            "https://$raw"
+        }
+        val uri = runCatching { java.net.URI(normalized) }.getOrNull() ?: return null
+        val host = uri.host?.lowercase(Locale.ROOT)?.removePrefix("www.")?.removePrefix("m.") ?: return null
+        val path = uri.path.orEmpty()
+        val candidate = when {
+            host == "youtu.be" -> path.trim('/').substringBefore('/').takeIf { it.isNotBlank() }
+            host == "youtube.com" || host == "music.youtube.com" || host == "youtube-nocookie.com" -> {
+                val queryId = uri.rawQuery
+                    ?.split('&')
+                    ?.mapNotNull { pair ->
+                        val idx = pair.indexOf('=')
+                        if (idx > 0) pair.substring(0, idx) to pair.substring(idx + 1) else null
+                    }
+                    ?.firstOrNull { it.first == "v" }
+                    ?.second
+                when {
+                    !queryId.isNullOrBlank() -> queryId
+                    path.startsWith("/shorts/") -> path.removePrefix("/shorts/").substringBefore('/')
+                    path.startsWith("/embed/") -> path.removePrefix("/embed/").substringBefore('/')
+                    path.startsWith("/live/") -> path.removePrefix("/live/").substringBefore('/')
+                    else -> null
+                }
+            }
+            else -> null
+        }?.trim()
+        return candidate?.takeIf { YOUTUBE_ID_REGEX.matches(it) }
+    }
+
     fun youtubeTrailerLink(movieTitle: String): String =
         "https://www.youtube.com/results?search_query=${encodeUrlParam("$movieTitle official trailer")}"
 
@@ -211,6 +249,24 @@ object CrewShareHelper {
                 "https://maps.google.com/?q=$lat,$lng"
             } else {
                 "https://maps.google.com/?q=${Uri.encode(label)}"
+            }
+            openExternalUrl(context, webUrl)
+        }
+    }
+
+    fun openDirections(context: Context, lat: Double?, lng: Double?, label: String) {
+        val navUri = if (lat != null && lng != null) {
+            Uri.parse("google.navigation:q=$lat,$lng")
+        } else {
+            Uri.parse("google.navigation:q=${Uri.encode(label)}")
+        }
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, navUri))
+        }.onFailure {
+            val webUrl = if (lat != null && lng != null) {
+                "https://www.google.com/maps/dir/?api=1&destination=$lat,$lng"
+            } else {
+                "https://www.google.com/maps/dir/?api=1&destination=${Uri.encode(label)}"
             }
             openExternalUrl(context, webUrl)
         }

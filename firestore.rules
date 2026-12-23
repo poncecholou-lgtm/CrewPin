@@ -208,8 +208,8 @@ service cloud.firestore {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
         data.story is string && data.story.size() <= 1000 &&
-        (!('photoUri' in data) || (data.photoUri is string && data.photoUri.size() <= 800)) &&
-        (!('thumbUri' in data) || (data.thumbUri is string && data.thumbUri.size() <= 800)) &&
+        (!('photoUri' in data) || (data.photoUri is string && data.photoUri.size() <= 90000)) &&
+        (!('thumbUri' in data) || (data.thumbUri is string && data.thumbUri.size() <= 90000)) &&
         data.locationLabel is string && data.locationLabel.size() <= 100 &&
         data.tag is string && data.tag.size() >= 1 && data.tag.size() <= 40 &&
         data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 50 &&
@@ -234,8 +234,8 @@ service cloud.firestore {
     function isValidJoke(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
-        data.backstory is string && data.backstory.size() <= 1200 &&
-        (!('thumbUri' in data) || (data.thumbUri is string && data.thumbUri.size() <= 800)) &&
+        data.backstory is string && data.backstory.size() <= 90000 &&
+        (!('thumbUri' in data) || (data.thumbUri is string && data.thumbUri.size() <= 90000)) &&
         data.startedBy is string && data.startedBy.size() >= 1 && data.startedBy.size() <= 50 &&
         data.useCount is int && data.useCount >= 1 && data.useCount <= 1000000 &&
         isValidTimestamp(data.createdAt) &&
@@ -246,8 +246,8 @@ service cloud.firestore {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
         data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
-        (!('photoUri' in data) || (data.photoUri is string && data.photoUri.size() <= 800)) &&
-        (!('thumbUri' in data) || (data.thumbUri is string && data.thumbUri.size() <= 800)) &&
+        (!('photoUri' in data) || (data.photoUri is string && data.photoUri.size() <= 90000)) &&
+        (!('thumbUri' in data) || (data.thumbUri is string && data.thumbUri.size() <= 90000)) &&
         data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 50 &&
         data.unlockAtMs is int &&
         data.opened is bool &&
@@ -309,10 +309,10 @@ service cloud.firestore {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
         data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 50 &&
         data.senderEmoji is string && data.senderEmoji.size() >= 1 && data.senderEmoji.size() <= 12 &&
-        data.content is string && data.content.size() >= 1 && data.content.size() <= 1500 &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 200000 &&
         data.kind in ['TEXT', 'HOME_SAFE', 'COME_THROUGH', 'MEMORY', 'JAM', 'MOVIE', 'EXPENSE'] &&
         data.refLabel is string && data.refLabel.size() <= 60 &&
-        (!('thumbUri' in data) || (data.thumbUri is string && data.thumbUri.size() <= 800)) &&
+        (!('thumbUri' in data) || (data.thumbUri is string && data.thumbUri.size() <= 90000)) &&
         (!('replyToId' in data) || (data.replyToId is string && data.replyToId.size() <= 128)) &&
         (!('replyToSender' in data) || (data.replyToSender is string && data.replyToSender.size() <= 50)) &&
         (!('replyToPreview' in data) || (data.replyToPreview is string && data.replyToPreview.size() <= 140)) &&

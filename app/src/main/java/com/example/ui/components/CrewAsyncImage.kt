@@ -110,7 +110,24 @@ fun CrewAsyncImage(
         }
     }
 
-    if (isMissingLocalFile) {
+    val decodedDataBytes = remember(activeUri) {
+        if (activeUri.startsWith("data:image/", ignoreCase = true)) {
+            val commaIdx = activeUri.indexOf(',')
+            if (commaIdx > 0) {
+                val base64Part = activeUri.substring(commaIdx + 1).trim()
+                runCatching {
+                    android.util.Base64.decode(base64Part, android.util.Base64.DEFAULT)
+                }.getOrNull()
+            } else {
+                null
+            }
+        } else {
+            null
+        }
+    }
+
+    val isBrokenDataUri = activeUri.startsWith("data:image/", ignoreCase = true) && decodedDataBytes == null
+    if (isMissingLocalFile || isBrokenDataUri) {
         if (canFallBackFromThumb) {
             LaunchedEffect(activeUri, retryTrigger) { fellBackFromThumb = true }
             Box(modifier = containerModifier) {
@@ -120,7 +137,7 @@ fun CrewAsyncImage(
         }
         Log.w(
             TAG,
-            "Broken/unreadable media uri='$activeUri' isLocal=${isDeviceLocalUri(activeUri)} hasTokenUrl=${isValidFirebaseDownloadUrl(activeUri)} desc='$contentDescription'"
+            "Broken/unreadable media uri='${activeUri.take(120)}' isLocal=${isDeviceLocalUri(activeUri)} hasTokenUrl=${isValidFirebaseDownloadUrl(activeUri)} desc='$contentDescription'"
         )
         CrewImageErrorState(
             modifier = containerModifier,
@@ -136,9 +153,10 @@ fun CrewAsyncImage(
         return
     }
 
-    val imageRequest = remember(activeUri, retryTrigger, context) {
+    val requestData: Any = decodedDataBytes ?: activeUri
+    val imageRequest = remember(requestData, activeUri, retryTrigger, context) {
         ImageRequest.Builder(context)
-            .data(activeUri)
+            .data(requestData)
             .crossfade(true)
             .apply {
                 if (retryTrigger > 0) {

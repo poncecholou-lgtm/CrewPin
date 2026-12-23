@@ -113,8 +113,42 @@ data class CrewSettings(
     val themePicked: Boolean = false,
     val streakCount: Int = 0,
     val lastCheckInDay: String = "",
-    val bingoCheckedCsv: String = ""
+    val bingoCheckedCsv: String = "",
+    val lastReadChatMsByCrewCsv: String = "",
+    val lastSeenMapMsByCrewCsv: String = "",
+    val lastSeenBillsMsByCrewCsv: String = "",
+    val mutedCrewIdsCsv: String = ""
 )
+
+fun parseCrewTimestampMap(csv: String): Map<String, Long> {
+    if (csv.isBlank()) return emptyMap()
+    val out = linkedMapOf<String, Long>()
+    csv.split(';').forEach { entry ->
+        val sep = entry.indexOf('=')
+        if (sep > 0 && sep < entry.lastIndex) {
+            val key = entry.substring(0, sep).trim()
+            val value = entry.substring(sep + 1).trim().toLongOrNull()
+            if (key.isNotBlank() && value != null && value >= 0L) {
+                out[key] = value
+            }
+        }
+    }
+    return out
+}
+
+fun formatCrewTimestampMap(map: Map<String, Long>): String =
+    map.entries
+        .filter { it.key.isNotBlank() && it.value >= 0L }
+        .joinToString(";") { "${it.key}=${it.value}" }
+
+fun parseMutedCrewIds(csv: String): Set<String> =
+    csv.split(',').map { it.trim() }.filter { it.isNotBlank() }.toSet()
+
+fun formatMutedCrewIds(ids: Set<String>): String =
+    ids.map { it.trim() }.filter { it.isNotBlank() }.sorted().joinToString(",")
+
+fun countUnreadAfterWatermark(timestamps: List<Long>, lastReadMs: Long): Int =
+    timestamps.count { it > lastReadMs }
 
 private fun defaultCurrencySymbol(): String {
     return runCatching {
@@ -187,6 +221,10 @@ class CrewPreferencesRepository(private val context: Context) {
         val TRANSITION_MODE = stringPreferencesKey("app_transition_mode")
         val WELCOME_BANNER_SHOWN = booleanPreferencesKey("welcome_banner_shown")
         val THEME_PICKED = booleanPreferencesKey("theme_picked")
+        val LAST_READ_CHAT_BY_CREW_CSV = stringPreferencesKey("last_read_chat_ms_by_crew_csv")
+        val LAST_SEEN_MAP_BY_CREW_CSV = stringPreferencesKey("last_seen_map_ms_by_crew_csv")
+        val LAST_SEEN_BILLS_BY_CREW_CSV = stringPreferencesKey("last_seen_bills_ms_by_crew_csv")
+        val MUTED_CREW_IDS_CSV = stringPreferencesKey("muted_crew_ids_csv")
     }
 
     val settings: Flow<CrewSettings> = context.crewDataStore.data.map { prefs ->
@@ -236,7 +274,11 @@ class CrewPreferencesRepository(private val context: Context) {
             themePicked = prefs[Keys.THEME_PICKED] ?: getThemePickedSync(),
             streakCount = (prefs[Keys.STREAK_COUNT] ?: 0).coerceAtLeast(0),
             lastCheckInDay = prefs[Keys.LAST_CHECK_IN_DAY] ?: "",
-            bingoCheckedCsv = prefs[Keys.BINGO_CHECKED_CSV] ?: ""
+            bingoCheckedCsv = prefs[Keys.BINGO_CHECKED_CSV] ?: "",
+            lastReadChatMsByCrewCsv = prefs[Keys.LAST_READ_CHAT_BY_CREW_CSV] ?: "",
+            lastSeenMapMsByCrewCsv = prefs[Keys.LAST_SEEN_MAP_BY_CREW_CSV] ?: "",
+            lastSeenBillsMsByCrewCsv = prefs[Keys.LAST_SEEN_BILLS_BY_CREW_CSV] ?: "",
+            mutedCrewIdsCsv = prefs[Keys.MUTED_CREW_IDS_CSV] ?: ""
         )
     }
 
@@ -339,6 +381,57 @@ class CrewPreferencesRepository(private val context: Context) {
 
     suspend fun setBingoCheckedCsv(csv: String) {
         context.crewDataStore.edit { it[Keys.BINGO_CHECKED_CSV] = csv }
+    }
+
+    suspend fun markCrewChatRead(crewId: String, timestampMs: Long) {
+        val cleanCrew = crewId.trim()
+        if (cleanCrew.isBlank()) return
+        context.crewDataStore.edit { prefs ->
+            val current = parseCrewTimestampMap(prefs[Keys.LAST_READ_CHAT_BY_CREW_CSV] ?: "").toMutableMap()
+            val prev = current[cleanCrew] ?: 0L
+            current[cleanCrew] = maxOf(prev, timestampMs)
+            prefs[Keys.LAST_READ_CHAT_BY_CREW_CSV] = formatCrewTimestampMap(current)
+        }
+    }
+
+    suspend fun markCrewMapSeen(crewId: String, timestampMs: Long) {
+        val cleanCrew = crewId.trim()
+        if (cleanCrew.isBlank()) return
+        context.crewDataStore.edit { prefs ->
+            val current = parseCrewTimestampMap(prefs[Keys.LAST_SEEN_MAP_BY_CREW_CSV] ?: "").toMutableMap()
+            val prev = current[cleanCrew] ?: 0L
+            current[cleanCrew] = maxOf(prev, timestampMs)
+            prefs[Keys.LAST_SEEN_MAP_BY_CREW_CSV] = formatCrewTimestampMap(current)
+        }
+    }
+
+    suspend fun markCrewBillsSeen(crewId: String, timestampMs: Long) {
+        val cleanCrew = crewId.trim()
+        if (cleanCrew.isBlank()) return
+        context.crewDataStore.edit { prefs ->
+            val current = parseCrewTimestampMap(prefs[Keys.LAST_SEEN_BILLS_BY_CREW_CSV] ?: "").toMutableMap()
+            val prev = current[cleanCrew] ?: 0L
+            current[cleanCrew] = maxOf(prev, timestampMs)
+            prefs[Keys.LAST_SEEN_BILLS_BY_CREW_CSV] = formatCrewTimestampMap(current)
+        }
+    }
+
+    suspend fun toggleCrewMuted(crewId: String): Boolean {
+        val cleanCrew = crewId.trim()
+        if (cleanCrew.isBlank()) return false
+        var isNowMuted = false
+        context.crewDataStore.edit { prefs ->
+            val current = parseMutedCrewIds(prefs[Keys.MUTED_CREW_IDS_CSV] ?: "").toMutableSet()
+            if (current.contains(cleanCrew)) {
+                current.remove(cleanCrew)
+                isNowMuted = false
+            } else {
+                current.add(cleanCrew)
+                isNowMuted = true
+            }
+            prefs[Keys.MUTED_CREW_IDS_CSV] = formatMutedCrewIds(current)
+        }
+        return isNowMuted
     }
 
     suspend fun updateAccountExtras(
@@ -484,7 +577,11 @@ class CrewPreferencesRepository(private val context: Context) {
                 themePicked = prefs[Keys.THEME_PICKED] ?: getThemePickedSync(),
                 streakCount = (prefs[Keys.STREAK_COUNT] ?: 0).coerceAtLeast(0),
                 lastCheckInDay = prefs[Keys.LAST_CHECK_IN_DAY] ?: "",
-                bingoCheckedCsv = prefs[Keys.BINGO_CHECKED_CSV] ?: ""
+                bingoCheckedCsv = prefs[Keys.BINGO_CHECKED_CSV] ?: "",
+                lastReadChatMsByCrewCsv = prefs[Keys.LAST_READ_CHAT_BY_CREW_CSV] ?: "",
+                lastSeenMapMsByCrewCsv = prefs[Keys.LAST_SEEN_MAP_BY_CREW_CSV] ?: "",
+                lastSeenBillsMsByCrewCsv = prefs[Keys.LAST_SEEN_BILLS_BY_CREW_CSV] ?: "",
+                mutedCrewIdsCsv = prefs[Keys.MUTED_CREW_IDS_CSV] ?: ""
             )
             val next = transform(current)
             prefs[Keys.CREW_NAME] = next.crewName
@@ -527,6 +624,10 @@ class CrewPreferencesRepository(private val context: Context) {
             prefs[Keys.STREAK_COUNT] = next.streakCount.coerceAtLeast(0)
             prefs[Keys.LAST_CHECK_IN_DAY] = next.lastCheckInDay
             prefs[Keys.BINGO_CHECKED_CSV] = next.bingoCheckedCsv
+            prefs[Keys.LAST_READ_CHAT_BY_CREW_CSV] = next.lastReadChatMsByCrewCsv
+            prefs[Keys.LAST_SEEN_MAP_BY_CREW_CSV] = next.lastSeenMapMsByCrewCsv
+            prefs[Keys.LAST_SEEN_BILLS_BY_CREW_CSV] = next.lastSeenBillsMsByCrewCsv
+            prefs[Keys.MUTED_CREW_IDS_CSV] = next.mutedCrewIdsCsv
             syncPrefs.edit()
                 .putBoolean("is_sunny", next.isSunny)
                 .putString("transition_mode", next.transitionMode)

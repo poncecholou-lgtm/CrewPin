@@ -556,4 +556,90 @@ class CrewPinDomainTest {
         assertTrue(parsed.userMessage.contains("YouTube Data API v3"))
         assertTrue(!parsed.userMessage.contains("https://console"))
     }
+
+    @Test
+    fun extractYouTubeVideoId_supportsCommonUrlsAndRejectsInvalid() {
+        val id = "dQw4w9WgXcQ"
+        assertEquals(id, com.example.ui.CrewShareHelper.extractYouTubeVideoId(id))
+        assertEquals(id, com.example.ui.CrewShareHelper.extractYouTubeVideoId("https://youtu.be/$id?t=12"))
+        assertEquals(id, com.example.ui.CrewShareHelper.extractYouTubeVideoId("https://www.youtube.com/watch?v=$id&list=PL123"))
+        assertEquals(id, com.example.ui.CrewShareHelper.extractYouTubeVideoId("https://music.youtube.com/watch?v=$id"))
+        assertEquals(id, com.example.ui.CrewShareHelper.extractYouTubeVideoId("https://www.youtube.com/shorts/$id"))
+        assertEquals(id, com.example.ui.CrewShareHelper.extractYouTubeVideoId("https://www.youtube.com/embed/$id"))
+        assertEquals(id, com.example.ui.CrewShareHelper.extractYouTubeVideoId("https://www.youtube.com/live/$id?feature=share"))
+        assertEquals(null, com.example.ui.CrewShareHelper.extractYouTubeVideoId("https://www.youtube.com/results?search_query=test"))
+        assertEquals(null, com.example.ui.CrewShareHelper.extractYouTubeVideoId("not-valid"))
+        assertEquals(null, com.example.ui.CrewShareHelper.extractYouTubeVideoId("https://example.com/watch?v=$id"))
+        assertEquals(null, com.example.ui.CrewShareHelper.extractYouTubeVideoId(null))
+    }
+
+    @Test
+    fun crewPreferenceHelpers_roundTripWatermarksMutedIdsAndUnreadCounts() {
+        val map = mapOf("crew_a" to 1000L, "crew_b" to 2500L)
+        val csv = com.example.data.prefs.formatCrewTimestampMap(map)
+        assertEquals(map, com.example.data.prefs.parseCrewTimestampMap(csv))
+        assertTrue(com.example.data.prefs.parseCrewTimestampMap("bad_entry,crew_x:abc").isEmpty())
+
+        val muted = setOf("crew_1", "crew_2")
+        val mutedCsv = com.example.data.prefs.formatMutedCrewIds(muted)
+        assertEquals(muted, com.example.data.prefs.parseMutedCrewIds(mutedCsv))
+        assertTrue(com.example.data.prefs.parseMutedCrewIds(" , ").isEmpty())
+
+        val timestamps = listOf(500L, 1000L, 1500L, 2000L)
+        assertEquals(2, com.example.data.prefs.countUnreadAfterWatermark(timestamps, 1000L))
+        assertEquals(4, com.example.data.prefs.countUnreadAfterWatermark(timestamps, 0L))
+        assertEquals(0, com.example.data.prefs.countUnreadAfterWatermark(timestamps, 2500L))
+    }
+
+    @Test
+    fun calculateSettlements_cancelsOutWhenSettlementExpenseIsLogged() {
+        val initial = listOf(
+            ExpenseEntity(
+                id = "e1",
+                title = "Dinner",
+                paidBy = "Alex",
+                amount = 60.0,
+                splitAmong = listOf("Alex", "Sam", "Mia")
+            )
+        )
+        val pending = CrewPinRepository.calculateSettlements(initial)
+        assertEquals(2, pending.size)
+
+        val afterSettleAll = initial + pending.mapIndexed { idx, transfer ->
+            ExpenseEntity(
+                id = "s$idx",
+                title = "Settled up with ${transfer.toName}",
+                paidBy = transfer.fromName,
+                amount = transfer.amount,
+                splitAmong = listOf(transfer.toName),
+                linkedPlace = "SETTLEMENT"
+            )
+        }
+        assertTrue(CrewPinRepository.calculateSettlements(afterSettleAll).isEmpty())
+    }
+
+    @Test
+    fun voiceDataUri_roundTripsWithoutTruncation() {
+        val fakeBase64 = "A".repeat(4000)
+        val dataUri = "data:audio/mp4;base64,$fakeBase64"
+        assertTrue(com.example.data.media.isAudioDataUri(dataUri))
+        val parsed = com.example.data.media.parseAudioDataUri(dataUri)
+        assertEquals("audio/mp4", parsed?.first)
+        assertEquals(fakeBase64, parsed?.second)
+
+        val (ref, content) = com.example.data.media.encodeChatMedia(
+            type = com.example.data.media.ChatMediaType.VOICE,
+            label = "Voice Message",
+            uriString = dataUri,
+            durationSec = 12
+        )
+        val att = com.example.data.media.parseChatAttachment(
+            CrewMessageEntity(id = "v1", refLabel = ref, content = content)
+        )
+        assertEquals(com.example.data.media.ChatMediaType.VOICE, att?.type)
+        assertEquals(12, att?.durationSec)
+        assertEquals(dataUri, att?.uriString)
+        assertEquals(null, com.example.data.media.parseAudioDataUri("https://example.com/a.m4a"))
+        assertEquals(null, com.example.data.media.parseAudioDataUri("data:image/jpeg;base64,abc"))
+    }
 }

@@ -40,6 +40,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -185,6 +187,9 @@ fun CrewPinApp(
     val activeAudioMeta by viewModel.activeAudioMeta.collectAsStateWithLifecycle()
     val isOnline by NetworkConnectivityObserver.observeIsOnline(context)
         .collectAsStateWithLifecycle(initialValue = true)
+    LaunchedEffect(isOnline) {
+        viewModel.setAppOnline(isOnline, context.applicationContext)
+    }
     val spotifyAuthState by viewModel.spotifyAuthState.collectAsStateWithLifecycle()
     val memberProfileTarget by viewModel.memberProfileTarget.collectAsStateWithLifecycle()
     val profileSaveInProgress by viewModel.profileSaveInProgress.collectAsStateWithLifecycle()
@@ -258,6 +263,27 @@ fun CrewPinApp(
     val backStack by navController.currentBackStackEntryAsState()
     val currentDest = backStack?.destination
     val activeRoute = currentDest?.route ?: resolvedStartRoute
+    LaunchedEffect(activeRoute, uiState.activeCrew?.id) {
+        viewModel.setActiveRoute(activeRoute)
+        when (activeRoute) {
+            ROUTE_CHAT -> viewModel.markActiveCrewChatRead()
+            ROUTE_MAP -> viewModel.markActiveCrewMapSeen()
+            ROUTE_CREW -> viewModel.markActiveCrewBillsSeen()
+        }
+    }
+    LaunchedEffect(activeRoute, uiState.visibleChatMessages.size, uiState.pings.size) {
+        when (activeRoute) {
+            ROUTE_CHAT -> if (uiState.unreadChatCount > 0) viewModel.markActiveCrewChatRead()
+            ROUTE_MAP -> if (uiState.unreadMapCount > 0) viewModel.markActiveCrewMapSeen()
+        }
+    }
+    val navBadges = remember(uiState.unreadChatCount, uiState.unreadMapCount, uiState.unsettledBillsCount) {
+        mapOf(
+            ROUTE_CHAT to uiState.unreadChatCount,
+            ROUTE_MAP to uiState.unreadMapCount,
+            ROUTE_CREW to uiState.unsettledBillsCount
+        )
+    }
     val topBarTitle = when (activeRoute) {
         ROUTE_MAP -> uiState.settings.crewName
         ROUTE_VAULT -> "Vault"
@@ -323,6 +349,7 @@ fun CrewPinApp(
                         CrewAnimatedBottomNav(
                             tabs = activeTabs,
                             activeRoute = activeRoute,
+                            badgeCounts = navBadges,
                             showLabels = settings.showNavLabels,
                             reduceMotion = reduceMotion,
                             onSelectTab = { route ->
@@ -528,20 +555,32 @@ fun CrewPinApp(
                         NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                             activeTabs.forEach { tab ->
                                 val selected = currentDest?.hierarchy?.any { it.route == tab.route } == true
+                                val badgeCount = if (selected) 0 else (navBadges[tab.route] ?: 0)
                                 NavigationRailItem(
                                     selected = selected,
                                     onClick = { goToTab(tab.route) },
                                     icon = {
-                                        CrewIcon(
-                                            name = tab.iconName,
-                                            contentDescription = tab.label,
-                                            size = 20.dp,
-                                            tint = if (selected) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                        Box(contentAlignment = Alignment.Center) {
+                                            CrewIcon(
+                                                name = tab.iconName,
+                                                contentDescription = tab.label,
+                                                size = 20.dp,
+                                                tint = if (selected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                }
+                                            )
+                                            if (badgeCount > 0) {
+                                                NavBadgePill(
+                                                    count = badgeCount,
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .offset(x = 12.dp, y = (-7).dp)
+                                                        .testTag("${tab.testTag}_badge")
+                                                )
                                             }
-                                        )
+                                        }
                                     },
                                     label = if (settings.showNavLabels) {
                                         { Text(tab.label, maxLines = 1) }
@@ -775,6 +814,7 @@ fun CrewPinApp(
 private fun CrewAnimatedBottomNav(
     tabs: List<CrewNavTab>,
     activeRoute: String,
+    badgeCounts: Map<String, Int>,
     showLabels: Boolean,
     reduceMotion: Boolean,
     onSelectTab: (String) -> Unit
@@ -854,6 +894,7 @@ private fun CrewAnimatedBottomNav(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
+                        val badgeCount = if (isSelected) 0 else (badgeCounts[tab.route] ?: 0)
                         Box(
                             modifier = Modifier.height(30.dp),
                             contentAlignment = Alignment.Center
@@ -868,6 +909,15 @@ private fun CrewAnimatedBottomNav(
                                     scaleY = iconScale.value
                                 }
                             )
+                            if (badgeCount > 0) {
+                                NavBadgePill(
+                                    count = badgeCount,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 12.dp, y = (-2).dp)
+                                        .testTag("${tab.testTag}_badge")
+                                )
+                            }
                         }
                         if (showLabels) {
                             Spacer(modifier = Modifier.height(2.dp))
@@ -885,5 +935,32 @@ private fun CrewAnimatedBottomNav(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun NavBadgePill(
+    count: Int,
+    modifier: Modifier = Modifier
+) {
+    val label = if (count > 99) "99+" else count.toString()
+    Box(
+        modifier = modifier
+            .height(16.dp)
+            .widthIn(min = 16.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.error)
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = MaterialTheme.colorScheme.onError,
+            fontSize = 9.sp,
+            lineHeight = 10.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }

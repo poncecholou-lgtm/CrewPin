@@ -98,6 +98,16 @@ import com.example.ui.components.CrewAsyncImage
 import com.example.data.music.ChartHitTrack
 import com.example.data.music.MusicLinkMetadata
 import com.example.data.music.MusicSearchResult
+import com.example.ui.CrewShareHelper
+import com.example.ui.YouTubeEmbedUiState
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants
+import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer
+import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener
+import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView
 import com.example.data.music.PreviewPlayerState
 import com.example.data.prefs.CrewSettings
 import com.example.ui.ChartHitsUiState
@@ -144,6 +154,11 @@ fun LiveStreamRoomCard(
     onOpenSpotify: (() -> Unit)? = null,
     onOpenYouTube: (() -> Unit)? = null,
     onOpenYtMusic: (() -> Unit)? = null,
+    youTubeEmbedState: YouTubeEmbedUiState = YouTubeEmbedUiState(),
+    onPlayYouTubeInApp: (() -> Unit)? = null,
+    onCloseYouTubeInApp: (() -> Unit)? = null,
+    onYouTubeEnded: (() -> Unit)? = null,
+    onYouTubeError: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val pulse = rememberInfiniteTransition(label = "live_pulse")
@@ -160,7 +175,8 @@ fun LiveStreamRoomCard(
     val isPreviewActive = nowPlaying != null && audioState.activeTrackId == nowPlaying.id
     val isPlayingAudio = isPreviewActive && audioState.isPlaying
     val isBufferingAudio = isPreviewActive && audioState.isBuffering
-    val isLiveActive = nowPlaying != null && (liveState.tunedInLive || isPlayingAudio)
+    val isLiveActive = nowPlaying != null && (liveState.tunedInLive || isPlayingAudio || youTubeEmbedState.isPlaying)
+    val canPlayFullYouTube = nowPlaying != null && CrewShareHelper.extractYouTubeVideoId(nowPlaying.linkUrl) != null
 
     val liveTokens = CrewTheme.tokens
     if (liveTokens.isSunny) {
@@ -337,12 +353,50 @@ fun LiveStreamRoomCard(
                         )
                     }
 
+                    AnimatedVisibility(visible = youTubeEmbedState.isVisible && !youTubeEmbedState.videoId.isNullOrBlank()) {
+                        CrewYouTubePlayerStage(
+                            videoId = youTubeEmbedState.videoId.orEmpty(),
+                            title = youTubeEmbedState.title.ifBlank { nowPlaying.title },
+                            errorMessage = youTubeEmbedState.errorMessage,
+                            onClose = { onCloseYouTubeInApp?.invoke() },
+                            onOpenExternal = { onOpenYouTube?.invoke() },
+                            onEnded = { onYouTubeEnded?.invoke() },
+                            onError = { msg -> onYouTubeError?.invoke(msg) }
+                        )
+                    }
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (canPlayFullYouTube && onPlayYouTubeInApp != null) {
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = YouTubeRed,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .clickable(onClick = onPlayYouTubeInApp)
+                                    .testTag("live_play_youtube_inapp_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    CrewIcon(name = "play", contentDescription = null, tint = liveTokens.whiteOnMedia, size = 14.dp)
+                                    Text(
+                                        text = if (youTubeEmbedState.isVisible && youTubeEmbedState.trackId == nowPlaying.id) "Playing" else "Play full",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = liveTokens.whiteOnMedia
+                                    )
+                                }
+                            }
+                        }
                         if (onToggleAudio != null) {
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
@@ -658,12 +712,38 @@ fun LiveStreamRoomCard(
                     )
                 }
 
+                AnimatedVisibility(visible = youTubeEmbedState.isVisible && !youTubeEmbedState.videoId.isNullOrBlank()) {
+                    CrewYouTubePlayerStage(
+                        videoId = youTubeEmbedState.videoId.orEmpty(),
+                        title = youTubeEmbedState.title.ifBlank { nowPlaying.title },
+                        errorMessage = youTubeEmbedState.errorMessage,
+                        onClose = { onCloseYouTubeInApp?.invoke() },
+                        onOpenExternal = { onOpenYouTube?.invoke() },
+                        onEnded = { onYouTubeEnded?.invoke() },
+                        onError = { msg -> onYouTubeError?.invoke(msg) }
+                    )
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    if (canPlayFullYouTube && onPlayYouTubeInApp != null) {
+                        Button(
+                            onClick = onPlayYouTubeInApp,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = YouTubeRed,
+                                contentColor = liveTokens.whiteOnMedia
+                            ),
+                            modifier = Modifier.testTag("live_play_youtube_inapp_button")
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(if (youTubeEmbedState.isVisible && youTubeEmbedState.trackId == nowPlaying.id) "Playing" else "Play full")
+                        }
+                    }
                     if (onToggleAudio != null) {
                         Button(
                             onClick = onToggleAudio,
@@ -1969,3 +2049,134 @@ private fun extractAudioMetadata(context: Context, uri: Uri): LocalAudioMeta {
         fileName = displayName
     )
 }
+
+@Composable
+fun CrewYouTubePlayerStage(
+    videoId: String,
+    title: String,
+    errorMessage: String?,
+    onClose: () -> Unit,
+    onOpenExternal: () -> Unit,
+    onEnded: () -> Unit,
+    onError: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val tokens = CrewTheme.tokens
+    var boundPlayer by remember(videoId) { mutableStateOf<YouTubePlayer?>(null) }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .testTag("youtube_inapp_player_stage")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "YouTube · $title",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                onClick = onOpenExternal,
+                modifier = Modifier.testTag("youtube_open_external_fallback_button")
+            ) {
+                Text("Open app", fontSize = 11.sp)
+            }
+            TextButton(
+                onClick = onClose,
+                modifier = Modifier.testTag("youtube_close_player_button")
+            ) {
+                Text("Close", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+            }
+        }
+
+        if (!errorMessage.isNullOrBlank()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+                FilledTonalButton(onClick = onOpenExternal) {
+                    Text("Watch on YouTube")
+                }
+            }
+        } else {
+            val context = LocalContext.current
+            val ypv = remember(context) {
+                YouTubePlayerView(context).apply {
+                    enableAutomaticInitialization = false
+                }
+            }
+
+            DisposableEffect(lifecycleOwner, ypv, videoId) {
+                lifecycleOwner.lifecycle.addObserver(ypv)
+                val listener = object : AbstractYouTubePlayerListener() {
+                    override fun onReady(youTubePlayer: YouTubePlayer) {
+                        boundPlayer = youTubePlayer
+                        youTubePlayer.loadVideo(videoId, 0f)
+                    }
+
+                    override fun onStateChange(
+                        youTubePlayer: YouTubePlayer,
+                        state: PlayerConstants.PlayerState
+                    ) {
+                        if (state == PlayerConstants.PlayerState.ENDED) {
+                            onEnded()
+                        }
+                    }
+
+                    override fun onError(
+                        youTubePlayer: YouTubePlayer,
+                        error: PlayerConstants.PlayerError
+                    ) {
+                        val msg = when (error) {
+                            PlayerConstants.PlayerError.VIDEO_NOT_PLAYABLE_IN_EMBEDDED_PLAYER ->
+                                "This video blocks embedded playback. Open it in YouTube instead."
+                            PlayerConstants.PlayerError.VIDEO_NOT_FOUND ->
+                                "Video not found. Try opening YouTube to search."
+                            else -> "Couldn't play video in-app. Tap Open app to watch."
+                        }
+                        onError(msg)
+                    }
+                }
+                val options = com.pierfrancescosoffritti.androidyoutubeplayer.core.player.options.IFramePlayerOptions.Builder(context)
+                    .controls(1)
+                    .build()
+                runCatching { ypv.initialize(listener, options) }
+                    .onFailure { onError("Couldn't initialize YouTube player.") }
+                onDispose {
+                    boundPlayer = null
+                    lifecycleOwner.lifecycle.removeObserver(ypv)
+                    runCatching { ypv.release() }
+                }
+            }
+
+            AndroidView(
+                factory = { ypv },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+            )
+        }
+    }
+}
+

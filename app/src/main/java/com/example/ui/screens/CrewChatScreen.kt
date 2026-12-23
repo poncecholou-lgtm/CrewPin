@@ -62,6 +62,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -203,6 +204,7 @@ fun CrewChatScreen(
     val noteAudioState by viewModel.audioPlayerState.collectAsStateWithLifecycle()
     val draftChatMention by viewModel.draftChatMention.collectAsStateWithLifecycle()
     val pendingUploads by viewModel.pendingChatUploads.collectAsStateWithLifecycle()
+    val pendingMessages by viewModel.pendingChatMessages.collectAsStateWithLifecycle()
 
     LaunchedEffect(draftChatMention) {
         val mention = draftChatMention?.trim().orEmpty()
@@ -268,9 +270,29 @@ fun CrewChatScreen(
     LaunchedEffect(isRecording) {
         if (isRecording) {
             recordingSeconds = 0
-            while (true) {
+            while (recordingSeconds < VoiceMessageRecorder.MAX_DURATION_SEC) {
                 delay(1000L)
                 recordingSeconds += 1
+            }
+            // Auto-send cleanly when hitting the 60s cap so audio never exceeds sync limits
+            val saved = voiceRecorder.stopAndSave()
+            if (saved != null) {
+                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                val replyTarget = replyingToMessage
+                replyingToMessage = null
+                viewModel.sendChatMediaFromUri(
+                    context = context.applicationContext,
+                    type = ChatMediaType.VOICE,
+                    label = "Voice Message",
+                    sourceUriString = saved.first,
+                    senderName = activeSender,
+                    extensionHint = "m4a",
+                    mimeTypeHint = "audio/mp4",
+                    durationSec = saved.second,
+                    replyToId = replyTarget?.id,
+                    replyToSender = replyTarget?.senderName,
+                    replyToPreview = replyTarget?.let { buildReplyPreviewText(it) }
+                )
             }
         }
     }
@@ -307,8 +329,8 @@ fun CrewChatScreen(
         }
     }
 
-    LaunchedEffect(shownMessages.size, pendingUploads.size) {
-        val total = shownMessages.size + pendingUploads.size
+    LaunchedEffect(shownMessages.size, pendingUploads.size, pendingMessages.size) {
+        val total = shownMessages.size + pendingUploads.size + pendingMessages.size
         if (total > 0 && stickToBottom) {
             listState.animateScrollToItem(total - 1)
         }
@@ -423,6 +445,9 @@ fun CrewChatScreen(
     val startVoiceRecording: () -> Unit = {
         voicePlayer.stop()
         voiceRecorder.startRecording()
+            .onSuccess {
+                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+            }
             .onFailure {
                 Toast.makeText(context, "Could not start voice recording", Toast.LENGTH_SHORT).show()
             }
@@ -527,6 +552,36 @@ fun CrewChatScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (uiState.isActiveCrewMuted) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { viewModel.toggleActiveCrewMuted() }
+                                    .testTag("chat_muted_indicator_chip")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.NotificationsOff,
+                                        contentDescription = "Notifications muted, tap to unmute",
+                                        tint = tokens.muted,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "Muted",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = tokens.muted,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
                         Surface(
                             shape = RoundedCornerShape(22.dp),
                             color = if (tokens.isSunny) tokens.primary else MaterialTheme.colorScheme.surfaceContainer,
@@ -630,7 +685,50 @@ fun CrewChatScreen(
                 }
             )
 
-            if (shownMessages.isEmpty() && pendingUploads.isEmpty()) {
+            val failedUploadCount = pendingUploads.count { !it.errorMessage.isNullOrBlank() }
+            val queuedTotal = pendingMessages.size + failedUploadCount
+            if (queuedTotal > 0) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .testTag("chat_retry_queue_banner")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "$queuedTotal pending message${if (queuedTotal == 1) "" else "s"} in retry queue",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = {
+                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                viewModel.retryAllPendingSends(context.applicationContext)
+                            },
+                            modifier = Modifier.testTag("chat_retry_all_button")
+                        ) {
+                            Text("Retry all")
+                        }
+                    }
+                }
+            }
+
+            if (shownMessages.isEmpty() && pendingUploads.isEmpty() && pendingMessages.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -863,11 +961,28 @@ fun CrewChatScreen(
                                             }
                                         },
                                         onVoiceToggle = { voiceAtt ->
+                                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                             voicePlayer.toggle(context, voiceAtt.uriString, scope)
                                         }
                                     )
                             }
                         }
+                    }
+
+                    items(pendingMessages, key = { it.id }) { pendingMsg ->
+                        PendingChatMessageRow(
+                            pending = pendingMsg,
+                            senderEmoji = uiState.settings.myEmoji,
+                            avatarPhotoUri = uiState.settings.profilePhotoUri,
+                            avatarDefaultChoice = uiState.settings.defaultAvatarChoice,
+                            onRetry = {
+                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                viewModel.retryPendingChatMessage(pendingMsg.id)
+                            },
+                            onDismiss = {
+                                viewModel.dismissPendingChatMessage(pendingMsg.id)
+                            }
+                        )
                     }
 
                     items(pendingUploads, key = { it.id }) { pending ->
@@ -877,6 +992,7 @@ fun CrewChatScreen(
                             avatarPhotoUri = uiState.settings.profilePhotoUri,
                             avatarDefaultChoice = uiState.settings.defaultAvatarChoice,
                             onRetry = {
+                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                 viewModel.retryPendingChatUpload(context.applicationContext, pending.id)
                             },
                             onDismiss = {
@@ -1004,7 +1120,10 @@ fun CrewChatScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             IconButton(
-                                onClick = { voiceRecorder.cancelAndDelete() },
+                                onClick = {
+                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                    voiceRecorder.cancelAndDelete()
+                                },
                                 modifier = Modifier.testTag("voice_cancel_button")
                             ) {
                                 Icon(Icons.Default.DeleteOutline, contentDescription = "Cancel recording", tint = MaterialTheme.colorScheme.onErrorContainer)
@@ -1016,7 +1135,7 @@ fun CrewChatScreen(
                                     .background(MaterialTheme.colorScheme.error)
                             )
                             Text(
-                                text = "Recording ${ChatMediaHelper.formatDuration(recordingSeconds)}",
+                                text = "Recording ${ChatMediaHelper.formatDuration(recordingSeconds)} / ${ChatMediaHelper.formatDuration(VoiceMessageRecorder.MAX_DURATION_SEC)}",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onErrorContainer,
@@ -1024,6 +1143,7 @@ fun CrewChatScreen(
                             )
                             FilledIconButton(
                                 onClick = {
+                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                     val saved = voiceRecorder.stopAndSave()
                                     if (saved != null) {
                                         val replyTarget = replyingToMessage
@@ -1738,6 +1858,98 @@ private fun PendingChatUploadRow(
                     ) {
                         Text("Dismiss")
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingChatMessageRow(
+    pending: com.example.data.media.PendingChatMessage,
+    senderEmoji: String,
+    avatarPhotoUri: String?,
+    avatarDefaultChoice: String,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (pending.isFailed) Modifier.clickable(onClick = onRetry) else Modifier)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .testTag("pending_chat_message_${pending.id}"),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        EmojiAvatar(
+            emoji = senderEmoji,
+            colorIndex = (pending.senderName.hashCode() and 0x7fffffff) % CrewPalette.size,
+            size = 34.dp,
+            photoUri = avatarPhotoUri,
+            displayName = pending.senderName,
+            defaultAvatarChoice = avatarDefaultChoice
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = if (pending.isFailed) {
+                    MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                border = BorderStroke(
+                    1.dp,
+                    if (pending.isFailed) MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
+                    else MaterialTheme.colorScheme.outlineVariant
+                )
+            ) {
+                Text(
+                    text = pending.content,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (pending.isFailed) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (pending.isFailed) {
+                    Icon(
+                        imageVector = Icons.Default.ErrorOutline,
+                        contentDescription = "Failed to send",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(14.dp)
+                    )
+                } else {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(12.dp),
+                        strokeWidth = 1.8.dp
+                    )
+                }
+                Text(
+                    text = pending.statusText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (pending.isFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                if (pending.isFailed) {
+                    TextButton(
+                        onClick = onRetry,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Text("Retry", fontSize = 11.sp)
+                    }
+                }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Text("Dismiss", fontSize = 11.sp)
                 }
             }
         }

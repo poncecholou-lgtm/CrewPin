@@ -61,9 +61,32 @@ fun encodeChatMedia(
             ChatMediaType.VOICE -> "Voice Message"
         }
     }
-    val payload = "$safeLabel|${uriString.trim()}".take(1450)
+    val cleanUri = uriString.trim()
+    val maxPayloadLen = when {
+        cleanUri.startsWith("data:audio/", ignoreCase = true) -> 195_000
+        cleanUri.startsWith("data:image/", ignoreCase = true) -> 85_000
+        else -> 1450
+    }
+    val payload = "$safeLabel|$cleanUri".take(maxPayloadLen)
     return refLabel to payload
 }
+
+/**
+ * Splits a `data:audio/...;base64,...` URI into its MIME type and raw Base64 payload.
+ */
+fun parseAudioDataUri(uriString: String): Pair<String, String>? {
+    val clean = uriString.trim()
+    if (!clean.startsWith("data:audio/", ignoreCase = true)) return null
+    val markerIdx = clean.indexOf(";base64,", ignoreCase = true)
+    if (markerIdx <= 5) return null
+    val mime = clean.substring(5, markerIdx).lowercase(Locale.ROOT).ifBlank { "audio/mp4" }
+    val body = clean.substring(markerIdx + 8).trim()
+    if (body.isBlank()) return null
+    return mime to body
+}
+
+fun isAudioDataUri(uriString: String?): Boolean =
+    !uriString.isNullOrBlank() && uriString.trim().startsWith("data:audio/", ignoreCase = true)
 
 fun parseChatAttachment(message: CrewMessageEntity): ChatAttachment? {
     val ref = message.refLabel
@@ -275,8 +298,10 @@ class VoiceMessageRecorder(private val context: Context) {
             setAudioSource(MediaRecorder.AudioSource.MIC)
             setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
             setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            setAudioEncodingBitRate(96_000)
-            setAudioSamplingRate(44_100)
+            setAudioChannels(1)
+            setAudioEncodingBitRate(SPEECH_BITRATE_BPS)
+            setAudioSamplingRate(SPEECH_SAMPLE_RATE_HZ)
+            setMaxDuration(MAX_DURATION_MS)
             setOutputFile(file.absolutePath)
             prepare()
             start()
@@ -290,6 +315,13 @@ class VoiceMessageRecorder(private val context: Context) {
         stopSilently()
         outputFile?.delete()
         outputFile = null
+    }
+
+    companion object {
+        const val SPEECH_BITRATE_BPS = 24_000
+        const val SPEECH_SAMPLE_RATE_HZ = 22_050
+        const val MAX_DURATION_MS = 60_000
+        const val MAX_DURATION_SEC = 60
     }
 
     fun stopAndSave(): Pair<String, Int>? {
@@ -358,29 +390,46 @@ class VoiceMessagePlayer {
         _errorUri.value = null
         _errorMessage.value = null
 
+        val logUri = cleanUri.take(120)
         if (cleanUri.isBlank()) {
             markError(cleanUri, "Voice message URL is missing.")
             android.util.Log.e("CrewMedia", "Voice play failed: blank URI")
             return
         }
 
-        val parsed = runCatching { Uri.parse(cleanUri) }.getOrNull()
-        if (parsed == null) {
-            markError(cleanUri, "Invalid voice message link.")
-            android.util.Log.e("CrewMedia", "Voice play failed: invalid URI='$cleanUri'")
+        val isInlineAudio = isAudioDataUri(cleanUri)
+        val cachedInlineFile: File? = if (isInlineAudio) {
+            resolveInlineAudioToCacheFile(context.applicationContext, cleanUri)
+        } else null
+
+        if (isInlineAudio && cachedInlineFile == null) {
+            markError(cleanUri, "Couldn't decode voice message.")
+            android.util.Log.e("CrewMedia", "Voice play failed: corrupt inline data URI='$logUri'")
             return
         }
 
-        if (cleanUri.startsWith("file://", ignoreCase = true)) {
-            val filePath = parsed.path
-            if (filePath.isNullOrBlank() || !File(filePath).exists()) {
-                markError(cleanUri, "Voice file isn't available on this device.")
-                android.util.Log.e(
-                    "CrewMedia",
-                    "Voice play failed: missing local file uri='$cleanUri' hasTokenUrl=${isValidFirebaseDownloadUrl(cleanUri)}"
-                )
-                return
+        val parsed = if (isInlineAudio) null else runCatching { Uri.parse(cleanUri) }.getOrNull()
+        if (!isInlineAudio && parsed == null) {
+            markError(cleanUri, "Invalid voice message link.")
+            android.util.Log.e("CrewMedia", "Voice play failed: invalid URI='$logUri'")
+            return
+        }
+
+        val localFile: File? = when {
+            cachedInlineFile != null -> cachedInlineFile
+            cleanUri.startsWith("file://", ignoreCase = true) -> {
+                val filePath = parsed?.path
+                if (filePath.isNullOrBlank() || !File(filePath).exists()) {
+                    markError(cleanUri, "Voice file isn't available on this device.")
+                    android.util.Log.e(
+                        "CrewMedia",
+                        "Voice play failed: missing local file uri='$logUri'"
+                    )
+                    return
+                }
+                File(filePath)
             }
+            else -> null
         }
 
         _activeUri.value = cleanUri
@@ -407,7 +456,7 @@ class VoiceMessagePlayer {
             _errorUri.value = null
             _errorMessage.value = null
             runCatching { player.start() }.onFailure { err ->
-                android.util.Log.e("CrewMedia", "Voice start failed uri='$cleanUri'", err)
+                android.util.Log.e("CrewMedia", "Voice start failed uri='$logUri'", err)
                 stop()
                 markError(cleanUri, err.localizedMessage ?: "Couldn't play voice message.")
                 return@setOnPreparedListener
@@ -430,7 +479,7 @@ class VoiceMessagePlayer {
             if (mediaPlayer !== player) return@setOnErrorListener true
             android.util.Log.e(
                 "CrewMedia",
-                "Voice MediaPlayer error what=$what extra=$extra uri='$cleanUri' hasTokenUrl=${isValidFirebaseDownloadUrl(cleanUri)}"
+                "Voice MediaPlayer error what=$what extra=$extra uri='$logUri' isInline=$isInlineAudio"
             )
             stop()
             markError(cleanUri, "Couldn't play. Tap to retry.")
@@ -441,17 +490,25 @@ class VoiceMessagePlayer {
         }
 
         val setupResult = runCatching {
-            if (isRemoteHttpUrl(cleanUri)) {
-                mp.setDataSource(cleanUri)
-            } else {
-                mp.setDataSource(context.applicationContext, parsed)
+            when {
+                localFile != null -> {
+                    java.io.FileInputStream(localFile).use { fis ->
+                        mp.setDataSource(fis.fd)
+                    }
+                }
+                isRemoteHttpUrl(cleanUri) -> {
+                    mp.setDataSource(cleanUri)
+                }
+                else -> {
+                    mp.setDataSource(context.applicationContext, parsed!!)
+                }
             }
             mp.prepareAsync()
         }
         setupResult.onFailure { err ->
             android.util.Log.e(
                 "CrewMedia",
-                "Voice prepareAsync failed uri='$cleanUri' isLocal=${isDeviceLocalUri(cleanUri)} err=${err.message}",
+                "Voice prepareAsync failed uri='$logUri' isInline=$isInlineAudio isLocal=${localFile != null} err=${err.message}",
                 err
             )
             stop()
@@ -461,6 +518,36 @@ class VoiceMessagePlayer {
             }
         }
     }
+
+    private fun resolveInlineAudioToCacheFile(context: Context, dataUri: String): File? = runCatching {
+        val (mime, base64Body) = parseAudioDataUri(dataUri) ?: return null
+        val ext = when {
+            mime.contains("3gpp") -> "3gp"
+            mime.contains("ogg") -> "ogg"
+            mime.contains("mpeg") -> "mp3"
+            mime.contains("wav") -> "wav"
+            else -> "m4a"
+        }
+        val cacheDir = File(context.cacheDir, "voice_cache").apply { if (!exists()) mkdirs() }
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(dataUri.toByteArray(Charsets.UTF_8))
+            .take(10)
+            .joinToString("") { "%02x".format(it) }
+        val target = File(cacheDir, "voice_$digest.$ext")
+        if (target.exists() && target.length() > 128L) {
+            return target
+        }
+        val bytes = android.util.Base64.decode(base64Body, android.util.Base64.DEFAULT)
+        if (bytes.size < 128) return null
+        val tmp = File(cacheDir, "voice_${digest}.tmp")
+        FileOutputStream(tmp).use { it.write(bytes) }
+        if (target.exists()) target.delete()
+        if (!tmp.renameTo(target)) {
+            FileOutputStream(target).use { it.write(bytes) }
+            tmp.delete()
+        }
+        target
+    }.getOrNull()
 
     private fun markError(uriString: String, message: String) {
         _errorUri.value = uriString

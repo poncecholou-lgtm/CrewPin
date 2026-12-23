@@ -150,6 +150,7 @@ fun HangoutScreen(
     val trackMediaCache by viewModel.trackMediaCache.collectAsStateWithLifecycle()
     val spotifyAuthState by viewModel.spotifyAuthState.collectAsStateWithLifecycle()
     val youTubeAuthState by viewModel.youTubeAuthState.collectAsStateWithLifecycle()
+    val youTubeEmbedState by viewModel.youTubeEmbedState.collectAsStateWithLifecycle()
 
     val youTubeAuthLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -338,7 +339,12 @@ fun HangoutScreen(
                                             CrewShareHelper.youtubeMusicLinkForTrack(np.title, np.artist)
                                         )
                                     }
-                                }
+                                },
+                                youTubeEmbedState = youTubeEmbedState,
+                                onPlayYouTubeInApp = nowPlaying?.let { np -> { viewModel.playYouTubeInApp(np) } },
+                                onCloseYouTubeInApp = { viewModel.stopYouTubeInApp() },
+                                onYouTubeEnded = { viewModel.onYouTubeEnded(context) },
+                                onYouTubeError = { msg -> viewModel.onYouTubeError(msg) }
                             )
                         }
 
