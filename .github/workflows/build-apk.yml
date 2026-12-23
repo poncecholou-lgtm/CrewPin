@@ -106,7 +106,15 @@ jobs:
       - name: Prepare release artifacts directory
         run: |
           mkdir -p release-assets
-          cp app/build/outputs/apk/debug/app-debug.apk release-assets/CrewPin-debug.apk
+          DEBUG_APK="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)"
+          if [ -z "$DEBUG_APK" ] || [ ! -f "$DEBUG_APK" ]; then
+            echo "Error: No debug APK found in app/build/outputs/apk/debug"
+            exit 1
+          fi
+          DEBUG_APK_NAME="$(basename "$DEBUG_APK")"
+          cp "$DEBUG_APK" "release-assets/$DEBUG_APK_NAME"
+          echo "DEBUG_APK_NAME=$DEBUG_APK_NAME" >> "$GITHUB_ENV"
+          echo "Packaged debug APK: $DEBUG_APK_NAME"
 
       - name: Build Signed Release APK (when signing secrets are configured)
         env:
@@ -118,10 +126,20 @@ jobs:
             printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
             export KEYSTORE_PATH="$PWD/my-upload-key.jks"
             ./gradlew :app:assembleRelease --stacktrace
-            cp app/build/outputs/apk/release/app-release.apk release-assets/CrewPin-release.apk
+            RELEASE_APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
+            if [ -n "$RELEASE_APK" ] && [ -f "$RELEASE_APK" ]; then
+              RELEASE_APK_NAME="$(basename "$RELEASE_APK")"
+              cp "$RELEASE_APK" "release-assets/$RELEASE_APK_NAME"
+              echo "RELEASE_APK_NAME=$RELEASE_APK_NAME" >> "$GITHUB_ENV"
+              echo "Packaged release APK: $RELEASE_APK_NAME"
+            else
+              echo "Error: No release APK found in app/build/outputs/apk/release"
+              rm -f my-upload-key.jks
+              exit 1
+            fi
             rm -f my-upload-key.jks
           else
-            echo "Release signing secrets not set; skipping signed release APK and publishing CrewPin-debug.apk (registered with Firebase Google Sign-In)."
+            echo "Release signing secrets not set; skipping signed release APK and publishing $DEBUG_APK_NAME (registered with Firebase Google Sign-In)."
           fi
 
       - name: Upload APK artifacts
@@ -144,7 +162,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: CrewPin Latest Build
-          body: "Direct APK download for CrewPin. Tap CrewPin-debug.apk below to install on Android (matching the Firebase SHA-1 for Google Sign-In), or CrewPin-release.apk if release signing secrets are configured."
+          name: CrewPin Latest Build (${{ env.DEBUG_APK_NAME }})
+          body: "Direct APK download for CrewPin. Tap ${{ env.DEBUG_APK_NAME }} below to install on Android (matching the Firebase SHA-1 for Google Sign-In), or the signed release APK if configured."
           files: release-assets/*.apk
           make_latest: true
