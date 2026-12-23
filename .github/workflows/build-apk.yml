@@ -111,7 +111,7 @@ jobs:
             echo "Error: No debug APK found in app/build/outputs/apk/debug"
             exit 1
           fi
-          DEBUG_APK_NAME="$(basename "$DEBUG_APK")"
+          DEBUG_APK_NAME="$(basename "$DEBUG_APK" | sed 's/-debug\.apk$/.apk/')"
           cp "$DEBUG_APK" "release-assets/$DEBUG_APK_NAME"
           echo "DEBUG_APK_NAME=$DEBUG_APK_NAME" >> "$GITHUB_ENV"
           echo "Packaged debug APK: $DEBUG_APK_NAME"
