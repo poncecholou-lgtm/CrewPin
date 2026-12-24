@@ -3,6 +3,8 @@ package com.example.ui.screens
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
@@ -23,7 +25,7 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.osmdroid.tileprovider.cachemanager.CacheManager
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
-import org.osmdroid.tileprovider.tilesource.XYTileSource
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
@@ -164,40 +166,53 @@ internal fun clusterMapPins(
 }
 
 internal object CrewMapTileSources {
-    val sunnyPositron: OnlineTileSourceBase = XYTileSource(
-        "CartoDBPositron",
-        0,
-        20,
-        256,
-        ".png",
-        arrayOf(
-            "https://a.basemaps.cartocdn.com/light_all/",
-            "https://b.basemaps.cartocdn.com/light_all/",
-            "https://c.basemaps.cartocdn.com/light_all/",
-            "https://d.basemaps.cartocdn.com/light_all/"
-        ),
-        "© OpenStreetMap contributors · © CARTO"
-    )
+    /**
+     * Free, zero-API-key OpenStreetMap street tiles.
+     * Styled softly for Sunny and dark for Midnight via [buildSunnyTileColorFilter] / [buildMidnightTileColorFilter].
+     */
+    val openStreetMap: OnlineTileSourceBase = TileSourceFactory.MAPNIK
 
-    val midnightDarkMatter: OnlineTileSourceBase = XYTileSource(
-        "CartoDBDarkMatter",
-        0,
-        20,
-        256,
-        ".png",
-        arrayOf(
-            "https://a.basemaps.cartocdn.com/dark_all/",
-            "https://b.basemaps.cartocdn.com/dark_all/",
-            "https://c.basemaps.cartocdn.com/dark_all/",
-            "https://d.basemaps.cartocdn.com/dark_all/"
-        ),
-        "© OpenStreetMap contributors · © CARTO"
-    )
+    const val ATTRIBUTION = "© OpenStreetMap contributors"
+
+    /**
+     * Gently desaturates and lifts raw OSM tiles toward warm cream (#FFF8F0) so streets,
+     * parks, and water look lighter and softer while keeping road names crisp and legible.
+     */
+    fun buildSunnyTileColorFilter(): ColorMatrixColorFilter {
+        val sat = ColorMatrix().apply { setSaturation(0.58f) }
+        val softWarmLift = ColorMatrix(
+            floatArrayOf(
+                0.86f, 0f, 0f, 0f, 34f,
+                0f, 0.85f, 0f, 0f, 31f,
+                0f, 0f, 0.84f, 0f, 28f,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+        sat.postConcat(softWarmLift)
+        return ColorMatrixColorFilter(sat)
+    }
+
+    /**
+     * Desaturates and cleanly inverts OSM tiles into a calm cool dark palette for Midnight theme.
+     */
+    fun buildMidnightTileColorFilter(): ColorMatrixColorFilter {
+        val sat = ColorMatrix().apply { setSaturation(0.45f) }
+        val darkInvert = ColorMatrix(
+            floatArrayOf(
+                -0.82f, 0f, 0f, 0f, 218f,
+                0f, -0.82f, 0f, 0f, 220f,
+                0f, 0f, -0.76f, 0f, 232f,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+        sat.postConcat(darkInvert)
+        return ColorMatrixColorFilter(sat)
+    }
 }
 
 /**
  * Politely preloads a compact bounding box around [center] into OSMDroid's local cacheDir SQLite store.
- * Keeps request count small (current zoom only, ~0.025 deg radius) and silently ignores offline errors.
+ * Keeps request count small (current zoom only) and silently ignores offline errors.
  */
 internal fun preloadNearbyTiles(
     mapView: MapView,
@@ -205,13 +220,12 @@ internal fun preloadNearbyTiles(
     zoomLevel: Int
 ) {
     runCatching {
-        val safeZoom = zoomLevel.coerceIn(12, 16)
+        val safeZoom = zoomLevel.coerceIn(13, 16)
         val delta = when (safeZoom) {
-            12 -> 0.08
-            13 -> 0.045
-            14 -> 0.025
-            15 -> 0.014
-            else -> 0.008
+            13 -> 0.028
+            14 -> 0.015
+            15 -> 0.008
+            else -> 0.005
         }
         val box = BoundingBox(
             center.latitude + delta,

@@ -1330,26 +1330,15 @@ fun SongHitsSectionCard(
     onOpenYouTube: (ChartHitTrack) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val tokens = CrewTheme.tokens
     var expandedAll by remember { mutableStateOf(false) }
-
-    val primaryPurple = if (tokens.isSunny) tokens.primary else MaterialTheme.colorScheme.primary
-    val softPurple = if (tokens.isSunny) tokens.softAccent else MaterialTheme.colorScheme.primaryContainer
-    val accentText = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.onPrimaryContainer
-    val neutralText = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
-    val neutralMuted = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant
-    val neutralSurface = if (tokens.isSunny) tokens.cardAlt else MaterialTheme.colorScheme.surfaceContainerHigh
-    val cardBorder = if (tokens.isSunny) tokens.border else MaterialTheme.colorScheme.outlineVariant
 
     Card(
         modifier = modifier
             .fillMaxWidth()
             .testTag("song_hits_card"),
-        colors = CardDefaults.cardColors(
-            containerColor = if (tokens.isSunny) tokens.card else MaterialTheme.colorScheme.surfaceContainerLow
-        ),
-        border = BorderStroke(1.dp, cardBorder),
-        shape = RoundedCornerShape(tokens.cardRadius)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.45f)),
+        shape = MaterialTheme.shapes.large
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -1365,52 +1354,57 @@ fun SongHitsSectionCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(softPurple),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Whatshot,
-                            contentDescription = null,
-                            tint = accentText,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    Icon(Icons.Default.Whatshot, contentDescription = null, tint = SunsetCoral)
                     Column {
                         Text(
                             text = "Trending Song Hits",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = neutralText
+                            fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Top songs with 30s previews and links",
+                            text = "Live top songs with 30s previews, Spotify & YouTube links",
                             style = MaterialTheme.typography.bodySmall,
-                            color = neutralMuted
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
-                OpenInPlatformMenuButton(
-                    label = "Open charts",
-                    spotifyLabel = "Spotify Top 50",
-                    youtubeLabel = "YouTube Charts",
-                    onOpenSpotify = onOpenSpotifyCharts,
-                    onOpenYouTube = onOpenYouTubeCharts,
-                    testTag = "trending_open_charts_menu"
-                )
                 IconButton(onClick = onRefresh) {
-                    Icon(
-                        Icons.Default.Refresh,
-                        contentDescription = "Refresh trending song hits",
-                        tint = neutralMuted
-                    )
+                    Icon(Icons.Default.Refresh, contentDescription = "Refresh trending song hits")
                 }
             }
 
-            // Region selector chips (purple selected / neutral unselected)
+            // Quick open official Spotify & YouTube Charts
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilledTonalButton(
+                    onClick = onOpenSpotifyCharts,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = SpotifyGreen.copy(alpha = 0.18f),
+                        contentColor = SpotifyGreen
+                    )
+                ) {
+                    Text("Spotify Top 50", fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+                }
+                FilledTonalButton(
+                    onClick = onOpenYouTubeCharts,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = YouTubeRed.copy(alpha = 0.18f),
+                        contentColor = YouTubeRed
+                    )
+                ) {
+                    Text("YouTube Top Charts", fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+                }
+            }
+
+            // Region selector chips
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1435,13 +1429,9 @@ fun SongHitsSectionCard(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = primaryPurple
-                        )
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Loading today's hits…", style = MaterialTheme.typography.bodySmall, color = neutralMuted)
+                        Text("Loading today's hits…", style = MaterialTheme.typography.bodySmall)
                     }
                 }
 
@@ -1450,10 +1440,10 @@ fun SongHitsSectionCard(
                         Text(
                             text = chartState.errorMessage,
                             style = MaterialTheme.typography.bodySmall,
-                            color = neutralMuted
+                            color = MaterialTheme.colorScheme.error
                         )
                         OutlinedButton(onClick = onRefresh) {
-                            Text("Try Again", color = primaryPurple)
+                            Text("Try Again")
                         }
                     }
                 }
@@ -1464,20 +1454,20 @@ fun SongHitsSectionCard(
                         val isPlaying = audioState.activeTrackId == "hit_${hit.track.id}" && audioState.isPlaying
                         val isBuffering = audioState.activeTrackId == "hit_${hit.track.id}" && audioState.isBuffering
                         if (index > 0) {
-                            HorizontalDivider(color = cardBorder.copy(alpha = 0.6f))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                         }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
                                 text = "#${hit.rank}",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (hit.rank <= 3) primaryPurple else neutralMuted,
+                                color = if (hit.rank <= 3) GoldenAmber else ElectricSky,
                                 modifier = Modifier.width(28.dp)
                             )
                             val hitArtFallback: @Composable () -> Unit = {
@@ -1485,10 +1475,10 @@ fun SongHitsSectionCard(
                                     modifier = Modifier
                                         .size(44.dp)
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(softPurple),
+                                        .background(ElectricSky.copy(alpha = 0.16f)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Default.MusicNote, contentDescription = null, tint = accentText)
+                                    Icon(Icons.Default.MusicNote, contentDescription = null, tint = ElectricSky)
                                 }
                             }
                             if (!hit.track.artworkUrl.isNullOrBlank()) {
@@ -1510,30 +1500,25 @@ fun SongHitsSectionCard(
                                 Text(
                                     text = hit.track.title,
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = neutralText,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = hit.track.artist,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = neutralMuted,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                             IconButton(onClick = { onTogglePreview(hit) }) {
                                 if (isBuffering) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp,
-                                        color = primaryPurple
-                                    )
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                                 } else {
                                     Icon(
                                         imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayCircle,
                                         contentDescription = "Preview ${hit.track.title}",
-                                        tint = primaryPurple
+                                        tint = GoldenAmber
                                     )
                                 }
                             }
@@ -1541,20 +1526,31 @@ fun SongHitsSectionCard(
                                 Icon(
                                     imageVector = Icons.Default.Add,
                                     contentDescription = "Add ${hit.track.title} to Soundtrip",
-                                    tint = neutralMuted
+                                    tint = MintPulse
                                 )
                             }
                         }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 36.dp, bottom = 2.dp),
+                                .padding(start = 38.dp, bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            OpenInPlatformMenuButton(
-                                label = "Open in",
-                                onOpenSpotify = { onOpenSpotify(hit) },
-                                onOpenYouTube = { onOpenYouTube(hit) }
+                            Text(
+                                text = "Open in Spotify",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SpotifyGreen,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clickable { onOpenSpotify(hit) }
+                            )
+                            Text("•", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = "YouTube",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = YouTubeRed,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clickable { onOpenYouTube(hit) }
                             )
                         }
                     }
@@ -1564,11 +1560,7 @@ fun SongHitsSectionCard(
                             onClick = { expandedAll = !expandedAll },
                             modifier = Modifier.align(Alignment.CenterHorizontally)
                         ) {
-                            Text(
-                                text = if (expandedAll) "Show Top 5" else "Show All Top ${chartState.hits.size} Hits",
-                                color = accentText,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Text(if (expandedAll) "Show Top 5" else "Show All Top ${chartState.hits.size} Hits")
                         }
                     }
                 }

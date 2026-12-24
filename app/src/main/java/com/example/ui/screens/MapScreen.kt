@@ -363,7 +363,7 @@ fun MapScreen(
             .fillMaxSize()
             .background(if (mapTokens.isSunny) mapTokens.background else MaterialTheme.colorScheme.surfaceContainerHigh)
     ) {
-        // Full-screen interactive street map (CartoDB Positron for Sunny, Dark Matter for Midnight)
+        // Full-screen interactive OpenStreetMap view (soft styled for Sunny, dark for Midnight)
         InteractiveCrewMap(
             pins = filteredPins,
             anchorPoint = anchorGeoPoint,
@@ -631,7 +631,7 @@ fun MapScreen(
                     modifier = Modifier.testTag("map_attribution_badge")
                 ) {
                     Text(
-                        text = "© OpenStreetMap · © CARTO",
+                        text = CrewMapTileSources.ATTRIBUTION,
                         fontSize = 9.5.sp,
                         color = mapTokens.muted,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -1338,7 +1338,7 @@ private fun InteractiveCrewMap(
         Configuration.getInstance().apply {
             osmdroidBasePath = osmdroidBase
             osmdroidTileCache = osmdroidTiles
-            userAgentValue = "${context.packageName}/CrewPin"
+            userAgentValue = "CrewPin/0.4.0 (android; ${context.packageName})"
             tileFileSystemCacheMaxBytes = 64L * 1024L * 1024L
             tileFileSystemCacheTrimBytes = 48L * 1024L * 1024L
         }
@@ -1369,14 +1369,26 @@ private fun InteractiveCrewMap(
         }
     }
 
+    val loadingBgArgb = (if (mapTokens.isSunny) mapTokens.background else MaterialTheme.colorScheme.surfaceContainerHigh).toArgb()
+    val loadingLineArgb = (if (mapTokens.isSunny) mapTokens.border.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)).toArgb()
+
     val mapView = remember {
         MapView(context).apply {
-            setTileSource(if (isDark) CrewMapTileSources.midnightDarkMatter else CrewMapTileSources.sunnyPositron)
+            setBackgroundColor(loadingBgArgb)
+            setTileSource(CrewMapTileSources.openStreetMap)
             setMultiTouchControls(true)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             minZoomLevel = 3.0
             maxZoomLevel = 20.0
             tileProvider.ensureCapacity(36)
+            overlayManager.tilesOverlay.apply {
+                setColorFilter(
+                    if (isDark) CrewMapTileSources.buildMidnightTileColorFilter()
+                    else CrewMapTileSources.buildSunnyTileColorFilter()
+                )
+                loadingBackgroundColor = loadingBgArgb
+                loadingLineColor = loadingLineArgb
+            }
             controller.setZoom(14.5)
             controller.setCenter(anchorPoint)
             addMapListener(
@@ -1412,16 +1424,17 @@ private fun InteractiveCrewMap(
         }
     }
 
-    // Switch between light soft Positron (Sunny) and Dark Matter (Midnight) + cream loading tiles
-    val loadingBgArgb = (if (mapTokens.isSunny) mapTokens.background else MaterialTheme.colorScheme.surfaceContainerHigh).toArgb()
-    val loadingLineArgb = (if (mapTokens.isSunny) mapTokens.border.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)).toArgb()
+    // Apply light soft Sunny styling or cool dark Midnight styling over free OpenStreetMap tiles
     LaunchedEffect(isDark, loadingBgArgb, loadingLineArgb, mapView) {
-        val desiredSource = if (isDark) CrewMapTileSources.midnightDarkMatter else CrewMapTileSources.sunnyPositron
-        if (mapView.tileProvider.tileSource.name() != desiredSource.name()) {
-            mapView.setTileSource(desiredSource)
+        if (mapView.tileProvider.tileSource.name() != CrewMapTileSources.openStreetMap.name()) {
+            mapView.setTileSource(CrewMapTileSources.openStreetMap)
         }
+        mapView.setBackgroundColor(loadingBgArgb)
         mapView.overlayManager.tilesOverlay.apply {
-            setColorFilter(null)
+            setColorFilter(
+                if (isDark) CrewMapTileSources.buildMidnightTileColorFilter()
+                else CrewMapTileSources.buildSunnyTileColorFilter()
+            )
             loadingBackgroundColor = loadingBgArgb
             loadingLineColor = loadingLineArgb
         }
@@ -2184,13 +2197,21 @@ private fun SpotLocationPreview(
     val point = remember(lat, lng) { GeoPoint(lat, lng) }
     val previewMap = remember {
         MapView(context).apply {
-            setTileSource(if (isDark) CrewMapTileSources.midnightDarkMatter else CrewMapTileSources.sunnyPositron)
+            setBackgroundColor(loadingBg.toArgb())
+            setTileSource(CrewMapTileSources.openStreetMap)
             setMultiTouchControls(false)
             isClickable = false
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             controller.setZoom(15.5)
             controller.setCenter(point)
-            overlayManager.tilesOverlay.loadingBackgroundColor = loadingBg.toArgb()
+            overlayManager.tilesOverlay.apply {
+                setColorFilter(
+                    if (isDark) CrewMapTileSources.buildMidnightTileColorFilter()
+                    else CrewMapTileSources.buildSunnyTileColorFilter()
+                )
+                loadingBackgroundColor = loadingBg.toArgb()
+                loadingLineColor = borderColor.copy(alpha = 0.35f).toArgb()
+            }
         }
     }
     DisposableEffect(lifecycleOwner, previewMap) {
