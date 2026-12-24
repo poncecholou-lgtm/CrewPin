@@ -642,4 +642,75 @@ class CrewPinDomainTest {
         assertEquals(null, com.example.data.media.parseAudioDataUri("https://example.com/a.m4a"))
         assertEquals(null, com.example.data.media.parseAudioDataUri("data:image/jpeg;base64,abc"))
     }
+
+    @Test
+    fun clusterMapPins_groupsOverlappingAndSeparatesDistantPins() {
+        val accent = androidx.compose.ui.graphics.Color.Magenta
+        val pins = listOf(
+            com.example.ui.screens.MapPinNode(
+                id = "m1", title = "Alex", subtitle = "Coffee", emoji = "☕",
+                accent = accent, mapX = 0.5f, mapY = 0.5f, lat = 14.5995, lng = 120.9842,
+                badge = "LIVE", isMemberPin = true, memberName = "Alex"
+            ),
+            com.example.ui.screens.MapPinNode(
+                id = "m2", title = "Sam", subtitle = "Mall", emoji = "🛍️",
+                accent = accent, mapX = 0.5f, mapY = 0.5f, lat = 14.5996, lng = 120.9843,
+                badge = "NOW", isMemberPin = true, memberName = "Sam"
+            ),
+            com.example.ui.screens.MapPinNode(
+                id = "m3", title = "Mia", subtitle = "Far away", emoji = "🏖️",
+                accent = accent, mapX = 0.5f, mapY = 0.5f, lat = 14.6500, lng = 121.0500,
+                badge = "NOW", isMemberPin = true, memberName = "Mia"
+            )
+        )
+
+        val clustered = com.example.ui.screens.clusterMapPins(
+            pins = pins,
+            anchorLat = 14.5995,
+            anchorLng = 120.9842,
+            zoomLevel = 14.5,
+            thresholdPx = 46.0
+        )
+        assertEquals(2, clustered.size)
+        val group = clustered.first { it.isCluster }
+        assertEquals(2, group.pins.size)
+        val solo = clustered.first { !it.isCluster }
+        assertEquals("m3", solo.singlePin?.id)
+
+        // Zooming very close should split nearby pins apart
+        val zoomedIn = com.example.ui.screens.clusterMapPins(
+            pins = pins,
+            anchorLat = 14.5995,
+            anchorLng = 120.9842,
+            zoomLevel = 19.5,
+            thresholdPx = 46.0
+        )
+        assertEquals(3, zoomedIn.size)
+    }
+
+    @Test
+    fun selectBestSpotifyImageUrl_prefersMediumHttpsAndSkipsInvalidEntries() {
+        val picked = com.example.data.music.SpotifyAuthService.selectBestSpotifyImageUrl(
+            listOf(
+                "" to 640,
+                "null" to 640,
+                "http://i.scdn.co/image/large" to 640,
+                "http://i.scdn.co/image/medium" to 300,
+                "https://i.scdn.co/image/small" to 64
+            )
+        )
+        assertEquals("https://i.scdn.co/image/medium", picked)
+
+        val fallbackLargest = com.example.data.music.SpotifyAuthService.selectBestSpotifyImageUrl(
+            listOf(
+                "https://i.scdn.co/image/hd" to 640
+            )
+        )
+        assertEquals("https://i.scdn.co/image/hd", fallbackLargest)
+
+        val empty = com.example.data.music.SpotifyAuthService.selectBestSpotifyImageUrl(
+            listOf("" to 0, "null" to 300, null to 640)
+        )
+        assertEquals(null, empty)
+    }
 }

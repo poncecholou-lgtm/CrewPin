@@ -260,8 +260,7 @@ class SpotifyAuthService {
                     }.joinToString(", ").ifBlank { "Spotify Artist" }
                     val albumObj = item.optJSONObject("album")
                     val albumName = albumObj?.optString("name").orEmpty()
-                    val artwork = albumObj?.optJSONArray("images")?.optJSONObject(0)?.optString("url")
-                        ?.takeIf { it.isNotBlank() }
+                    val artwork = pickSpotifyImageUrl(albumObj?.optJSONArray("images"))
                     val spotifyUrl = item.optJSONObject("external_urls")?.optString("spotify")
                         ?.takeIf { it.isNotBlank() }
                         ?: "https://open.spotify.com/search/${urlEncode("$title $artists")}"
@@ -351,8 +350,7 @@ class SpotifyAuthService {
                             }
                         }
                     }
-                    val imageUrl = artist.optJSONArray("images")?.optJSONObject(0)?.optString("url")
-                        ?.takeIf { it.startsWith("https://", ignoreCase = true) }
+                    val imageUrl = pickSpotifyImageUrl(artist.optJSONArray("images"))
                     val url = artist.optJSONObject("external_urls")?.optString("spotify")
                         ?.takeIf { it.startsWith("https://", ignoreCase = true) }
                         ?: "https://open.spotify.com/search/${urlEncode(name)}"
@@ -407,8 +405,7 @@ class SpotifyAuthService {
                             ?: pl.optJSONObject("items")?.optInt("total", 0)
                             ?: 0
                         val owner = pl.optJSONObject("owner")?.optString("display_name")?.trim().orEmpty()
-                        val imageUrl = pl.optJSONArray("images")?.optJSONObject(0)?.optString("url")
-                            ?.takeIf { it.startsWith("https://", ignoreCase = true) }
+                        val imageUrl = pickSpotifyImageUrl(pl.optJSONArray("images"))
                         val url = pl.optJSONObject("external_urls")?.optString("spotify")
                             ?.takeIf { it.startsWith("https://", ignoreCase = true) }
                             ?: "https://open.spotify.com/search/${urlEncode(name)}"
@@ -508,8 +505,7 @@ class SpotifyAuthService {
         }.joinToString(", ").ifBlank { "Spotify Artist" }
         val albumObj = track.optJSONObject("album")
         val album = albumObj?.optString("name").orEmpty()
-        val artwork = albumObj?.optJSONArray("images")?.optJSONObject(0)?.optString("url")
-            ?.takeIf { it.isNotBlank() }
+        val artwork = pickSpotifyImageUrl(albumObj?.optJSONArray("images"))
         val preview = track.optString("preview_url").takeIf { it.isNotBlank() && it != "null" }
         val spotifyUrl = track.optJSONObject("external_urls")?.optString("spotify")
             ?.takeIf { it.startsWith("https://", ignoreCase = true) }
@@ -527,10 +523,46 @@ class SpotifyAuthService {
         )
     }
 
+    private fun pickSpotifyImageUrl(images: org.json.JSONArray?): String? {
+        if (images == null || images.length() == 0) return null
+        val candidates = buildList {
+            for (i in 0 until images.length()) {
+                val obj = images.optJSONObject(i) ?: continue
+                val url = obj.optString("url")
+                val width = obj.optInt("width", 0)
+                add(url to width)
+            }
+        }
+        return selectBestSpotifyImageUrl(candidates)
+    }
+
     private fun urlEncode(value: String): String =
         URLEncoder.encode(value.trim(), "UTF-8").replace("+", "%20")
 
     companion object {
         val VALID_TOP_RANGES = setOf("short_term", "medium_term", "long_term")
+
+        /**
+         * Selects the best valid HTTPS artwork URL from Spotify image entries `(url, widthPx)`.
+         * Skips blank/"null" entries, upgrades http:// to https://, and prefers medium (~160-360px)
+         * thumbnails so album art loads reliably and fast in track lists.
+         */
+        fun selectBestSpotifyImageUrl(candidates: List<Pair<String?, Int>>): String? {
+            val normalized = candidates.mapNotNull { (rawUrl, width) ->
+                val clean = rawUrl?.trim().orEmpty()
+                if (clean.isBlank() || clean.equals("null", ignoreCase = true)) return@mapNotNull null
+                val safeUrl = when {
+                    clean.startsWith("https://", ignoreCase = true) -> clean
+                    clean.startsWith("http://", ignoreCase = true) -> "https://" + clean.removePrefix("http://")
+                    else -> return@mapNotNull null
+                }
+                safeUrl to width.coerceAtLeast(0)
+            }
+            if (normalized.isEmpty()) return null
+            val medium = normalized.firstOrNull { (_, w) -> w in 160..360 }
+            if (medium != null) return medium.first
+            val largestSmall = normalized.filter { (_, w) -> w > 0 }.minByOrNull { (_, w) -> kotlin.math.abs(w - 300) }
+            return largestSmall?.first ?: normalized.first().first
+        }
     }
 }

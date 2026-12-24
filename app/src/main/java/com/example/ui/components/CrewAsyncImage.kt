@@ -77,7 +77,8 @@ fun CrewAsyncImage(
     compactFallback: Boolean = false,
     useThumbnailForDisplay: Boolean = false,
     onClickLoaded: (() -> Unit)? = null,
-    errorTag: String? = null
+    errorTag: String? = null,
+    errorFallback: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
     var retryTrigger by remember(model, thumbnailModel) { mutableIntStateOf(0) }
@@ -139,17 +140,23 @@ fun CrewAsyncImage(
             TAG,
             "Broken/unreadable media uri='${activeUri.take(120)}' isLocal=${isDeviceLocalUri(activeUri)} hasTokenUrl=${isValidFirebaseDownloadUrl(activeUri)} desc='$contentDescription'"
         )
-        CrewImageErrorState(
-            modifier = containerModifier,
-            shape = shape,
-            showRetryText = showRetryText,
-            compactFallback = compactFallback,
-            errorTag = errorTag,
-            onRetry = {
-                fellBackFromThumb = false
-                retryTrigger += 1
+        if (errorFallback != null) {
+            Box(modifier = containerModifier, contentAlignment = Alignment.Center) {
+                errorFallback()
             }
-        )
+        } else {
+            CrewImageErrorState(
+                modifier = containerModifier,
+                shape = shape,
+                showRetryText = showRetryText,
+                compactFallback = compactFallback,
+                errorTag = errorTag,
+                onRetry = {
+                    fellBackFromThumb = false
+                    retryTrigger += 1
+                }
+            )
+        }
         return
     }
 
@@ -192,6 +199,10 @@ fun CrewAsyncImage(
                 if (canFallBackFromThumb) {
                     LaunchedEffect(activeUri, retryTrigger) { fellBackFromThumb = true }
                     CrewImageSkeleton(modifier = Modifier.fillMaxSize())
+                } else if (errorFallback != null) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        errorFallback()
+                    }
                 } else {
                     CrewImageErrorState(
                         modifier = Modifier.fillMaxSize(),

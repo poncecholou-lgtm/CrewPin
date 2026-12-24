@@ -118,13 +118,22 @@ import com.example.ui.theme.MintPulse
 import com.example.ui.theme.SoftRose
 import com.example.ui.theme.SunsetCoral
 import com.example.ui.theme.crewCardShadow
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
-import android.graphics.drawable.GradientDrawable
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -132,9 +141,16 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import kotlinx.coroutines.launch
 import org.osmdroid.config.Configuration
+import org.osmdroid.events.DelayedMapListener
 import org.osmdroid.events.MapEventsReceiver
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.events.MapListener
+import org.osmdroid.events.ScrollEvent
+import org.osmdroid.events.ZoomEvent
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
@@ -144,38 +160,6 @@ import java.io.File
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
-
-private data class MapPinNode(
-    val id: String,
-    val title: String,
-    val subtitle: String,
-    val emoji: String,
-    val accent: Color,
-    val mapX: Float,
-    val mapY: Float,
-    val lat: Double?,
-    val lng: Double?,
-    val badge: String,
-    val isPulsing: Boolean = false,
-    val isSelfLive: Boolean = false,
-    val isMemberPin: Boolean = false,
-    val isSpotPin: Boolean = false,
-    val isAvoidPin: Boolean = false,
-    val shortLabel: String = "",
-    val memberUserId: String = "",
-    val memberName: String = "",
-    val memberAvatarChoice: String = "",
-    val memberPhotoUrl: String? = null
-)
-
-private fun pinInitials(name: String): String {
-    val parts = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-    return when {
-        parts.isEmpty() -> "CR"
-        parts.size == 1 -> parts[0].take(2).uppercase()
-        else -> "${parts.first().first()}${parts.last().first()}".uppercase()
-    }
-}
 
 @Composable
 fun MapScreen(
@@ -193,6 +177,7 @@ fun MapScreen(
     var showComeThroughDialog by remember { mutableStateOf(false) }
     var showSpotDialog by remember { mutableStateOf(false) }
     var selectedPin by remember { mutableStateOf<MapPinNode?>(null) }
+    var selectedClusterPins by remember { mutableStateOf<List<MapPinNode>>(emptyList()) }
     var droppedGeoPoint by remember { mutableStateOf<GeoPoint?>(null) }
     var activeDialogCoords by remember { mutableStateOf<Pair<Double, Double>?>(null) }
 
@@ -350,34 +335,40 @@ fun MapScreen(
     var recenterSignal by remember { mutableIntStateOf(0) }
     var zoomDeltaSignal by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var zoomSeq by remember { mutableIntStateOf(0) }
-    LaunchedEffect(selectedPin) {
-        if (selectedPin != null) sheetExpanded = true
+    LaunchedEffect(selectedPin, selectedClusterPins) {
+        if (selectedPin != null || selectedClusterPins.isNotEmpty()) sheetExpanded = true
     }
 
     val userLastLoc = remember(hasLocPerm, context) {
         CrewShareHelper.getBestLastKnownLocation(context)
     }
-    val anchorGeoPoint = remember(filteredPins, userLastLoc) {
+    val userGeoPoint = remember(userLastLoc) {
+        userLastLoc?.let { GeoPoint(it.latitude, it.longitude) }
+    }
+    val anchorGeoPoint = remember(filteredPins, userGeoPoint) {
         val firstRealPin = filteredPins.firstOrNull { it.lat != null && it.lng != null }
         when {
             firstRealPin != null -> GeoPoint(firstRealPin.lat!!, firstRealPin.lng!!)
-            userLastLoc != null -> GeoPoint(userLastLoc.latitude, userLastLoc.longitude)
+            userGeoPoint != null -> userGeoPoint
             else -> GeoPoint(14.5995, 120.9842)
         }
     }
 
     val activeLive = uiState.activeLiveOut
     val sheetMaxHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.48f).coerceIn(220.dp, 420.dp)
+    val topScrimColor = if (mapTokens.isSunny) mapTokens.background else MaterialTheme.colorScheme.surface
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(if (mapTokens.isSunny) mapTokens.mapBg else MaterialTheme.colorScheme.surfaceContainerHigh)
+            .background(if (mapTokens.isSunny) mapTokens.background else MaterialTheme.colorScheme.surfaceContainerHigh)
     ) {
-        // Full-screen interactive OpenStreetMap view (never nested inside LazyColumn)
+        // Full-screen interactive street map (CartoDB Positron for Sunny, Dark Matter for Midnight)
         InteractiveCrewMap(
             pins = filteredPins,
             anchorPoint = anchorGeoPoint,
+            userLocation = userGeoPoint,
+            hasSelfLivePin = filteredPins.any { it.isSelfLive },
             selectedPinId = selectedPin?.id,
             droppedPinPoint = droppedGeoPoint,
             recenterSignal = recenterSignal,
@@ -385,14 +376,39 @@ fun MapScreen(
             onSelectPin = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 droppedGeoPoint = null
+                selectedClusterPins = emptyList()
                 selectedPin = it
+            },
+            onSelectCluster = { clusterPins ->
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                droppedGeoPoint = null
+                selectedPin = null
+                selectedClusterPins = clusterPins
             },
             onLongPressMap = { geo ->
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 selectedPin = null
+                selectedClusterPins = emptyList()
                 droppedGeoPoint = geo
             },
             modifier = Modifier.fillMaxSize()
+        )
+
+        // Soft shade behind top controls for clear contrast over street labels
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(172.dp)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            topScrimColor.copy(alpha = if (mapTokens.isSunny) 0.84f else 0.78f),
+                            topScrimColor.copy(alpha = if (mapTokens.isSunny) 0.45f else 0.36f),
+                            Color.Transparent
+                        )
+                    )
+                )
         )
 
         // Top overlay header & filter chips
@@ -495,15 +511,29 @@ fun MapScreen(
             if (droppedGeoPoint == null) {
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = (if (mapTokens.isSunny) mapTokens.card else MaterialTheme.colorScheme.surface).copy(alpha = 0.88f),
-                    border = BorderStroke(1.dp, if (mapTokens.isSunny) mapTokens.border else MaterialTheme.colorScheme.outlineVariant)
+                    color = if (mapTokens.isSunny) mapTokens.card else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, if (mapTokens.isSunny) mapTokens.border else MaterialTheme.colorScheme.outlineVariant),
+                    shadowElevation = 2.dp,
+                    modifier = Modifier.testTag("map_drop_pin_hint_chip")
                 ) {
-                    Text(
-                        text = "Long-press anywhere to drop a pin",
-                        fontSize = 11.sp,
-                        color = mapTokens.muted,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Place,
+                            contentDescription = null,
+                            tint = mapTokens.primary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "Long-press anywhere to drop a pin",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (mapTokens.isSunny) mapTokens.text else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
         }
@@ -585,8 +615,30 @@ fun MapScreen(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .widthIn(max = 700.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            // Required map attribution credit in the corner right above the sheet
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.Start
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = (if (mapTokens.isSunny) mapTokens.card else MaterialTheme.colorScheme.surface).copy(alpha = 0.86f),
+                    border = BorderStroke(0.5.dp, if (mapTokens.isSunny) mapTokens.border else MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.testTag("map_attribution_badge")
+                ) {
+                    Text(
+                        text = "© OpenStreetMap · © CARTO",
+                        fontSize = 9.5.sp,
+                        color = mapTokens.muted,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
             droppedGeoPoint?.let { dropped ->
                 val coordText = String.format(Locale.US, "%.4f, %.4f", dropped.latitude, dropped.longitude)
                 val dropShape = RoundedCornerShape(16.dp)
@@ -889,6 +941,79 @@ fun MapScreen(
                             contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            if (selectedClusterPins.size > 1) {
+                                item(key = "cluster_header") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 2.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "${selectedClusterPins.size} grouped pins here",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = mapTokens.accentText
+                                        )
+                                        TextButton(onClick = { selectedClusterPins = emptyList() }) {
+                                            Text("Clear", fontSize = 12.sp, color = mapTokens.muted)
+                                        }
+                                    }
+                                }
+                                items(selectedClusterPins, key = { "cluster_item_${it.id}" }) { cPin ->
+                                    Surface(
+                                        onClick = {
+                                            selectedClusterPins = emptyList()
+                                            selectedPin = cPin
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (mapTokens.isSunny) mapTokens.card else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        border = BorderStroke(1.dp, if (mapTokens.isSunny) mapTokens.borderSubtle else MaterialTheme.colorScheme.outlineVariant)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            if (cPin.isMemberPin) {
+                                                EmojiAvatar(
+                                                    emoji = cPin.emoji,
+                                                    colorIndex = (cPin.memberName.hashCode() and 0x7fffffff) % 6,
+                                                    size = 32.dp,
+                                                    photoUri = cPin.memberPhotoUrl,
+                                                    userId = cPin.memberUserId,
+                                                    displayName = cPin.memberName,
+                                                    defaultAvatarChoice = cPin.memberAvatarChoice
+                                                )
+                                            } else {
+                                                Text(cPin.emoji, fontSize = 18.sp)
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = cPin.title,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = mapTokens.text,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = cPin.subtitle,
+                                                    fontSize = 11.sp,
+                                                    color = mapTokens.muted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            CrewIcon("chevron-right", contentDescription = "Open pin", tint = mapTokens.muted, size = 16.dp)
+                                        }
+                                    }
+                                }
+                            }
+
                             selectedPin?.let { pin ->
                                 item(key = "selected_${pin.id}") {
                                     val pinCardShape = RoundedCornerShape(mapTokens.cardRadius)
@@ -1050,14 +1175,15 @@ fun MapScreen(
                             }
 
                             item(key = "spots_header") {
+                                val hasSpots = uiState.spots.isNotEmpty()
                                 Surface(
                                     onClick = { openWithLocation("spot") { showSpotDialog = true } },
+                                    enabled = hasSpots,
                                     shape = RoundedCornerShape(10.dp),
                                     color = Color.Transparent,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("add_spot_button")
+                                        .then(if (hasSpots) Modifier.minimumInteractiveComponentSize().testTag("add_spot_button") else Modifier)
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 2.dp, vertical = 8.dp),
@@ -1071,12 +1197,14 @@ fun MapScreen(
                                             color = mapTokens.muted,
                                             modifier = Modifier.weight(1f)
                                         )
-                                        Text(
-                                            text = "Add spot",
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = mapTokens.accentText
-                                        )
+                                        if (hasSpots) {
+                                            Text(
+                                                text = "Add spot",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = mapTokens.accentText
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1157,17 +1285,18 @@ fun MapScreen(
     }
 
     if (showSpotDialog) {
-        val presetCoords = activeDialogCoords
-        AddSpotDialog(
+        val presetCoords = activeDialogCoords ?: userGeoPoint?.let { it.latitude to it.longitude }
+        AddSpotSheet(
             pinnedCoords = presetCoords,
+            fallbackCenter = anchorGeoPoint,
             onDismiss = {
                 activeDialogCoords = null
                 showSpotDialog = false
             },
-            onSave = { name, category, note, rating ->
+            onSave = { name, category, note, rating, chosenLat, chosenLng ->
                 val loc = CrewShareHelper.getBestLastKnownLocation(context)
-                val finalLat = presetCoords?.first ?: loc?.latitude
-                val finalLng = presetCoords?.second ?: loc?.longitude
+                val finalLat = chosenLat ?: presetCoords?.first ?: loc?.latitude
+                val finalLng = chosenLng ?: presetCoords?.second ?: loc?.longitude
                 viewModel.addSpot(name, category, note, rating, finalLat, finalLng)
                 activeDialogCoords = null
                 droppedGeoPoint = null
@@ -1177,24 +1306,18 @@ fun MapScreen(
     }
 }
 
-private fun resolvePinGeoPoint(pin: MapPinNode, anchor: GeoPoint): GeoPoint {
-    if (pin.lat != null && pin.lng != null) {
-        return GeoPoint(pin.lat, pin.lng)
-    }
-    val offsetLat = (pin.mapY - 0.5f) * 0.024
-    val offsetLng = (pin.mapX - 0.5f) * 0.024
-    return GeoPoint(anchor.latitude + offsetLat, anchor.longitude + offsetLng)
-}
-
 @Composable
 private fun InteractiveCrewMap(
     pins: List<MapPinNode>,
     anchorPoint: GeoPoint,
+    userLocation: GeoPoint?,
+    hasSelfLivePin: Boolean,
     selectedPinId: String?,
     droppedPinPoint: GeoPoint?,
     recenterSignal: Int,
     zoomDeltaSignal: Pair<Int, Int>?,
     onSelectPin: (MapPinNode) -> Unit,
+    onSelectCluster: (List<MapPinNode>) -> Unit,
     onLongPressMap: (GeoPoint) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1203,8 +1326,12 @@ private fun InteractiveCrewMap(
     val mapTokens = CrewTheme.tokens
     val isDark = !mapTokens.isSunny
     val currentOnLongPress by rememberUpdatedState(onLongPressMap)
+    val currentOnSelectPin by rememberUpdatedState(onSelectPin)
+    val currentOnSelectCluster by rememberUpdatedState(onSelectCluster)
+    var currentZoom by remember { mutableDoubleStateOf(14.5) }
+    var memberBitmaps by remember { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
 
-    // Configure OSMDroid cache inside app cacheDir (zero storage permissions required)
+    // Configure OSMDroid disk cache strictly inside app cacheDir (zero storage permissions)
     remember(context) {
         val osmdroidBase = File(context.cacheDir, "osmdroid").apply { mkdirs() }
         val osmdroidTiles = File(osmdroidBase, "tiles").apply { mkdirs() }
@@ -1212,18 +1339,61 @@ private fun InteractiveCrewMap(
             osmdroidBasePath = osmdroidBase
             osmdroidTileCache = osmdroidTiles
             userAgentValue = "${context.packageName}/CrewPin"
+            tileFileSystemCacheMaxBytes = 64L * 1024L * 1024L
+            tileFileSystemCacheTrimBytes = 48L * 1024L * 1024L
+        }
+    }
+
+    // Load member avatar photos asynchronously for map pins
+    val photoUrls = remember(pins) {
+        pins.filter { it.isMemberPin && !it.memberPhotoUrl.isNullOrBlank() }
+            .mapNotNull { it.memberPhotoUrl }
+            .distinct()
+    }
+    LaunchedEffect(photoUrls, context) {
+        photoUrls.forEach { url ->
+            if (!memberBitmaps.containsKey(url)) {
+                runCatching {
+                    val req = ImageRequest.Builder(context)
+                        .data(url)
+                        .size(128)
+                        .allowHardware(false)
+                        .build()
+                    val result = context.imageLoader.execute(req)
+                    val bmp = ((result as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
+                    if (bmp != null) {
+                        memberBitmaps = memberBitmaps + (url to bmp)
+                    }
+                }
+            }
         }
     }
 
     val mapView = remember {
         MapView(context).apply {
-            setTileSource(TileSourceFactory.MAPNIK)
+            setTileSource(if (isDark) CrewMapTileSources.midnightDarkMatter else CrewMapTileSources.sunnyPositron)
             setMultiTouchControls(true)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             minZoomLevel = 3.0
             maxZoomLevel = 20.0
+            tileProvider.ensureCapacity(36)
             controller.setZoom(14.5)
             controller.setCenter(anchorPoint)
+            addMapListener(
+                DelayedMapListener(
+                    object : MapListener {
+                        override fun onScroll(event: ScrollEvent?): Boolean = false
+                        override fun onZoom(event: ZoomEvent?): Boolean {
+                            val z = event?.zoomLevel ?: zoomLevelDouble
+                            if (abs(z - currentZoom) >= 0.35) {
+                                currentZoom = z
+                            }
+                            return false
+                        }
+                    },
+                    120L
+                )
+            )
         }
     }
 
@@ -1242,9 +1412,31 @@ private fun InteractiveCrewMap(
         }
     }
 
+    // Switch between light soft Positron (Sunny) and Dark Matter (Midnight) + cream loading tiles
+    val loadingBgArgb = (if (mapTokens.isSunny) mapTokens.background else MaterialTheme.colorScheme.surfaceContainerHigh).toArgb()
+    val loadingLineArgb = (if (mapTokens.isSunny) mapTokens.border.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)).toArgb()
+    LaunchedEffect(isDark, loadingBgArgb, loadingLineArgb, mapView) {
+        val desiredSource = if (isDark) CrewMapTileSources.midnightDarkMatter else CrewMapTileSources.sunnyPositron
+        if (mapView.tileProvider.tileSource.name() != desiredSource.name()) {
+            mapView.setTileSource(desiredSource)
+        }
+        mapView.overlayManager.tilesOverlay.apply {
+            setColorFilter(null)
+            loadingBackgroundColor = loadingBgArgb
+            loadingLineColor = loadingLineArgb
+        }
+        mapView.invalidate()
+    }
+
+    // Politely preload nearby tiles around the active anchor point into cacheDir
+    LaunchedEffect(anchorPoint.latitude, anchorPoint.longitude, isDark, mapView) {
+        preloadNearbyTiles(mapView, anchorPoint, mapView.zoomLevelDouble.roundToInt())
+    }
+
     LaunchedEffect(recenterSignal) {
         if (recenterSignal > 0) {
-            mapView.controller.animateTo(anchorPoint, 15.0, 450L)
+            val target = userLocation ?: anchorPoint
+            mapView.controller.animateTo(target, 15.0, 450L)
         }
     }
 
@@ -1253,29 +1445,25 @@ private fun InteractiveCrewMap(
         if (delta > 0) mapView.controller.zoomIn() else mapView.controller.zoomOut()
     }
 
-    LaunchedEffect(isDark, mapView) {
-        val overlay = mapView.overlayManager.tilesOverlay
-        if (isDark) {
-            val matrix = ColorMatrix(
-                floatArrayOf(
-                    -0.78f, 0f, 0f, 0f, 215f,
-                    0f, -0.78f, 0f, 0f, 218f,
-                    0f, 0f, -0.72f, 0f, 224f,
-                    0f, 0f, 0f, 1f, 0f
-                )
-            )
-            overlay.setColorFilter(ColorMatrixColorFilter(matrix))
-        } else {
-            overlay.setColorFilter(null)
-        }
-        mapView.invalidate()
+    val clusters = remember(pins, anchorPoint.latitude, anchorPoint.longitude, currentZoom) {
+        clusterMapPins(
+            pins = pins,
+            anchorLat = anchorPoint.latitude,
+            anchorLng = anchorPoint.longitude,
+            zoomLevel = currentZoom,
+            thresholdPx = 46.0
+        )
     }
+
+    val primaryColor = mapTokens.primary
+    val dropColor = SunsetCoral
 
     AndroidView(
         factory = { mapView },
         modifier = modifier.testTag("crew_osm_map_view"),
         update = { view ->
             view.overlays.clear()
+
             // Capture long-press gestures anywhere on the street map to drop a pin
             val eventsOverlay = MapEventsOverlay(object : MapEventsReceiver {
                 override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean = false
@@ -1289,45 +1477,89 @@ private fun InteractiveCrewMap(
             })
             view.overlays.add(eventsOverlay)
 
-            pins.forEach { pin ->
-                val isSelected = pin.id == selectedPinId
-                val geo = resolvePinGeoPoint(pin, anchorPoint)
-                val marker = Marker(view).apply {
-                    position = geo
-                    title = pin.title
-                    snippet = pin.subtitle
+            // Draw own location dot when location is known and not already represented by a live self avatar pin
+            if (userLocation != null && !hasSelfLivePin) {
+                val meMarker = Marker(view).apply {
+                    position = userLocation
+                    title = "You"
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                    val dotPx = (if (isSelected) 34 else 26) * view.resources.displayMetrics.density
-                    val borderColor = if (isSelected) android.graphics.Color.WHITE else android.graphics.Color.argb(235, 255, 255, 255)
-                    val fillDrawable = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setSize(dotPx.toInt(), dotPx.toInt())
-                        setColor(pin.accent.toArgb())
-                        setStroke((if (isSelected) 4f else 2.5f).toInt() * view.resources.displayMetrics.density.toInt().coerceAtLeast(1), borderColor)
-                    }
-                    icon = fillDrawable
+                    icon = createMyLocationDotDrawable(view.context, primaryColor)
                     setOnMarkerClickListener { _, _ ->
-                        onSelectPin(pin)
-                        view.controller.animateTo(geo, maxOf(view.zoomLevelDouble, 14.5), 350L)
+                        view.controller.animateTo(userLocation, maxOf(view.zoomLevelDouble, 15.0), 350L)
                         true
                     }
                 }
-                view.overlays.add(marker)
+                view.overlays.add(meMarker)
+            }
+
+            // Render clustered avatar pins & spot pins
+            clusters.forEach { cluster ->
+                val geo = GeoPoint(cluster.centerLat, cluster.centerLng)
+                if (cluster.isCluster) {
+                    val hasMember = cluster.pins.any { it.isMemberPin }
+                    val clusterMarker = Marker(view).apply {
+                        position = geo
+                        title = "${cluster.pins.size} pins"
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                        icon = createClusterPinDrawable(
+                            context = view.context,
+                            count = cluster.pins.size,
+                            primaryColor = primaryColor,
+                            hasMember = hasMember,
+                            memberAccent = cluster.pins.first().accent
+                        )
+                        setOnMarkerClickListener { _, _ ->
+                            currentOnSelectCluster(cluster.pins)
+                            if (view.zoomLevelDouble < 17.5) {
+                                view.controller.animateTo(geo, minOf(view.zoomLevelDouble + 1.8, 18.0), 350L)
+                            } else {
+                                view.controller.animateTo(geo, view.zoomLevelDouble, 300L)
+                            }
+                            true
+                        }
+                    }
+                    view.overlays.add(clusterMarker)
+                } else {
+                    val pin = cluster.pins.first()
+                    val isSelected = pin.id == selectedPinId
+                    val marker = Marker(view).apply {
+                        position = geo
+                        title = pin.title
+                        snippet = pin.subtitle
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                        icon = if (pin.isMemberPin) {
+                            createCrewAvatarPinDrawable(
+                                context = view.context,
+                                initials = pin.shortLabel.ifBlank { pinInitials(pin.memberName) },
+                                accentColor = pin.accent,
+                                isSelected = isSelected,
+                                isPulsing = pin.isPulsing,
+                                photoBitmap = pin.memberPhotoUrl?.let { memberBitmaps[it] }
+                            )
+                        } else {
+                            createSpotOrMemoryPinDrawable(
+                                context = view.context,
+                                accentColor = pin.accent,
+                                isSelected = isSelected,
+                                isSpot = pin.isSpotPin
+                            )
+                        }
+                        setOnMarkerClickListener { _, _ ->
+                            currentOnSelectPin(pin)
+                            view.controller.animateTo(geo, maxOf(view.zoomLevelDouble, 15.0), 350L)
+                            true
+                        }
+                    }
+                    view.overlays.add(marker)
+                }
             }
 
             if (droppedPinPoint != null) {
                 val droppedMarker = Marker(view).apply {
                     position = droppedPinPoint
                     title = "Dropped pin"
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                    val dotPx = (32 * view.resources.displayMetrics.density).toInt()
-                    val fillDrawable = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setSize(dotPx, dotPx)
-                        setColor(SunsetCoral.toArgb())
-                        setStroke((3.5f * view.resources.displayMetrics.density).toInt().coerceAtLeast(2), android.graphics.Color.WHITE)
-                    }
-                    icon = fillDrawable
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                    icon = createDroppedPinDrawable(view.context, dropColor)
                 }
                 view.overlays.add(droppedMarker)
             }
@@ -1645,82 +1877,375 @@ private fun ComeThroughDialog(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun AddSpotDialog(
-    pinnedCoords: Pair<Double, Double>? = null,
+private fun AddSpotSheet(
+    pinnedCoords: Pair<Double, Double>?,
+    fallbackCenter: GeoPoint,
     onDismiss: () -> Unit,
-    onSave: (String, SpotCategory, String, Int) -> Unit
+    onSave: (String, SpotCategory, String, Int, Double?, Double?) -> Unit
 ) {
+    val context = LocalContext.current
+    val tokens = CrewTheme.tokens
+    val scope = rememberCoroutineScope()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
     var name by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(SpotCategory.CAFE) }
     var rating by remember { mutableIntStateOf(5) }
+    var selectedCoords by remember {
+        mutableStateOf(pinnedCoords ?: (fallbackCenter.latitude to fallbackCenter.longitude))
+    }
 
-    AlertDialog(
+    var searchQuery by remember { mutableStateOf("") }
+    var isSearching by remember { mutableStateOf(false) }
+    var searchResults by remember { mutableStateOf<List<PlaceSearchResult>>(emptyList()) }
+    var searchAttempted by remember { mutableStateOf(false) }
+
+    val runPlaceSearch: () -> Unit = {
+        val q = searchQuery.trim()
+        if (q.length >= 2) {
+            scope.launch {
+                isSearching = true
+                searchAttempted = true
+                searchResults = searchPlacesForSpot(context, q)
+                isSearching = false
+            }
+        }
+    }
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text("Save to \"Our Spots\"") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        containerColor = if (tokens.isSunny) tokens.card else MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .testTag("save_spot_sheet"),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (pinnedCoords != null) {
-                    Text(
-                        text = "Using dropped pin (${String.format(Locale.US, "%.4f, %.4f", pinnedCoords.first, pinnedCoords.second)})",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
+                Text(
+                    text = "Save to \"Our Spots\"",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close",
+                        tint = tokens.muted
                     )
                 }
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Place Name") },
-                    placeholder = { Text("e.g., Corner Ramen House") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SpotCategory.entries.forEach { cat ->
-                        FilterChip(
-                            selected = category == cat,
-                            onClick = { category = cat },
-                            label = { Text("${cat.emoji} ${cat.label}") }
+            }
+
+            // Pin location preview map card
+            SpotLocationPreview(
+                lat = selectedCoords.first,
+                lng = selectedCoords.second,
+                isDark = !tokens.isSunny,
+                pinColor = tokens.primary,
+                loadingBg = if (tokens.isSunny) tokens.background else MaterialTheme.colorScheme.surfaceContainerHigh,
+                borderColor = if (tokens.isSunny) tokens.border else MaterialTheme.colorScheme.outlineVariant
+            )
+
+            // Place search field
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = {
+                    searchQuery = it
+                    if (it.isBlank()) {
+                        searchResults = emptyList()
+                        searchAttempted = false
+                    }
+                },
+                label = { Text("Search a place") },
+                placeholder = { Text("e.g., Ramen Nagi, BGC High Street") },
+                singleLine = true,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null,
+                        tint = tokens.muted
+                    )
+                },
+                trailingIcon = {
+                    if (isSearching) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = tokens.primary
                         )
+                    } else if (searchQuery.isNotBlank()) {
+                        TextButton(
+                            onClick = runPlaceSearch,
+                            modifier = Modifier.testTag("spot_search_submit_button")
+                        ) {
+                            Text("Find", color = tokens.primary, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { runPlaceSearch() }),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("spot_place_search_input")
+            )
+
+            if (searchResults.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (tokens.isSunny) tokens.cardAlt else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, if (tokens.isSunny) tokens.border else MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        searchResults.forEachIndexed { idx, result ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        name = result.shortName
+                                        selectedCoords = result.latitude to result.longitude
+                                        searchQuery = result.shortName
+                                        searchResults = emptyList()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Place,
+                                    contentDescription = null,
+                                    tint = tokens.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = result.shortName,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = tokens.text,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = result.displayName,
+                                        fontSize = 11.sp,
+                                        color = tokens.muted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            if (idx < searchResults.lastIndex) {
+                                HorizontalDivider(color = if (tokens.isSunny) tokens.borderSubtle else MaterialTheme.colorScheme.outlineVariant)
+                            }
+                        }
                     }
                 }
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("Crew Note (Optional)") },
-                    placeholder = { Text("e.g., Order the garlic fries, tight parking") },
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth()
+            } else if (searchAttempted && !isSearching) {
+                Text(
+                    text = "No matching places found. You can still name and save this pin manually.",
+                    fontSize = 11.sp,
+                    color = tokens.muted
                 )
-                Text("Crew Rating", style = MaterialTheme.typography.labelLarge)
+            }
+
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Place Name") },
+                placeholder = { Text("e.g., Corner Ramen House") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("spot_name_input")
+            )
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                SpotCategory.entries.forEach { cat ->
+                    FilterChip(
+                        selected = category == cat,
+                        onClick = { category = cat },
+                        label = { Text("${cat.emoji} ${cat.label}") }
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it },
+                label = { Text("Crew Note (Optional)") },
+                placeholder = { Text("e.g., Order the garlic fries, tight parking") },
+                maxLines = 3,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Crew Rating",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = tokens.text
+                )
                 Row {
                     (1..5).forEach { star ->
-                        IconButton(onClick = { rating = star }) {
+                        IconButton(
+                            onClick = { rating = star },
+                            modifier = Modifier.testTag("spot_rating_star_$star")
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.Star,
                                 contentDescription = "$star stars",
-                                tint = if (star <= rating) GoldenAmber else MaterialTheme.colorScheme.outline
+                                tint = if (star <= rating) GoldenAmber else tokens.border,
+                                modifier = Modifier.size(28.dp)
                             )
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSave(name.trim(), category, note.trim(), rating) },
-                enabled = name.isNotBlank()
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Save Spot")
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                ) {
+                    Text("Cancel")
+                }
+                Button(
+                    onClick = {
+                        onSave(
+                            name.trim(),
+                            category,
+                            note.trim(),
+                            rating,
+                            selectedCoords.first,
+                            selectedCoords.second
+                        )
+                    },
+                    enabled = name.isNotBlank(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = tokens.primary,
+                        contentColor = tokens.onPrimary
+                    ),
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .height(48.dp)
+                        .testTag("save_spot_confirm_button")
+                ) {
+                    Text("Save Spot", fontWeight = FontWeight.SemiBold)
+                }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
-    )
+    }
+}
+
+@Composable
+private fun SpotLocationPreview(
+    lat: Double,
+    lng: Double,
+    isDark: Boolean,
+    pinColor: Color,
+    loadingBg: Color,
+    borderColor: Color
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val point = remember(lat, lng) { GeoPoint(lat, lng) }
+    val previewMap = remember {
+        MapView(context).apply {
+            setTileSource(if (isDark) CrewMapTileSources.midnightDarkMatter else CrewMapTileSources.sunnyPositron)
+            setMultiTouchControls(false)
+            isClickable = false
+            zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
+            controller.setZoom(15.5)
+            controller.setCenter(point)
+            overlayManager.tilesOverlay.loadingBackgroundColor = loadingBg.toArgb()
+        }
+    }
+    DisposableEffect(lifecycleOwner, previewMap) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> previewMap.onResume()
+                Lifecycle.Event.ON_PAUSE -> previewMap.onPause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            runCatching { previewMap.onDetach() }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(126.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(16.dp))
+            .background(loadingBg)
+    ) {
+        AndroidView(
+            factory = { previewMap },
+            modifier = Modifier.fillMaxSize(),
+            update = { view ->
+                view.controller.setCenter(point)
+                view.overlays.clear()
+                val marker = Marker(view).apply {
+                    position = point
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                    icon = createDroppedPinDrawable(view.context, pinColor)
+                }
+                view.overlays.add(marker)
+                view.invalidate()
+            }
+        )
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = (if (!isDark) CrewTheme.tokens.card else MaterialTheme.colorScheme.surface).copy(alpha = 0.92f),
+            border = BorderStroke(0.5.dp, borderColor),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(8.dp)
+        ) {
+            Text(
+                text = String.format(Locale.US, "%.4f, %.4f", lat, lng),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (!isDark) CrewTheme.tokens.text else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+            )
+        }
+    }
 }

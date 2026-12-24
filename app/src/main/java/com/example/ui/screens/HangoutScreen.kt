@@ -39,6 +39,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Forum
@@ -83,6 +84,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -189,6 +191,7 @@ fun HangoutScreen(
     var showCountdownDialog by remember { mutableStateOf(false) }
     var spunMovie by remember { mutableStateOf<MovieNightEntity?>(null) }
     var reviewMovie by remember { mutableStateOf<MovieNightEntity?>(null) }
+    var devBannerDismissed by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(uiState.nowPlaying?.id, liveStreamState.tunedInLive) {
         uiState.nowPlaying?.let { viewModel.resolveArtworkIfNeeded(it) }
@@ -595,6 +598,12 @@ fun HangoutScreen(
                                             CrewShareHelper.youtubeLinkForTrack(track.title, track.artist, track.linkUrl)
                                         )
                                     },
+                                    onOpenYtMusic = {
+                                        CrewShareHelper.openExternalUrl(
+                                            context,
+                                            CrewShareHelper.youtubeMusicLinkForTrack(track.title, track.artist)
+                                        )
+                                    },
                                     onDelete = { viewModel.deleteJamTrack(track.id) }
                                 )
                             }
@@ -651,53 +660,42 @@ fun HangoutScreen(
 
                     1 -> {
                         // My Library sub-tab: Music Taste + Your Spotify + Your YouTube
-                        item {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("music_in_development_banner"),
-                                shape = RoundedCornerShape(tokens.cardRadius),
-                                color = if (tokens.isSunny) tokens.softAccent else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (tokens.isSunny) tokens.borderSubtle else MaterialTheme.colorScheme.outlineVariant
-                                )
-                            ) {
-                                Row(
+                        if (!devBannerDismissed) {
+                            item(key = "music_dev_banner") {
+                                Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.Top,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Info,
-                                        contentDescription = "Music in development notice",
-                                        tint = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier
-                                            .padding(top = 1.dp)
-                                            .size(18.dp)
+                                        .testTag("music_in_development_banner"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (tokens.isSunny) tokens.softAccent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (tokens.isSunny) tokens.borderSubtle else MaterialTheme.colorScheme.outlineVariant
                                     )
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Text(
-                                            text = "My Library (Beta)",
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
-                                        )
                                         val devLinkColor = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.primary
-                                        val noticeText = buildAnnotatedString {
-                                            append("30s previews and YouTube / YT Music playback work for everyone. Personal library sync requires allowlist access from the owner/developer — ")
+                                        Icon(
+                                            imageVector = Icons.Outlined.Info,
+                                            contentDescription = "Music in development notice",
+                                            tint = devLinkColor,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        val compactNotice = buildAnnotatedString {
+                                            append("Beta: library sync needs allowlist · ")
                                             withLink(
                                                 LinkAnnotation.Url(
                                                     url = CrewShareHelper.DEVELOPER_CONTACT_URL,
                                                     styles = TextLinkStyles(
                                                         style = SpanStyle(
                                                             color = devLinkColor,
-                                                            fontWeight = FontWeight.Bold,
+                                                            fontWeight = FontWeight.SemiBold,
                                                             textDecoration = TextDecoration.Underline
                                                         )
                                                     ),
@@ -706,48 +704,30 @@ fun HangoutScreen(
                                                     }
                                                 )
                                             ) {
-                                                append("click me")
+                                                append("Contact dev")
                                             }
-                                            append(" to message the developer.")
                                         }
                                         Text(
-                                            text = noticeText,
-                                            fontSize = 12.sp,
-                                            lineHeight = 17.sp,
-                                            color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant
+                                            text = compactNotice,
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 15.sp,
+                                            color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
                                         )
-                                        Surface(
-                                            onClick = {
-                                                CrewShareHelper.openExternalUrl(context, CrewShareHelper.DEVELOPER_CONTACT_URL)
-                                            },
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = if (tokens.isSunny) tokens.card else MaterialTheme.colorScheme.surfaceContainer,
-                                            border = BorderStroke(
-                                                1.dp,
-                                                if (tokens.isSunny) tokens.borderSubtle else MaterialTheme.colorScheme.outlineVariant
-                                            ),
+                                        IconButton(
+                                            onClick = { devBannerDismissed = true },
                                             modifier = Modifier
                                                 .minimumInteractiveComponentSize()
-                                                .testTag("developer_allowlist_contact_button")
+                                                .testTag("dismiss_music_dev_banner")
                                         ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                Text(
-                                                    text = "Message the developer · Click me",
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = devLinkColor
-                                                )
-                                                Icon(
-                                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                                    contentDescription = "Message developer",
-                                                    tint = devLinkColor,
-                                                    modifier = Modifier.size(13.dp)
-                                                )
-                                            }
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = "Dismiss beta notice",
+                                                tint = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(16.dp)
+                                            )
                                         }
                                     }
                                 }
@@ -783,6 +763,12 @@ fun HangoutScreen(
                                 },
                                 onOpenExternalUrl = { url ->
                                     CrewShareHelper.openExternalUrl(context, url)
+                                },
+                                fallbackArtworkLookup = { track ->
+                                    trackMediaCache[trackCacheKey(track.title, track.artist)]?.artworkUrl
+                                },
+                                onResolveMissingArtwork = { track ->
+                                    viewModel.resolveArtworkForTrack(track.title, track.artist)
                                 }
                             )
                         }
@@ -1110,6 +1096,7 @@ private fun JamTrackCard(
     onVote: () -> Unit,
     onOpenSpotify: () -> Unit,
     onOpenYouTube: () -> Unit,
+    onOpenYtMusic: () -> Unit,
     onDelete: () -> Unit
 ) {
     val isPreviewPlaying = audioState.activeTrackId == track.id && audioState.isPlaying
@@ -1256,31 +1243,11 @@ private fun JamTrackCard(
                         }
                     }
 
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = tokens.noteMint.background,
-                        modifier = Modifier
-                            .height(32.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable(onClick = onOpenSpotify)
-                    ) {
-                        Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-                            Text("Spotify", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.noteMint.text)
-                        }
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = tokens.notePink.background,
-                        modifier = Modifier
-                            .height(32.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable(onClick = onOpenYouTube)
-                    ) {
-                        Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-                            Text("YouTube", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.notePink.text)
-                        }
-                    }
+                    OpenInPlatformMenuButton(
+                        onOpenSpotify = onOpenSpotify,
+                        onOpenYouTube = onOpenYouTube,
+                        onOpenYtMusic = onOpenYtMusic
+                    )
 
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -1396,21 +1363,11 @@ private fun JamTrackCard(
                     Text(if (isPreviewPlaying) "Pause" else "Preview 30s", style = MaterialTheme.typography.labelMedium)
                 }
 
-                OutlinedButton(
-                    onClick = onOpenSpotify,
-                    border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.55f)),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text("Spotify", color = SpotifyGreen, style = MaterialTheme.typography.labelMedium)
-                }
-
-                OutlinedButton(
-                    onClick = onOpenYouTube,
-                    border = BorderStroke(1.dp, YouTubeRed.copy(alpha = 0.55f)),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text("YouTube", color = YouTubeRed, style = MaterialTheme.typography.labelMedium)
-                }
+                OpenInPlatformMenuButton(
+                    onOpenSpotify = onOpenSpotify,
+                    onOpenYouTube = onOpenYouTube,
+                    onOpenYtMusic = onOpenYtMusic
+                )
 
                 TextButton(onClick = onVote) {
                     Icon(Icons.Default.ThumbUp, contentDescription = "Upvote song", modifier = Modifier.size(15.dp))

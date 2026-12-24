@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -91,6 +92,8 @@ fun SpotifyLibrarySection(
     onPlayTrack: (MusicSearchResult) -> Unit,
     onAddTrackToQueue: (MusicSearchResult) -> Unit,
     onOpenExternalUrl: (String) -> Unit,
+    fallbackArtworkLookup: (MusicSearchResult) -> String? = { null },
+    onResolveMissingArtwork: (MusicSearchResult) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = CrewTheme.tokens
@@ -407,7 +410,9 @@ fun SpotifyLibrarySection(
                         audioState = audioState,
                         onPlayTrack = onPlayTrack,
                         onAddTrackToQueue = onAddTrackToQueue,
-                        onOpenExternalUrl = onOpenExternalUrl
+                        onOpenExternalUrl = onOpenExternalUrl,
+                        fallbackArtworkLookup = fallbackArtworkLookup,
+                        onResolveMissingArtwork = onResolveMissingArtwork
                     )
                 }
 
@@ -419,7 +424,9 @@ fun SpotifyLibrarySection(
                         audioState = audioState,
                         onPlayTrack = onPlayTrack,
                         onAddTrackToQueue = onAddTrackToQueue,
-                        onOpenExternalUrl = onOpenExternalUrl
+                        onOpenExternalUrl = onOpenExternalUrl,
+                        fallbackArtworkLookup = fallbackArtworkLookup,
+                        onResolveMissingArtwork = onResolveMissingArtwork
                     )
                 }
 
@@ -431,7 +438,9 @@ fun SpotifyLibrarySection(
                         audioState = audioState,
                         onPlayTrack = onPlayTrack,
                         onAddTrackToQueue = onAddTrackToQueue,
-                        onOpenExternalUrl = onOpenExternalUrl
+                        onOpenExternalUrl = onOpenExternalUrl,
+                        fallbackArtworkLookup = fallbackArtworkLookup,
+                        onResolveMissingArtwork = onResolveMissingArtwork
                     )
                 }
 
@@ -597,7 +606,9 @@ private fun SpotifyTrackList(
     audioState: PreviewPlayerState,
     onPlayTrack: (MusicSearchResult) -> Unit,
     onAddTrackToQueue: (MusicSearchResult) -> Unit,
-    onOpenExternalUrl: (String) -> Unit
+    onOpenExternalUrl: (String) -> Unit,
+    fallbackArtworkLookup: (MusicSearchResult) -> String? = { null },
+    onResolveMissingArtwork: (MusicSearchResult) -> Unit = {}
 ) {
     val tokens = CrewTheme.tokens
     if (tracks.isEmpty()) {
@@ -609,6 +620,14 @@ private fun SpotifyTrackList(
             val trackKey = "sp_preview_${track.id}"
             val isThisPlaying = audioState.activeTrackId == trackKey && audioState.isPlaying
             val isThisBuffering = audioState.activeTrackId == trackKey && audioState.isBuffering
+            val resolvedArtwork = track.artworkUrl?.takeIf { it.isNotBlank() }
+                ?: fallbackArtworkLookup(track)?.takeIf { it.isNotBlank() }
+
+            LaunchedEffect(track.id, resolvedArtwork) {
+                if (resolvedArtwork.isNullOrBlank()) {
+                    onResolveMissingArtwork(track)
+                }
+            }
 
             Row(
                 modifier = Modifier
@@ -648,32 +667,39 @@ private fun SpotifyTrackList(
                     }
                 }
 
-                if (!track.artworkUrl.isNullOrBlank()) {
+                val artFallback: @Composable () -> Unit = {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(tokens.tileRadius))
+                            .background(if (tokens.isSunny) tokens.softAccent else MaterialTheme.colorScheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MusicNote,
+                            contentDescription = track.title,
+                            tint = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                if (!resolvedArtwork.isNullOrBlank()) {
                     CrewAsyncImage(
-                        model = track.artworkUrl,
+                        model = resolvedArtwork,
                         contentDescription = track.title,
                         contentScale = ContentScale.Crop,
                         aspectRatio = 1f,
                         shape = RoundedCornerShape(tokens.tileRadius),
                         showRetryText = false,
                         compactFallback = true,
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(44.dp),
+                        errorFallback = {
+                            LaunchedEffect(track.id) { onResolveMissingArtwork(track) }
+                            artFallback()
+                        }
                     )
                 } else {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(tokens.tileRadius))
-                            .background(if (tokens.isSunny) tokens.softAccent else SpotifyGreen.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.MusicNote,
-                            contentDescription = null,
-                            tint = if (tokens.isSunny) tokens.accentText else SpotifyGreen,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    artFallback()
                 }
 
                 Column(modifier = Modifier.weight(1f)) {

@@ -1429,10 +1429,16 @@ class CrewPinViewModel(
     }
 
     fun resolveArtworkIfNeeded(track: JamTrackEntity) {
-        val key = trackCacheKey(track.title, track.artist)
+        resolveArtworkForTrack(track.title, track.artist)
+    }
+
+    fun resolveArtworkForTrack(title: String, artist: String) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isBlank()) return
+        val key = trackCacheKey(cleanTitle, artist)
         if (_trackMediaCache.value.containsKey(key)) return
         viewModelScope.launch {
-            val resolved = musicRepository.resolveBestMatch(track.title, track.artist)
+            val resolved = musicRepository.resolveBestMatch(cleanTitle, artist)
             if (resolved != null) {
                 _trackMediaCache.update { it + (key to resolved) }
             }

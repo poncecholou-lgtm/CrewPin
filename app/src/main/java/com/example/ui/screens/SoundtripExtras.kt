@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
@@ -60,6 +61,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -436,50 +439,13 @@ fun LiveStreamRoomCard(
                                 }
                             }
                         }
-                        if (onOpenSpotify != null) {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = liveTokens.noteMint.background,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .height(36.dp)
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .clickable(onClick = onOpenSpotify)
-                            ) {
-                                Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                                    Text("Spotify", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = liveTokens.noteMint.text)
-                                }
-                            }
-                        }
-                        if (onOpenYouTube != null) {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = liveTokens.notePink.background,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .height(36.dp)
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .clickable(onClick = onOpenYouTube)
-                            ) {
-                                Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                                    Text("YouTube", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = liveTokens.notePink.text)
-                                }
-                            }
-                        }
-                        if (onOpenYtMusic != null) {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = liveTokens.noteYellow.background,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .height(36.dp)
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .clickable(onClick = onOpenYtMusic)
-                            ) {
-                                Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                                    Text("YT Music", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = liveTokens.noteYellow.text)
-                                }
-                            }
+                        if (onOpenSpotify != null || onOpenYouTube != null || onOpenYtMusic != null) {
+                            OpenInPlatformMenuButton(
+                                onOpenSpotify = onOpenSpotify,
+                                onOpenYouTube = onOpenYouTube,
+                                onOpenYtMusic = onOpenYtMusic,
+                                testTag = "live_open_in_menu_button"
+                            )
                         }
                         if (onStop != null) {
                             Surface(
@@ -770,38 +736,13 @@ fun LiveStreamRoomCard(
                             Text(if (isPlayingAudio) "Pause 30s" else "Play 30s")
                         }
                     }
-                    if (onOpenSpotify != null) {
-                        FilledTonalButton(
-                            onClick = onOpenSpotify,
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = SpotifyGreen.copy(alpha = 0.20f),
-                                contentColor = SpotifyGreen
-                            )
-                        ) {
-                            Text("Spotify", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    if (onOpenYouTube != null) {
-                        FilledTonalButton(
-                            onClick = onOpenYouTube,
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = YouTubeRed.copy(alpha = 0.20f),
-                                contentColor = YouTubeRed
-                            )
-                        ) {
-                            Text("YouTube", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    if (onOpenYtMusic != null) {
-                        FilledTonalButton(
-                            onClick = onOpenYtMusic,
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = SunsetCoral.copy(alpha = 0.20f),
-                                contentColor = SunsetCoral
-                            )
-                        ) {
-                            Text("YT Music", fontWeight = FontWeight.Bold)
-                        }
+                    if (onOpenSpotify != null || onOpenYouTube != null || onOpenYtMusic != null) {
+                        OpenInPlatformMenuButton(
+                            onOpenSpotify = onOpenSpotify,
+                            onOpenYouTube = onOpenYouTube,
+                            onOpenYtMusic = onOpenYtMusic,
+                            testTag = "live_open_in_menu_button"
+                        )
                     }
                     if (onStop != null) {
                         OutlinedButton(
@@ -1294,6 +1235,88 @@ fun MusicTasteAndConnectCard(
 }
 
 @Composable
+fun OpenInPlatformMenuButton(
+    onOpenSpotify: (() -> Unit)? = null,
+    onOpenYouTube: (() -> Unit)? = null,
+    onOpenYtMusic: (() -> Unit)? = null,
+    label: String = "Open in",
+    testTag: String? = null,
+    spotifyLabel: String = "Spotify",
+    youtubeLabel: String = "YouTube",
+    ytMusicLabel: String = "YT Music"
+) {
+    val tokens = CrewTheme.tokens
+    var expanded by remember { mutableStateOf(false) }
+
+    Box {
+        Surface(
+            onClick = { expanded = true },
+            shape = RoundedCornerShape(18.dp),
+            color = if (tokens.isSunny) tokens.cardAlt else MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, if (tokens.isSunny) tokens.border else MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
+                )
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = "Choose platform",
+                    tint = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            if (onOpenSpotify != null) {
+                DropdownMenuItem(
+                    text = { Text(spotifyLabel) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    onClick = {
+                        expanded = false
+                        onOpenSpotify()
+                    }
+                )
+            }
+            if (onOpenYouTube != null) {
+                DropdownMenuItem(
+                    text = { Text(youtubeLabel) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    onClick = {
+                        expanded = false
+                        onOpenYouTube()
+                    }
+                )
+            }
+            if (onOpenYtMusic != null) {
+                DropdownMenuItem(
+                    text = { Text(ytMusicLabel) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    onClick = {
+                        expanded = false
+                        onOpenYtMusic()
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun SongHitsSectionCard(
     chartState: ChartHitsUiState,
     audioState: PreviewPlayerState,
@@ -1307,15 +1330,26 @@ fun SongHitsSectionCard(
     onOpenYouTube: (ChartHitTrack) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = CrewTheme.tokens
     var expandedAll by remember { mutableStateOf(false) }
+
+    val primaryPurple = if (tokens.isSunny) tokens.primary else MaterialTheme.colorScheme.primary
+    val softPurple = if (tokens.isSunny) tokens.softAccent else MaterialTheme.colorScheme.primaryContainer
+    val accentText = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.onPrimaryContainer
+    val neutralText = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
+    val neutralMuted = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant
+    val neutralSurface = if (tokens.isSunny) tokens.cardAlt else MaterialTheme.colorScheme.surfaceContainerHigh
+    val cardBorder = if (tokens.isSunny) tokens.border else MaterialTheme.colorScheme.outlineVariant
 
     Card(
         modifier = modifier
             .fillMaxWidth()
             .testTag("song_hits_card"),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.45f)),
-        shape = MaterialTheme.shapes.large
+        colors = CardDefaults.cardColors(
+            containerColor = if (tokens.isSunny) tokens.card else MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        border = BorderStroke(1.dp, cardBorder),
+        shape = RoundedCornerShape(tokens.cardRadius)
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -1331,57 +1365,52 @@ fun SongHitsSectionCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Default.Whatshot, contentDescription = null, tint = SunsetCoral)
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(softPurple),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Whatshot,
+                            contentDescription = null,
+                            tint = accentText,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                     Column {
                         Text(
                             text = "Trending Song Hits",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            color = neutralText
                         )
                         Text(
-                            text = "Live top songs with 30s previews, Spotify & YouTube links",
+                            text = "Top songs with 30s previews and links",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = neutralMuted
                         )
                     }
                 }
+                OpenInPlatformMenuButton(
+                    label = "Open charts",
+                    spotifyLabel = "Spotify Top 50",
+                    youtubeLabel = "YouTube Charts",
+                    onOpenSpotify = onOpenSpotifyCharts,
+                    onOpenYouTube = onOpenYouTubeCharts,
+                    testTag = "trending_open_charts_menu"
+                )
                 IconButton(onClick = onRefresh) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Refresh trending song hits")
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = "Refresh trending song hits",
+                        tint = neutralMuted
+                    )
                 }
             }
 
-            // Quick open official Spotify & YouTube Charts
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilledTonalButton(
-                    onClick = onOpenSpotifyCharts,
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = SpotifyGreen.copy(alpha = 0.18f),
-                        contentColor = SpotifyGreen
-                    )
-                ) {
-                    Text("Spotify Top 50", fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
-                }
-                FilledTonalButton(
-                    onClick = onOpenYouTubeCharts,
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = YouTubeRed.copy(alpha = 0.18f),
-                        contentColor = YouTubeRed
-                    )
-                ) {
-                    Text("YouTube Top Charts", fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
-                }
-            }
-
-            // Region selector chips
+            // Region selector chips (purple selected / neutral unselected)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1406,9 +1435,13 @@ fun SongHitsSectionCard(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = primaryPurple
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Loading today's hits…", style = MaterialTheme.typography.bodySmall)
+                        Text("Loading today's hits…", style = MaterialTheme.typography.bodySmall, color = neutralMuted)
                     }
                 }
 
@@ -1417,10 +1450,10 @@ fun SongHitsSectionCard(
                         Text(
                             text = chartState.errorMessage,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
+                            color = neutralMuted
                         )
                         OutlinedButton(onClick = onRefresh) {
-                            Text("Try Again")
+                            Text("Try Again", color = primaryPurple)
                         }
                     }
                 }
@@ -1431,67 +1464,76 @@ fun SongHitsSectionCard(
                         val isPlaying = audioState.activeTrackId == "hit_${hit.track.id}" && audioState.isPlaying
                         val isBuffering = audioState.activeTrackId == "hit_${hit.track.id}" && audioState.isBuffering
                         if (index > 0) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                            HorizontalDivider(color = cardBorder.copy(alpha = 0.6f))
                         }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
                                 text = "#${hit.rank}",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (hit.rank <= 3) GoldenAmber else ElectricSky,
+                                color = if (hit.rank <= 3) primaryPurple else neutralMuted,
                                 modifier = Modifier.width(28.dp)
                             )
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(ElectricSky.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (!hit.track.artworkUrl.isNullOrBlank()) {
-                                    CrewAsyncImage(
-                                        model = hit.track.artworkUrl,
-                                        contentDescription = "${hit.track.title} cover",
-                                        contentScale = ContentScale.Crop,
-                                        aspectRatio = 1f,
-                                        shape = RoundedCornerShape(8.dp),
-                                        showRetryText = false,
-                                        compactFallback = true,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    Icon(Icons.Default.MusicNote, contentDescription = null, tint = ElectricSky)
+                            val hitArtFallback: @Composable () -> Unit = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(softPurple),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Default.MusicNote, contentDescription = null, tint = accentText)
                                 }
+                            }
+                            if (!hit.track.artworkUrl.isNullOrBlank()) {
+                                CrewAsyncImage(
+                                    model = hit.track.artworkUrl,
+                                    contentDescription = "${hit.track.title} cover",
+                                    contentScale = ContentScale.Crop,
+                                    aspectRatio = 1f,
+                                    shape = RoundedCornerShape(8.dp),
+                                    showRetryText = false,
+                                    compactFallback = true,
+                                    modifier = Modifier.size(44.dp),
+                                    errorFallback = hitArtFallback
+                                )
+                            } else {
+                                hitArtFallback()
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = hit.track.title,
                                     style = MaterialTheme.typography.titleSmall,
+                                    color = neutralText,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = hit.track.artist,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = neutralMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                             IconButton(onClick = { onTogglePreview(hit) }) {
                                 if (isBuffering) {
-                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = primaryPurple
+                                    )
                                 } else {
                                     Icon(
                                         imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayCircle,
                                         contentDescription = "Preview ${hit.track.title}",
-                                        tint = GoldenAmber
+                                        tint = primaryPurple
                                     )
                                 }
                             }
@@ -1499,30 +1541,20 @@ fun SongHitsSectionCard(
                                 Icon(
                                     imageVector = Icons.Default.Add,
                                     contentDescription = "Add ${hit.track.title} to Soundtrip",
-                                    tint = MintPulse
+                                    tint = neutralMuted
                                 )
                             }
                         }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 38.dp, bottom = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                .padding(start = 36.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Open in Spotify",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = SpotifyGreen,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clickable { onOpenSpotify(hit) }
-                            )
-                            Text("•", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                text = "YouTube",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = YouTubeRed,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clickable { onOpenYouTube(hit) }
+                            OpenInPlatformMenuButton(
+                                label = "Open in",
+                                onOpenSpotify = { onOpenSpotify(hit) },
+                                onOpenYouTube = { onOpenYouTube(hit) }
                             )
                         }
                     }
@@ -1532,7 +1564,11 @@ fun SongHitsSectionCard(
                             onClick = { expandedAll = !expandedAll },
                             modifier = Modifier.align(Alignment.CenterHorizontally)
                         ) {
-                            Text(if (expandedAll) "Show Top 5" else "Show All Top ${chartState.hits.size} Hits")
+                            Text(
+                                text = if (expandedAll) "Show Top 5" else "Show All Top ${chartState.hits.size} Hits",
+                                color = accentText,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }
