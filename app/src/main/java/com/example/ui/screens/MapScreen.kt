@@ -1386,8 +1386,8 @@ private fun InteractiveCrewMap(
                     if (isDark) CrewMapTileSources.buildMidnightTileColorFilter()
                     else CrewMapTileSources.buildSunnyTileColorFilter()
                 )
-                loadingBackgroundColor = loadingBgArgb
-                loadingLineColor = loadingLineArgb
+                loadingBackgroundColor = android.graphics.Color.TRANSPARENT
+                loadingLineColor = android.graphics.Color.TRANSPARENT
             }
             controller.setZoom(14.5)
             controller.setCenter(anchorPoint)
@@ -1435,8 +1435,8 @@ private fun InteractiveCrewMap(
                 if (isDark) CrewMapTileSources.buildMidnightTileColorFilter()
                 else CrewMapTileSources.buildSunnyTileColorFilter()
             )
-            loadingBackgroundColor = loadingBgArgb
-            loadingLineColor = loadingLineArgb
+            loadingBackgroundColor = android.graphics.Color.TRANSPARENT
+            loadingLineColor = android.graphics.Color.TRANSPARENT
         }
         mapView.invalidate()
     }
@@ -1771,123 +1771,226 @@ private fun SpotCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun LiveOutDialog(
     onDismiss: () -> Unit,
     onConfirm: (String, Int?) -> Unit
 ) {
+    val tokens = CrewTheme.tokens
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var status by remember { mutableStateOf("") }
     var duration by remember { mutableStateOf<Int?>(60) }
     val presets = listOf("Grabbing coffee ☕", "At the mall 🛍️", "On the way 🚗", "Food trip! 🍜")
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text("Go Live: \"I'm Out\"") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        containerColor = if (tokens.isSunny) tokens.card else MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .testTag("live_out_sheet"),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Share your status with an auto-stop timer. You're always in control.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "Go Live: \"I'm Out\"",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
                 )
-                OutlinedTextField(
-                    value = status,
-                    onValueChange = { status = it },
-                    label = { Text("What are you up to?") },
-                    placeholder = { Text("e.g., Grabbing iced coffee") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    presets.forEach { preset ->
-                        FilterChip(
-                            selected = status == preset,
-                            onClick = { status = preset },
-                            label = { Text(preset) }
-                        )
-                    }
-                }
-                Text("Auto-stop after", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(60 to "1 hour", 180 to "3 hours", null to "Until off").forEach { (mins, label) ->
-                        FilterChip(
-                            selected = duration == mins,
-                            onClick = { duration = mins },
-                            label = { Text(label) }
-                        )
-                    }
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close",
+                        tint = tokens.muted
+                    )
                 }
             }
-        },
-        confirmButton = {
-            Button(onClick = { onConfirm(status.ifBlank { "Out & about" }, duration) }) {
-                Text("Go Live")
+            Text(
+                text = "Share your status with an auto-stop timer. You're always in control.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedTextField(
+                value = status,
+                onValueChange = { status = it },
+                label = { Text("What are you up to?") },
+                placeholder = { Text("e.g., Grabbing iced coffee") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                presets.forEach { preset ->
+                    FilterChip(
+                        selected = status == preset,
+                        onClick = { status = preset },
+                        label = { Text(preset) }
+                    )
+                }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            Text("Auto-stop after", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(60 to "1 hour", 180 to "3 hours", null to "Until off").forEach { (mins, label) ->
+                    FilterChip(
+                        selected = duration == mins,
+                        onClick = { duration = mins },
+                        label = { Text(label) }
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                ) {
+                    Text("Cancel")
+                }
+                Button(
+                    onClick = { onConfirm(status.ifBlank { "Out & about" }, duration) },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = tokens.primary,
+                        contentColor = tokens.onPrimary
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("live_out_confirm_button")
+                ) {
+                    Text("Go Live", fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
-    )
+    }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun ComeThroughDialog(
     pinnedCoords: Pair<Double, Double>? = null,
     onDismiss: () -> Unit,
     onConfirm: (String, Int) -> Unit
 ) {
+    val tokens = CrewTheme.tokens
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var place by remember { mutableStateOf("") }
     var minutes by remember { mutableIntStateOf(45) }
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text("Drop \"Come Through\" Pin") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (pinnedCoords != null) {
-                    Text(
-                        text = "Using dropped pin (${String.format(Locale.US, "%.4f, %.4f", pinnedCoords.first, pinnedCoords.second)})",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        containerColor = if (tokens.isSunny) tokens.card else MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .testTag("come_through_sheet"),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Drop \"Come Through\" Pin",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close",
+                        tint = tokens.muted
                     )
                 }
-                OutlinedTextField(
-                    value = place,
-                    onValueChange = { place = it },
-                    label = { Text("Where are you?") },
-                    placeholder = { Text("e.g., Rooftop café, Park bench") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+            }
+            if (pinnedCoords != null) {
+                Text(
+                    text = "Using dropped pin (${String.format(Locale.US, "%.4f, %.4f", pinnedCoords.first, pinnedCoords.second)})",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.primary
                 )
-                Text("Here for", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(30, 45, 60, 120).forEach { m ->
-                        FilterChip(
-                            selected = minutes == m,
-                            onClick = { minutes = m },
-                            label = { Text("${m}m") }
-                        )
-                    }
+            }
+            OutlinedTextField(
+                value = place,
+                onValueChange = { place = it },
+                label = { Text("Where are you?") },
+                placeholder = { Text("e.g., Rooftop café, Park bench") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text("Here for", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(30, 45, 60, 120).forEach { m ->
+                    FilterChip(
+                        selected = minutes == m,
+                        onClick = { minutes = m },
+                        label = { Text("${m}m") }
+                    )
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(place.trim(), minutes) },
-                enabled = place.isNotBlank()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Pin & Share")
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                ) {
+                    Text("Cancel")
+                }
+                Button(
+                    onClick = { onConfirm(place.trim(), minutes) },
+                    enabled = place.isNotBlank(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = tokens.primary,
+                        contentColor = tokens.onPrimary
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("come_through_confirm_button")
+                ) {
+                    Text("Pin & Share", fontWeight = FontWeight.SemiBold)
+                }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
-    )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -2209,8 +2312,8 @@ private fun SpotLocationPreview(
                     if (isDark) CrewMapTileSources.buildMidnightTileColorFilter()
                     else CrewMapTileSources.buildSunnyTileColorFilter()
                 )
-                loadingBackgroundColor = loadingBg.toArgb()
-                loadingLineColor = borderColor.copy(alpha = 0.35f).toArgb()
+                loadingBackgroundColor = android.graphics.Color.TRANSPARENT
+                loadingLineColor = android.graphics.Color.TRANSPARENT
             }
         }
     }

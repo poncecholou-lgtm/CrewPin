@@ -32,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.Lock
@@ -46,6 +47,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
@@ -53,6 +55,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ScrollableTabRow
@@ -63,6 +66,7 @@ import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -129,7 +133,15 @@ fun VaultScreen(
     var revealCapsule by remember { mutableStateOf<TimeCapsuleEntity?>(null) }
     var selectedNoteCategory by remember { mutableStateOf<String?>(null) }
     var selectedMemoryTag by remember { mutableStateOf<String?>(null) }
+    var selectedQuoteSpeaker by remember { mutableStateOf<String?>(null) }
     var selectedMemeFilter by remember { mutableStateOf("all") }
+    var selectedCapsuleFilter by remember { mutableStateOf("all") }
+    val quoteSpeakers = remember(uiState.quotes) {
+        uiState.quotes.map { it.speakerName.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+    }
     val tokens = CrewTheme.tokens
 
     Box(
@@ -445,6 +457,17 @@ fun VaultScreen(
                             } else {
                                 uiState.memories.filter { it.tag == selectedMemoryTag }
                             }
+                            if (shownMemories.isEmpty() && selectedMemoryTag != null) {
+                                item {
+                                    CrewEmptyCard(
+                                        icon = Icons.Default.AutoAwesome,
+                                        title = "No Memories for $selectedMemoryTag",
+                                        subtitle = "Try another tag or clear the filter to view all crew memories.",
+                                        ctaLabel = "Show All",
+                                        onCta = { selectedMemoryTag = null }
+                                    )
+                                }
+                            }
                             items(shownMemories, key = { it.id }) { mem ->
                                 MemoryCard(
                                     memory = mem,
@@ -498,7 +521,63 @@ fun VaultScreen(
                                 )
                             }
                         } else {
-                            items(uiState.quotes, key = { it.id }) { quote ->
+                            if (quoteSpeakers.size > 1) {
+                                item {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        if (tokens.isSunny) {
+                                            VaultSunnyChip(
+                                                label = "All (${uiState.quotes.size})",
+                                                selected = selectedQuoteSpeaker == null,
+                                                onClick = { selectedQuoteSpeaker = null }
+                                            )
+                                            quoteSpeakers.forEach { speaker ->
+                                                VaultSunnyChip(
+                                                    label = speaker,
+                                                    selected = selectedQuoteSpeaker == speaker,
+                                                    onClick = {
+                                                        selectedQuoteSpeaker = if (selectedQuoteSpeaker == speaker) null else speaker
+                                                    }
+                                                )
+                                            }
+                                        } else {
+                                            FilterChip(
+                                                selected = selectedQuoteSpeaker == null,
+                                                onClick = { selectedQuoteSpeaker = null },
+                                                label = { Text("All (${uiState.quotes.size})") }
+                                            )
+                                            quoteSpeakers.forEach { speaker ->
+                                                FilterChip(
+                                                    selected = selectedQuoteSpeaker == speaker,
+                                                    onClick = {
+                                                        selectedQuoteSpeaker = if (selectedQuoteSpeaker == speaker) null else speaker
+                                                    },
+                                                    label = { Text(speaker) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            val shownQuotes = if (selectedQuoteSpeaker == null) {
+                                uiState.quotes
+                            } else {
+                                uiState.quotes.filter { it.speakerName.trim().equals(selectedQuoteSpeaker, ignoreCase = true) }
+                            }
+                            if (shownQuotes.isEmpty() && selectedQuoteSpeaker != null) {
+                                item {
+                                    CrewEmptyCard(
+                                        icon = Icons.Default.FormatQuote,
+                                        title = "No Quotes from $selectedQuoteSpeaker",
+                                        subtitle = "Clear the speaker filter to view all crew quotes.",
+                                        ctaLabel = "Show All",
+                                        onCta = { selectedQuoteSpeaker = null }
+                                    )
+                                }
+                            }
+                            items(shownQuotes, key = { it.id }) { quote ->
                                 QuoteCard(
                                     quote = quote,
                                     onOpenAuthor = {
@@ -538,26 +617,32 @@ fun VaultScreen(
                                 )
                             }
                         } else {
-                            if (tokens.isSunny) {
-                                item {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 2.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        listOf("all" to "All", "funny" to "Funny", "mine" to "Mine").forEach { (key, label) ->
+                            item {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    listOf("all" to "All", "funny" to "Funny", "mine" to "Mine").forEach { (key, label) ->
+                                        if (tokens.isSunny) {
                                             VaultSunnyChip(
                                                 label = label,
                                                 selected = selectedMemeFilter == key,
                                                 onClick = { selectedMemeFilter = key }
                                             )
+                                        } else {
+                                            FilterChip(
+                                                selected = selectedMemeFilter == key,
+                                                onClick = { selectedMemeFilter = key },
+                                                label = { Text(label) }
+                                            )
                                         }
                                     }
                                 }
                             }
-                            val shownJokes = when (if (tokens.isSunny) selectedMemeFilter else "all") {
+                            val shownJokes = when (selectedMemeFilter) {
                                 "funny" -> uiState.jokes.filter { joke ->
                                     joke.useCount > 0 || parseMemeBackstory(joke.backstory).kind != MemeMediaKind.PLAIN
                                 }
@@ -565,6 +650,17 @@ fun VaultScreen(
                                     joke.startedBy.equals(uiState.settings.myName, ignoreCase = true)
                                 }
                                 else -> uiState.jokes
+                            }
+                            if (shownJokes.isEmpty() && selectedMemeFilter != "all") {
+                                item {
+                                    CrewEmptyCard(
+                                        icon = Icons.Default.TagFaces,
+                                        title = if (selectedMemeFilter == "mine") "No Memes Posted by You" else "No Filtered Memes Yet",
+                                        subtitle = "Clear the filter to see every meme and sticker in your crew vault.",
+                                        ctaLabel = "Show All",
+                                        onCta = { selectedMemeFilter = "all" }
+                                    )
+                                }
                             }
                             items(shownJokes, key = { it.id }) { joke ->
                                 val parsedMeme = remember(joke.backstory) { parseMemeBackstory(joke.backstory) }
@@ -607,7 +703,55 @@ fun VaultScreen(
                                 )
                             }
                         } else {
-                            items(uiState.capsules, key = { it.id }) { cap ->
+                            val nowMs = System.currentTimeMillis()
+                            val lockedCount = uiState.capsules.count { !it.opened && nowMs < it.unlockAtMs }
+                            val unlockedCount = uiState.capsules.size - lockedCount
+                            item {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    listOf(
+                                        "all" to "All (${uiState.capsules.size})",
+                                        "locked" to "Locked ($lockedCount)",
+                                        "unlocked" to "Unlocked ($unlockedCount)"
+                                    ).forEach { (key, label) ->
+                                        if (tokens.isSunny) {
+                                            VaultSunnyChip(
+                                                label = label,
+                                                selected = selectedCapsuleFilter == key,
+                                                onClick = { selectedCapsuleFilter = key }
+                                            )
+                                        } else {
+                                            FilterChip(
+                                                selected = selectedCapsuleFilter == key,
+                                                onClick = { selectedCapsuleFilter = key },
+                                                label = { Text(label) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            val shownCapsules = when (selectedCapsuleFilter) {
+                                "locked" -> uiState.capsules.filter { !it.opened && nowMs < it.unlockAtMs }
+                                "unlocked" -> uiState.capsules.filter { it.opened || nowMs >= it.unlockAtMs }
+                                else -> uiState.capsules
+                            }
+                            if (shownCapsules.isEmpty() && selectedCapsuleFilter != "all") {
+                                item {
+                                    CrewEmptyCard(
+                                        icon = if (selectedCapsuleFilter == "locked") Icons.Default.Lock else Icons.Default.LockOpen,
+                                        title = if (selectedCapsuleFilter == "locked") "No Locked Capsules" else "No Unlocked Capsules Yet",
+                                        subtitle = "Clear the filter to see all sealed and ready capsules.",
+                                        ctaLabel = "Show All",
+                                        onCta = { selectedCapsuleFilter = "all" }
+                                    )
+                                }
+                            }
+                            items(shownCapsules, key = { it.id }) { cap ->
                                 TimeCapsuleCard(
                                     capsule = cap,
                                     onOpenAuthor = {
@@ -1375,7 +1519,7 @@ private fun TimeCapsuleCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun AddMemoryDialog(
     onDismiss: () -> Unit,
@@ -1403,242 +1547,352 @@ private fun AddMemoryDialog(
         }
     }
 
-    AlertDialog(
+    val tokens = CrewTheme.tokens
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
         onDismissRequest = { if (!isSaving) onDismiss() },
-        title = { Text("Pin a Memory") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        containerColor = if (tokens.isSunny) tokens.card else MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .testTag("add_memory_sheet"),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            VaultSheetHeader(title = "Pin a Memory", enabled = !isSaving, onDismiss = onDismiss)
+            OutlinedButton(
+                enabled = !isSaving,
+                onClick = {
+                    photoPicker.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (photoUri == null) "Add Photo (Optional)" else "Change Photo")
+            }
+            if (!photoUri.isNullOrBlank()) {
+                CrewAsyncImage(
+                    model = photoUri,
+                    contentDescription = "Selected photo",
+                    contentScale = ContentScale.Crop,
+                    aspectRatio = 16f / 10f,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                enabled = !isSaving,
+                label = { Text("Title") },
+                placeholder = { Text("e.g., 2 AM Ramen Run") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = story,
+                onValueChange = { story = it },
+                enabled = !isSaving,
+                label = { Text("What happened?") },
+                maxLines = 3,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = locationLabel,
+                onValueChange = { locationLabel = it },
+                enabled = !isSaving,
+                label = { Text("Place (Optional)") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                VAULT_TAGS.forEach { t ->
+                    FilterChip(
+                        selected = tag == t,
+                        enabled = !isSaving,
+                        onClick = { tag = t },
+                        label = { Text(t) }
+                    )
+                }
+            }
+            if (!saveError.isNullOrBlank()) {
+                Text(
+                    text = saveError.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedButton(
+                    onClick = onDismiss,
                     enabled = !isSaving,
-                    onClick = {
-                        photoPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth()
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
                 ) {
-                    Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (photoUri == null) "Add Photo (Optional)" else "Change Photo")
+                    Text("Cancel")
                 }
-                if (!photoUri.isNullOrBlank()) {
-                    CrewAsyncImage(
-                        model = photoUri,
-                        contentDescription = "Selected photo",
-                        contentScale = ContentScale.Crop,
-                        aspectRatio = 16f / 10f,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    enabled = !isSaving,
-                    label = { Text("Title") },
-                    placeholder = { Text("e.g., 2 AM Ramen Run") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = story,
-                    onValueChange = { story = it },
-                    enabled = !isSaving,
-                    label = { Text("What happened?") },
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = locationLabel,
-                    onValueChange = { locationLabel = it },
-                    enabled = !isSaving,
-                    label = { Text("Place (Optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    VAULT_TAGS.forEach { t ->
-                        FilterChip(
-                            selected = tag == t,
-                            enabled = !isSaving,
-                            onClick = { tag = t },
-                            label = { Text(t) }
+                Button(
+                    onClick = {
+                        scope.launch {
+                            isSaving = true
+                            saveError = null
+                            val res = onSave(title.trim(), story.trim(), photoUri, locationLabel.trim(), tag)
+                            isSaving = false
+                            res.onSuccess { onDismiss() }
+                                .onFailure { err -> saveError = err.message ?: "Could not save memory." }
+                        }
+                    },
+                    enabled = !isSaving && title.isNotBlank(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = tokens.primary,
+                        contentColor = tokens.onPrimary
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("save_memory_button")
+                ) {
+                    if (isSaving) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = tokens.onPrimary
                         )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Sending...")
+                    } else {
+                        Text("Pin It", fontWeight = FontWeight.SemiBold)
                     }
                 }
-                if (!saveError.isNullOrBlank()) {
-                    Text(
-                        text = saveError.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    scope.launch {
-                        isSaving = true
-                        saveError = null
-                        val res = onSave(title.trim(), story.trim(), photoUri, locationLabel.trim(), tag)
-                        isSaving = false
-                        res.onSuccess { onDismiss() }
-                            .onFailure { err -> saveError = err.message ?: "Could not save memory." }
-                    }
-                },
-                enabled = !isSaving && title.isNotBlank()
-            ) {
-                if (isSaving) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Sending...")
-                } else {
-                    Text("Pin It")
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isSaving) { Text("Cancel") }
         }
-    )
+    }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun AddQuoteDialog(
     members: List<String>,
     onDismiss: () -> Unit,
     onSave: (String, String, String, String) -> Unit
 ) {
+    val tokens = CrewTheme.tokens
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var text by remember { mutableStateOf("") }
     var speaker by remember { mutableStateOf(members.firstOrNull() ?: "You") }
     var contextNote by remember { mutableStateOf("") }
     var locationLabel by remember { mutableStateOf("") }
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text("Save Quote") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = { Text("What did they say?") },
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = speaker,
-                    onValueChange = { speaker = it },
-                    label = { Text("Who said it?") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    members.forEach { m ->
-                        FilterChip(selected = speaker == m, onClick = { speaker = m }, label = { Text(m) })
-                    }
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        containerColor = if (tokens.isSunny) tokens.card else MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .testTag("add_quote_sheet"),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            VaultSheetHeader(title = "Save Quote", enabled = true, onDismiss = onDismiss)
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text("What did they say?") },
+                maxLines = 3,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = speaker,
+                onValueChange = { speaker = it },
+                label = { Text("Who said it?") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                members.forEach { m ->
+                    FilterChip(selected = speaker == m, onClick = { speaker = m }, label = { Text(m) })
                 }
-                OutlinedTextField(
-                    value = contextNote,
-                    onValueChange = { contextNote = it },
-                    label = { Text("Context (Optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = locationLabel,
-                    onValueChange = { locationLabel = it },
-                    label = { Text("Place (Optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSave(text, speaker, contextNote, locationLabel) },
-                enabled = text.isNotBlank()
+            OutlinedTextField(
+                value = contextNote,
+                onValueChange = { contextNote = it },
+                label = { Text("Context (Optional)") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = locationLabel,
+                onValueChange = { locationLabel = it },
+                label = { Text("Place (Optional)") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Save")
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                ) {
+                    Text("Cancel")
+                }
+                Button(
+                    onClick = { onSave(text, speaker, contextNote, locationLabel) },
+                    enabled = text.isNotBlank(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = tokens.primary,
+                        contentColor = tokens.onPrimary
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("save_quote_button")
+                ) {
+                    Text("Save", fontWeight = FontWeight.SemiBold)
+                }
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
+        }
+    }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun AddJokeDialog(
     members: List<String>,
     onDismiss: () -> Unit,
     onSave: (String, String, String) -> Unit
 ) {
+    val tokens = CrewTheme.tokens
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var title by remember { mutableStateOf("") }
     var backstory by remember { mutableStateOf("") }
     var startedBy by remember { mutableStateOf(members.firstOrNull() ?: "Crew") }
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text("New Inside Joke") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Joke Name") },
-                    placeholder = { Text("e.g., \"5 minutes away\"") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = backstory,
-                    onValueChange = { backstory = it },
-                    label = { Text("Backstory / Lore") },
-                    maxLines = 4,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text("Started by", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    members.forEach { m ->
-                        FilterChip(selected = startedBy == m, onClick = { startedBy = m }, label = { Text(m) })
-                    }
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        containerColor = if (tokens.isSunny) tokens.card else MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .testTag("add_joke_sheet"),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            VaultSheetHeader(title = "New Inside Joke", enabled = true, onDismiss = onDismiss)
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = { Text("Joke Name") },
+                placeholder = { Text("e.g., \"5 minutes away\"") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = backstory,
+                onValueChange = { backstory = it },
+                label = { Text("Backstory / Lore") },
+                maxLines = 4,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text("Started by", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                members.forEach { m ->
+                    FilterChip(selected = startedBy == m, onClick = { startedBy = m }, label = { Text(m) })
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSave(title, backstory, startedBy) },
-                enabled = title.isNotBlank()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Add")
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                ) {
+                    Text("Cancel")
+                }
+                Button(
+                    onClick = { onSave(title, backstory, startedBy) },
+                    enabled = title.isNotBlank(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = tokens.primary,
+                        contentColor = tokens.onPrimary
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("save_joke_button")
+                ) {
+                    Text("Add", fontWeight = FontWeight.SemiBold)
+                }
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
+        }
+    }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun AddCapsuleDialog(
     onDismiss: () -> Unit,
     onSave: suspend (String, String, String?, Long) -> Result<Unit>
 ) {
     val context = LocalContext.current
+    val tokens = CrewTheme.tokens
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
@@ -1659,109 +1913,171 @@ private fun AddCapsuleDialog(
         }
     }
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = { if (!isSaving) onDismiss() },
-        title = { Text("Seal a Time Capsule") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    enabled = !isSaving,
-                    label = { Text("Capsule Title") },
-                    placeholder = { Text("e.g., Next Year's Birthday") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = message,
-                    onValueChange = { message = it },
-                    enabled = !isSaving,
-                    label = { Text("Secret Message for Later") },
-                    maxLines = 4,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedButton(
-                    enabled = !isSaving,
-                    onClick = {
-                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (photoUri == null) "Attach Photo (Optional)" else "Change Photo")
-                }
-                if (!photoUri.isNullOrBlank()) {
-                    CrewAsyncImage(
-                        model = photoUri,
-                        contentDescription = "Selected capsule photo",
-                        contentScale = ContentScale.Crop,
-                        aspectRatio = 16f / 10f,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                Text("Unlock in", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        60_000L to "1 min",
-                        24L * 60 * 60_000L to "1 day",
-                        7L * 24 * 60 * 60_000L to "1 week",
-                        30L * 24 * 60 * 60_000L to "1 month",
-                        365L * 24 * 60 * 60_000L to "1 year"
-                    ).forEach { (ms, label) ->
-                        FilterChip(
-                            selected = offsetMs == ms,
-                            enabled = !isSaving,
-                            onClick = { offsetMs = ms },
-                            label = { Text(label) }
-                        )
-                    }
-                }
-                if (!saveError.isNullOrBlank()) {
-                    Text(
-                        text = saveError.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Button(
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        containerColor = if (tokens.isSunny) tokens.card else MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .testTag("add_capsule_sheet"),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            VaultSheetHeader(title = "Seal a Time Capsule", enabled = !isSaving, onDismiss = onDismiss)
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                enabled = !isSaving,
+                label = { Text("Capsule Title") },
+                placeholder = { Text("e.g., Next Year's Birthday") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = message,
+                onValueChange = { message = it },
+                enabled = !isSaving,
+                label = { Text("Secret Message for Later") },
+                maxLines = 4,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedButton(
+                enabled = !isSaving,
                 onClick = {
-                    scope.launch {
-                        isSaving = true
-                        saveError = null
-                        val res = onSave(title.trim(), message.trim(), photoUri, System.currentTimeMillis() + offsetMs)
-                        isSaving = false
-                        res.onSuccess { onDismiss() }
-                            .onFailure { err -> saveError = err.message ?: "Could not seal capsule." }
-                    }
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 },
-                enabled = !isSaving && title.isNotBlank() && message.isNotBlank()
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
             ) {
-                if (isSaving) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
+                Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (photoUri == null) "Attach Photo (Optional)" else "Change Photo")
+            }
+            if (!photoUri.isNullOrBlank()) {
+                CrewAsyncImage(
+                    model = photoUri,
+                    contentDescription = "Selected capsule photo",
+                    contentScale = ContentScale.Crop,
+                    aspectRatio = 16f / 10f,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Text("Unlock in", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(
+                    60_000L to "1 min",
+                    24L * 60 * 60_000L to "1 day",
+                    7L * 24 * 60 * 60_000L to "1 week",
+                    30L * 24 * 60 * 60_000L to "1 month",
+                    365L * 24 * 60 * 60_000L to "1 year"
+                ).forEach { (ms, label) ->
+                    FilterChip(
+                        selected = offsetMs == ms,
+                        enabled = !isSaving,
+                        onClick = { offsetMs = ms },
+                        label = { Text(label) }
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Sending...")
-                } else {
-                    Text("Seal It")
                 }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isSaving) { Text("Cancel") }
+            if (!saveError.isNullOrBlank()) {
+                Text(
+                    text = saveError.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    enabled = !isSaving,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                ) {
+                    Text("Cancel")
+                }
+                Button(
+                    onClick = {
+                        scope.launch {
+                            isSaving = true
+                            saveError = null
+                            val res = onSave(title.trim(), message.trim(), photoUri, System.currentTimeMillis() + offsetMs)
+                            isSaving = false
+                            res.onSuccess { onDismiss() }
+                                .onFailure { err -> saveError = err.message ?: "Could not seal capsule." }
+                        }
+                    },
+                    enabled = !isSaving && title.isNotBlank() && message.isNotBlank(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = tokens.primary,
+                        contentColor = tokens.onPrimary
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("save_capsule_button")
+                ) {
+                    if (isSaving) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = tokens.onPrimary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Sending...")
+                    } else {
+                        Text("Seal It", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
         }
-    )
+    }
+}
+
+@Composable
+private fun VaultSheetHeader(
+    title: String,
+    enabled: Boolean,
+    onDismiss: () -> Unit
+) {
+    val tokens = CrewTheme.tokens
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
+        )
+        IconButton(onClick = onDismiss, enabled = enabled) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Close",
+                tint = tokens.muted
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

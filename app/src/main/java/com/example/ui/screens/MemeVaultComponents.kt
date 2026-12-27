@@ -41,17 +41,20 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -702,7 +705,7 @@ fun MemeMediaImage(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun AddMemeDialog(
     members: List<String>,
@@ -792,39 +795,44 @@ fun AddMemeDialog(
         else -> pickedMediaUri != null || gifUrlInput.isNotBlank() || caption.isNotBlank()
     }
 
-    Dialog(
+    val tokens = CrewTheme.tokens
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
         onDismissRequest = { if (!isUploading) onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        containerColor = if (tokens.isSunny) tokens.card else MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
     ) {
-        Surface(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 24.dp)
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .verticalScroll(rememberScrollState())
                 .testTag("add_meme_dialog"),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .padding(20.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Drop a Meme",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                Text(
+                    text = "Drop a Meme",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
+                )
+                IconButton(onClick = onDismiss, enabled = !isUploading) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Close",
+                        tint = tokens.muted
                     )
-                    IconButton(onClick = onDismiss, enabled = !isUploading) {
-                        Icon(Icons.Default.Close, contentDescription = "Close")
-                    }
                 }
+            }
 
                 // Clean aligned mode selector: Sticker / Photo / GIF
                 Row(
@@ -888,6 +896,7 @@ fun AddMemeDialog(
                     placeholder = { Text("e.g., Me after 1 lecture") },
                     singleLine = true,
                     enabled = !isUploading,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("meme_title_input")
@@ -1038,6 +1047,7 @@ fun AddMemeDialog(
                             label = { Text("Or paste GIF URL") },
                             placeholder = { Text("https://media.giphy.com/.../giphy.gif") },
                             singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
                         val normalizedGifPreview = remember(gifUrlInput) {
@@ -1063,6 +1073,7 @@ fun AddMemeDialog(
                     enabled = !isUploading,
                     label = { Text("Caption (Optional)") },
                     maxLines = 3,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -1093,12 +1104,22 @@ fun AddMemeDialog(
                 }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = onDismiss, enabled = !isUploading) { Text("Cancel") }
-                    Spacer(modifier = Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        enabled = !isUploading,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                    ) {
+                        Text("Cancel")
+                    }
                     Button(
                         onClick = {
                             scope.launch {
@@ -1129,22 +1150,29 @@ fun AddMemeDialog(
                             }
                         },
                         enabled = canSave,
-                        modifier = Modifier.testTag("submit_meme_button")
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.primary,
+                            contentColor = tokens.onPrimary
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("submit_meme_button")
                     ) {
                         if (isUploading) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
+                                color = tokens.onPrimary
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Sending...")
                         } else {
-                            Text("Post Meme")
+                            Text("Post Meme", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
-            }
         }
     }
 }

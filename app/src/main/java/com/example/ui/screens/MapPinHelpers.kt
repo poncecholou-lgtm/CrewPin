@@ -175,16 +175,16 @@ internal object CrewMapTileSources {
     const val ATTRIBUTION = "© OpenStreetMap contributors"
 
     /**
-     * Gently desaturates and lifts raw OSM tiles toward warm cream (#FFF8F0) so streets,
-     * parks, and water look lighter and softer while keeping road names crisp and legible.
+     * Gently desaturates and lifts raw OSM tiles toward a bright warm cream so streets,
+     * parks, and water feel airy and crisp while keeping road names easy to read.
      */
     fun buildSunnyTileColorFilter(): ColorMatrixColorFilter {
-        val sat = ColorMatrix().apply { setSaturation(0.58f) }
+        val sat = ColorMatrix().apply { setSaturation(0.64f) }
         val softWarmLift = ColorMatrix(
             floatArrayOf(
-                0.86f, 0f, 0f, 0f, 34f,
-                0f, 0.85f, 0f, 0f, 31f,
-                0f, 0f, 0.84f, 0f, 28f,
+                0.90f, 0f, 0f, 0f, 28f,
+                0f, 0.89f, 0f, 0f, 25f,
+                0f, 0f, 0.87f, 0f, 21f,
                 0f, 0f, 0f, 1f, 0f
             )
         )
@@ -193,15 +193,16 @@ internal object CrewMapTileSources {
     }
 
     /**
-     * Desaturates and cleanly inverts OSM tiles into a calm cool dark palette for Midnight theme.
+     * Desaturates and cleanly inverts OSM tiles into a balanced cool dark palette for Midnight theme
+     * with lifted road and label brightness for easier night-time scanning.
      */
     fun buildMidnightTileColorFilter(): ColorMatrixColorFilter {
-        val sat = ColorMatrix().apply { setSaturation(0.45f) }
+        val sat = ColorMatrix().apply { setSaturation(0.42f) }
         val darkInvert = ColorMatrix(
             floatArrayOf(
-                -0.82f, 0f, 0f, 0f, 218f,
-                0f, -0.82f, 0f, 0f, 220f,
-                0f, 0f, -0.76f, 0f, 232f,
+                -0.80f, 0f, 0f, 0f, 224f,
+                0f, -0.80f, 0f, 0f, 226f,
+                0f, 0f, -0.76f, 0f, 234f,
                 0f, 0f, 0f, 1f, 0f
             )
         )

@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -133,6 +134,7 @@ fun CrewScreen(
     var showAdminDialog by remember { mutableStateOf(false) }
     var showBingoDialog by remember { mutableStateOf(false) }
     var showPickDialog by remember { mutableStateOf(false) }
+    var showArcadeSheet by remember { mutableStateOf(false) }
     var showBillDialog by remember { mutableStateOf(false) }
     var showRecapDialog by remember { mutableStateOf(false) }
     var showInviteCodeCard by remember { mutableStateOf(false) }
@@ -1077,6 +1079,16 @@ fun CrewScreen(
                         )
                         HorizontalDivider(color = rowTokens.borderSubtle)
                         CrewFeatureRow(
+                            icon = Icons.Default.SportsEsports,
+                            crewIconName = null,
+                            title = "Crew arcade",
+                            subtitle = "Reflex clash, Most likely & Match",
+                            tileIndex = 3,
+                            testTag = "open_crew_arcade_row",
+                            onClick = { showArcadeSheet = true }
+                        )
+                        HorizontalDivider(color = rowTokens.borderSubtle)
+                        CrewFeatureRow(
                             icon = Icons.Default.ReceiptLong,
                             crewIconName = "bills",
                             title = "Split a bill",
@@ -1133,6 +1145,16 @@ fun CrewScreen(
                                 tileIndex = 2,
                                 testTag = "open_pick_wheel_row",
                                 onClick = { showPickDialog = true }
+                            )
+                            HorizontalDivider(color = rowTokens.borderSubtle)
+                            CrewFeatureRow(
+                                icon = Icons.Default.SportsEsports,
+                                crewIconName = null,
+                                title = "Crew arcade",
+                                subtitle = "Reflex clash, Most likely & Match",
+                                tileIndex = 3,
+                                testTag = "open_crew_arcade_row",
+                                onClick = { showArcadeSheet = true }
                             )
                             HorizontalDivider(color = rowTokens.borderSubtle)
                             CrewFeatureRow(
@@ -1227,6 +1249,14 @@ fun CrewScreen(
 
     if (showPickDialog) {
         CrewPickForUsDialog(onDismiss = { showPickDialog = false })
+    }
+
+    if (showArcadeSheet) {
+        CrewArcadeSheet(
+            memberNames = uiState.memberNames,
+            myName = uiState.settings.myName,
+            onDismiss = { showArcadeSheet = false }
+        )
     }
 
     if (showBillDialog) {
