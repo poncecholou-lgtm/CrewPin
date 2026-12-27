@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.ui.draw.drawBehind
 import android.net.Uri
 import android.util.Log
 import androidx.compose.animation.core.RepeatMode
@@ -164,7 +165,6 @@ fun CrewAsyncImage(
     val imageRequest = remember(requestData, activeUri, retryTrigger, context) {
         ImageRequest.Builder(context)
             .data(requestData)
-            .crossfade(true)
             .apply {
                 if (retryTrigger > 0) {
                     memoryCachePolicy(CachePolicy.DISABLED)
@@ -240,7 +240,7 @@ fun CrewImageSkeleton(
     modifier: Modifier = Modifier
 ) {
     val transition = rememberInfiniteTransition(label = "crew_img_skeleton")
-    val alpha by transition.animateFloat(
+    val alpha = transition.animateFloat(
         initialValue = 0.38f,
         targetValue = 0.85f,
         animationSpec = infiniteRepeatable(
@@ -249,10 +249,9 @@ fun CrewImageSkeleton(
         ),
         label = "crew_img_skeleton_alpha"
     )
-    Box(
-        modifier = modifier
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = alpha))
-    )
+    val color = MaterialTheme.colorScheme.surfaceContainerHighest
+    // Reading the value while drawing avoids recomposing on every frame
+    Box(modifier = modifier.drawBehind { drawRect(color = color, alpha = alpha.value) })
 }
 
 @Composable

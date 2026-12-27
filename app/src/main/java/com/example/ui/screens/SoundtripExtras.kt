@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -165,15 +167,15 @@ fun LiveStreamRoomCard(
     modifier: Modifier = Modifier
 ) {
     val pulse = rememberInfiniteTransition(label = "live_pulse")
-    val dotAlpha by pulse.animateFloat(
+    val dotAlpha = pulse.animateFloat(
         initialValue = 0.35f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(750, easing = LinearEasing), RepeatMode.Reverse),
         label = "dot_alpha"
     )
-    val eqBar1 by pulse.animateFloat(0.25f, 1f, infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse), label = "eq1")
-    val eqBar2 by pulse.animateFloat(0.85f, 0.2f, infiniteRepeatable(tween(340, easing = LinearEasing), RepeatMode.Reverse), label = "eq2")
-    val eqBar3 by pulse.animateFloat(0.35f, 0.95f, infiniteRepeatable(tween(520, easing = LinearEasing), RepeatMode.Reverse), label = "eq3")
+    val eqBar1 = pulse.animateFloat(0.25f, 1f, infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse), label = "eq1")
+    val eqBar2 = pulse.animateFloat(0.85f, 0.2f, infiniteRepeatable(tween(340, easing = LinearEasing), RepeatMode.Reverse), label = "eq2")
+    val eqBar3 = pulse.animateFloat(0.35f, 0.95f, infiniteRepeatable(tween(520, easing = LinearEasing), RepeatMode.Reverse), label = "eq3")
 
     val isPreviewActive = nowPlaying != null && audioState.activeTrackId == nowPlaying.id
     val isPlayingAudio = isPreviewActive && audioState.isPlaying
@@ -219,7 +221,11 @@ fun LiveStreamRoomCard(
                                         Box(
                                             modifier = Modifier
                                                 .width(2.5.dp)
-                                                .height((12 * h).dp)
+                                                .height(12.dp)
+                                                .graphicsLayer {
+                                                    scaleY = h.value
+                                                    transformOrigin = TransformOrigin(0.5f, 1f)
+                                                }
                                                 .clip(RoundedCornerShape(2.dp))
                                                 .background(liveTokens.liveCoral)
                                         )
@@ -564,7 +570,11 @@ fun LiveStreamRoomCard(
                                 Box(
                                     modifier = Modifier
                                         .width(3.dp)
-                                        .height((14 * h).dp)
+                                        .height(14.dp)
+                                                .graphicsLayer {
+                                                    scaleY = h.value
+                                                    transformOrigin = TransformOrigin(0.5f, 1f)
+                                                }
                                         .clip(RoundedCornerShape(2.dp))
                                         .background(GoldenAmber)
                                 )
@@ -574,7 +584,7 @@ fun LiveStreamRoomCard(
                         Box(
                             modifier = Modifier
                                 .size(10.dp)
-                                .alpha(if (isLiveActive) dotAlpha else 1f)
+                                .graphicsLayer { alpha = if (isLiveActive) dotAlpha.value else 1f }
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.outline)
                         )

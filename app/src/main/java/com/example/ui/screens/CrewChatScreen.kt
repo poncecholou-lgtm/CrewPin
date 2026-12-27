@@ -329,7 +329,7 @@ fun CrewChatScreen(
         }
     }
 
-    LaunchedEffect(shownMessages.size, pendingUploads.size, pendingMessages.size) {
+    LaunchedEffect(shownMessages.lastOrNull()?.id, shownMessages.size, pendingUploads.size, pendingMessages.size) {
         val total = shownMessages.size + pendingUploads.size + pendingMessages.size
         if (total > 0 && stickToBottom) {
             listState.animateScrollToItem(total - 1)

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -153,8 +154,7 @@ fun AnimatedCrewPet(
         label = "earWiggle"
     )
 
-    val isBlinking = blinkTick in 0.90f..0.95f
-    val bobDp = (sin(bobPhase.toDouble()).toFloat() * (if (isVibing) 4.5f else 2.5f)).dp
+    val bobAmplitude = if (isVibing) 4.5f else 2.5f
 
     Box(
         modifier = modifier
@@ -174,8 +174,11 @@ fun AnimatedCrewPet(
             modifier = Modifier
                 .fillMaxSize()
                 .scale(tapScale)
-                .offset(y = bobDp)
+                .graphicsLayer {
+                    translationY = (sin(bobPhase.toDouble()).toFloat() * bobAmplitude).dp.toPx()
+                }
         ) {
+            val isBlinking = blinkTick in 0.90f..0.95f
             when (pet) {
                 CrewPetKind.CAT -> drawCuteCat(tailSwing, earWiggle, isBlinking, isVibing || showHearts)
                 CrewPetKind.DOG -> drawCuteDog(tailSwing, earWiggle, isBlinking, isVibing || showHearts)
@@ -211,7 +214,9 @@ fun AnimatedCrewPet(
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .offset(y = bobDp * 0.8f)
+                .graphicsLayer {
+                    translationY = (sin(bobPhase.toDouble()).toFloat() * bobAmplitude * 0.8f).dp.toPx()
+                }
         ) {
             Text("♪", color = GoldenAmber, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }

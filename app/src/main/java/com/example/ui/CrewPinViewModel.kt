@@ -846,7 +846,9 @@ class CrewPinViewModel(
                         val isRealChat = !msg.refLabel.startsWith("STATUS:") && !msg.refLabel.startsWith("NOTE:")
                         val isFromOther = msg.userId.isNotBlank() && msg.userId != currentUserId
                         val isAllowed = msg.userId !in myMuted && !state.isHiddenMember(msg.userId)
-                        if (isRealChat && isFromOther && isAllowed && !crewMuted && !suppressInChat && !isAppForeground) {
+                        // Older messages can re-enter the 300-message window; don't notify for those
+                        val isRecent = System.currentTimeMillis() - msg.createdAtMs < 24L * 60 * 60 * 1000
+                        if (isRecent && isRealChat && isFromOther && isAllowed && !crewMuted && !suppressInChat && !isAppForeground) {
                             val preview = if (msg.refLabel.startsWith("MEDIA:")) "Sent an attachment" else msg.content
                             com.example.notifications.CrewNotificationHelper.notifyNewMessage(
                                 context = ctx,

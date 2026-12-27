@@ -43,7 +43,15 @@ class CrewPinApplication : Application(), ImageLoaderFactory {
             }
             .build()
 
+        val memory = android.app.ActivityManager.MemoryInfo()
+        val activityManager = getSystemService(android.app.ActivityManager::class.java)
+        activityManager?.getMemoryInfo(memory)
+        // Phones with about 3 GB of RAM or less
+        val lowEnd = activityManager?.isLowRamDevice == true ||
+            memory.totalMem in 1L..3_500_000_000L
+
         return ImageLoader.Builder(this)
+            .allowRgb565(lowEnd)
             .okHttpClient(okHttpClient)
             .components {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -54,7 +62,7 @@ class CrewPinApplication : Application(), ImageLoaderFactory {
             }
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizePercent(0.20)
+                    .maxSizePercent(if (lowEnd) 0.15 else 0.20)
                     .build()
             }
             .diskCache {
@@ -63,7 +71,7 @@ class CrewPinApplication : Application(), ImageLoaderFactory {
                     .maxSizeBytes(64L * 1024 * 1024)
                     .build()
             }
-            .crossfade(true)
+            .crossfade(!lowEnd)
             .build()
     }
 }

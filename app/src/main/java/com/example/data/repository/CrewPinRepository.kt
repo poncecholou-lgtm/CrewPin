@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import kotlinx.coroutines.flow.combine
 import android.content.Context
 import com.example.R
 import com.example.data.firebase.OperationType
@@ -590,9 +591,21 @@ class CrewPinRepository(
         safeSnapshotFlow("crews/$crewId/countdowns", crewCol(crewId, "countdowns"), CountdownEntity::class.java, uid)
             .map { list -> list.sortedBy { it.targetAtMs } }
 
-    fun observeMessages(crewId: String, uid: String): Flow<List<CrewMessageEntity>> =
-        safeSnapshotFlow("crews/$crewId/messages", crewCol(crewId, "messages"), CrewMessageEntity::class.java, uid)
-            .map { list -> list.sortedBy { it.createdAtMs } }
+    // Only the newest 300 messages (plus pinned ones) are kept live, so long chats stay fast
+    fun observeMessages(crewId: String, uid: String): Flow<List<CrewMessageEntity>> {
+        val path = "crews/$crewId/messages"
+        val messages = crewCol(crewId, "messages")
+        val recent = safeSnapshotFlow(
+            path,
+            messages.orderBy("createdAt", Query.Direction.DESCENDING).limit(300L),
+            CrewMessageEntity::class.java,
+            uid
+        )
+        val pinned = safeSnapshotFlow(path, messages.whereEqualTo("pinned", true), CrewMessageEntity::class.java, uid)
+        return combine(recent, pinned) { newest, saved ->
+            (newest + saved).distinctBy { it.id }.sortedBy { it.createdAtMs }
+        }
+    }
 
     fun observeTypingStatuses(crewId: String, uid: String): Flow<List<TypingStatusDoc>> =
         safeSnapshotFlow("crews/$crewId/typing", crewCol(crewId, "typing"), TypingStatusDoc::class.java, uid)
