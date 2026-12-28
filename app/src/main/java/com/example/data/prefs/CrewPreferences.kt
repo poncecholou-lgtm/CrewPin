@@ -117,7 +117,8 @@ data class CrewSettings(
     val lastReadChatMsByCrewCsv: String = "",
     val lastSeenMapMsByCrewCsv: String = "",
     val lastSeenBillsMsByCrewCsv: String = "",
-    val mutedCrewIdsCsv: String = ""
+    val mutedCrewIdsCsv: String = "",
+    val chatThemeByCrewCsv: String = ""
 )
 
 fun parseCrewTimestampMap(csv: String): Map<String, Long> {
@@ -225,6 +226,7 @@ class CrewPreferencesRepository(private val context: Context) {
         val LAST_SEEN_MAP_BY_CREW_CSV = stringPreferencesKey("last_seen_map_ms_by_crew_csv")
         val LAST_SEEN_BILLS_BY_CREW_CSV = stringPreferencesKey("last_seen_bills_ms_by_crew_csv")
         val MUTED_CREW_IDS_CSV = stringPreferencesKey("muted_crew_ids_csv")
+        val CHAT_THEME_BY_CREW_CSV = stringPreferencesKey("chat_theme_by_crew_csv")
     }
 
     val settings: Flow<CrewSettings> = context.crewDataStore.data.map { prefs ->
@@ -278,7 +280,8 @@ class CrewPreferencesRepository(private val context: Context) {
             lastReadChatMsByCrewCsv = prefs[Keys.LAST_READ_CHAT_BY_CREW_CSV] ?: "",
             lastSeenMapMsByCrewCsv = prefs[Keys.LAST_SEEN_MAP_BY_CREW_CSV] ?: "",
             lastSeenBillsMsByCrewCsv = prefs[Keys.LAST_SEEN_BILLS_BY_CREW_CSV] ?: "",
-            mutedCrewIdsCsv = prefs[Keys.MUTED_CREW_IDS_CSV] ?: ""
+            mutedCrewIdsCsv = prefs[Keys.MUTED_CREW_IDS_CSV] ?: "",
+            chatThemeByCrewCsv = prefs[Keys.CHAT_THEME_BY_CREW_CSV] ?: ""
         )
     }
 
@@ -581,7 +584,8 @@ class CrewPreferencesRepository(private val context: Context) {
                 lastReadChatMsByCrewCsv = prefs[Keys.LAST_READ_CHAT_BY_CREW_CSV] ?: "",
                 lastSeenMapMsByCrewCsv = prefs[Keys.LAST_SEEN_MAP_BY_CREW_CSV] ?: "",
                 lastSeenBillsMsByCrewCsv = prefs[Keys.LAST_SEEN_BILLS_BY_CREW_CSV] ?: "",
-                mutedCrewIdsCsv = prefs[Keys.MUTED_CREW_IDS_CSV] ?: ""
+                mutedCrewIdsCsv = prefs[Keys.MUTED_CREW_IDS_CSV] ?: "",
+                chatThemeByCrewCsv = prefs[Keys.CHAT_THEME_BY_CREW_CSV] ?: ""
             )
             val next = transform(current)
             prefs[Keys.CREW_NAME] = next.crewName
@@ -628,12 +632,19 @@ class CrewPreferencesRepository(private val context: Context) {
             prefs[Keys.LAST_SEEN_MAP_BY_CREW_CSV] = next.lastSeenMapMsByCrewCsv
             prefs[Keys.LAST_SEEN_BILLS_BY_CREW_CSV] = next.lastSeenBillsMsByCrewCsv
             prefs[Keys.MUTED_CREW_IDS_CSV] = next.mutedCrewIdsCsv
+            prefs[Keys.CHAT_THEME_BY_CREW_CSV] = next.chatThemeByCrewCsv
             syncPrefs.edit()
                 .putBoolean("is_sunny", next.isSunny)
                 .putString("transition_mode", next.transitionMode)
                 .putBoolean("welcome_banner_shown", next.welcomeBannerShown)
                 .putBoolean("theme_picked", next.themePicked)
                 .apply()
+        }
+    }
+
+    suspend fun setChatThemeByCrewCsv(csv: String) {
+        context.crewDataStore.edit { prefs ->
+            prefs[Keys.CHAT_THEME_BY_CREW_CSV] = csv
         }
     }
 

@@ -742,7 +742,14 @@ fun MapScreen(
             }
 
             if (activeLive != null) {
-                val remainingLabel = activeLive.expiresAtMs?.let { formatRemaining(it) } ?: "Live"
+                val remainingMins = activeLive.expiresAtMs?.let {
+                    ((it - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L)
+                }
+                val spotBannerText = if (remainingMins != null) {
+                    "Shared your spot for $remainingMins min"
+                } else {
+                    "Shared your spot until off"
+                }
                 val liveShape = RoundedCornerShape(14.dp)
                 Surface(
                     shape = liveShape,
@@ -768,7 +775,7 @@ fun MapScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Sharing live · $remainingLabel",
+                            text = spotBannerText,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                             color = mapTokens.text,
@@ -863,7 +870,7 @@ fun MapScreen(
                                     Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
                                 }
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("I'm out", fontSize = 14.sp, maxLines = 1, fontWeight = FontWeight.SemiBold)
+                                Text("Share spot", fontSize = 14.sp, maxLines = 1, fontWeight = FontWeight.SemiBold)
                             }
                         } else {
                             FilledTonalButton(
@@ -894,9 +901,9 @@ fun MapScreen(
                                     .minimumInteractiveComponentSize()
                             ) {
                                 if (mapTokens.isSunny) {
-                                    CrewIcon("share", contentDescription = null, tint = mapTokens.accentText, size = 17.dp)
+                                    CrewIcon("share", contentDescription = "Share location link", tint = mapTokens.accentText, size = 17.dp)
                                 } else {
-                                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Share, contentDescription = "Share location link", modifier = Modifier.size(18.dp))
                                 }
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Share link", fontSize = 14.sp, maxLines = 1, fontWeight = FontWeight.SemiBold)
@@ -1810,7 +1817,7 @@ private fun LiveOutDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Go Live: \"I'm Out\"",
+                    text = "Share your spot",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
@@ -1824,7 +1831,7 @@ private fun LiveOutDialog(
                 }
             }
             Text(
-                text = "Share your status with an auto-stop timer. You're always in control.",
+                text = "Save one spot on the map with an auto-stop timer. You're always in control.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1883,7 +1890,7 @@ private fun LiveOutDialog(
                         .height(48.dp)
                         .testTag("live_out_confirm_button")
                 ) {
-                    Text("Go Live", fontWeight = FontWeight.SemiBold)
+                    Text("Share spot", fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -2098,7 +2105,7 @@ private fun AddSpotSheet(
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Search,
-                        contentDescription = null,
+                        contentDescription = "Search places",
                         tint = tokens.muted
                     )
                 },

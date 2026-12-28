@@ -535,7 +535,7 @@ fun InstagramNoteComposerDialog(
                                 leadingIcon = {
                                     Icon(
                                         Icons.Default.Search,
-                                        contentDescription = null,
+                                        contentDescription = "Search songs",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(18.dp)
                                     )

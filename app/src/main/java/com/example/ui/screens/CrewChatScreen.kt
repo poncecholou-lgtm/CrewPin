@@ -72,6 +72,12 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.HowToVote
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -112,6 +118,8 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -122,10 +130,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.data.local.ChatKind
 import com.example.data.local.MemberProfileTarget as ProfileViewTarget
 import com.example.data.local.CrewDoc
 import com.example.data.local.CrewMessageEntity
+import com.example.data.local.PollEntity
 import com.example.data.media.ChatAttachment
 import com.example.data.media.ChatMediaHelper
 import com.example.data.media.ChatMediaType
@@ -140,6 +150,8 @@ import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import com.example.ui.theme.BadgeTextStyle
 import com.example.ui.theme.CrewTheme
 import com.example.ui.theme.CrewPalette
@@ -151,12 +163,13 @@ import com.example.ui.theme.crewCardShadow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.UUID
 
-private val STARTER_CHIPS = listOf(
-    "Who's free?",
-    "Drop a song",
-    "On my way",
-    "Home safe"
+private val STARTER_CHIP_RES = listOf(
+    R.string.chat_starter_whos_free,
+    R.string.chat_starter_drop_a_song,
+    R.string.chat_starter_on_my_way,
+    R.string.chat_starter_home_safe
 )
 
 @Composable
@@ -176,6 +189,9 @@ fun CrewChatScreen(
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     var draft by rememberSaveable { mutableStateOf("") }
+    var draftSelection by remember { mutableStateOf(TextRange.Zero) }
+    var draftComposition by remember { mutableStateOf<TextRange?>(null) }
+    var suppressedMentionAt by remember { mutableStateOf<Int?>(null) }
     var activeSender by remember(uiState.settings.myName) { mutableStateOf(uiState.settings.myName) }
     var showStatusDialog by remember { mutableStateOf(false) }
     var showNoteDialog by remember { mutableStateOf(false) }
@@ -191,6 +207,17 @@ fun CrewChatScreen(
     var heldMemberTarget by remember { mutableStateOf<MemberProfileTarget?>(null) }
     var replyingToMessage by remember { mutableStateOf<CrewMessageEntity?>(null) }
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
+    var hideNextMessage by rememberSaveable { mutableStateOf(false) }
+    var showBuzzDialog by remember { mutableStateOf(false) }
+    var showThisOrThatDialog by remember { mutableStateOf(false) }
+    var showChatThemeDialog by remember { mutableStateOf(false) }
+    var activeChessGameId by remember { mutableStateOf<String?>(null) }
+    var burstEmojis by remember { mutableStateOf<List<String>>(emptyList()) }
+    var burstKey by remember { mutableIntStateOf(0) }
+    val triggerBurst: (List<String>) -> Unit = { emojis ->
+        burstEmojis = emojis
+        burstKey += 1
+    }
 
     val voiceRecorder = remember(context) { VoiceMessageRecorder(context.applicationContext) }
     val voicePlayer = remember { VoiceMessagePlayer() }
@@ -215,7 +242,11 @@ fun CrewChatScreen(
         if (mention.isNotEmpty()) {
             val prefix = "@$mention "
             if (!draft.contains(prefix)) {
-                draft = if (draft.isBlank()) prefix else "${draft.trimEnd()} $prefix"
+                val updated = if (draft.isBlank()) prefix else "${draft.trimEnd()} $prefix"
+                draft = updated
+                draftSelection = TextRange(updated.length)
+                draftComposition = null
+                suppressedMentionAt = null
             }
             viewModel.consumeDraftChatMention()
         }
@@ -224,6 +255,42 @@ fun CrewChatScreen(
     val listState = rememberLazyListState()
     val shownMessages = remember(uiState.chatMessages) {
         uiState.visibleChatMessages.distinctBy { it.id.ifBlank { "${it.createdAtMs}_${it.senderName}_${it.content.hashCode()}" } }
+    }
+    val latestChessByGameId = remember(shownMessages) {
+        latestChessStatesByGameId(shownMessages)
+    }
+    val latestChessMsgIdByGameId = remember(shownMessages) {
+        val map = mutableMapOf<String, String>()
+        for (msg in shownMessages) {
+            val gId = chessGameIdFromRef(msg.refLabel) ?: continue
+            if (ChessGameState.decode(msg.content) != null) {
+                map[gId] = msg.id
+            }
+        }
+        map
+    }
+    var seededBurstCrewId by remember { mutableStateOf<String?>(null) }
+    var lastSeenBurstMsgKey by remember { mutableStateOf<String?>(null) }
+    val latestShownMsg = shownMessages.lastOrNull()
+    val latestShownMsgKey = latestShownMsg?.let { "${it.id}_${it.createdAtMs}_${it.content.hashCode()}" }
+    LaunchedEffect(uiState.activeCrew?.id, latestShownMsgKey) {
+        val crewKey = uiState.activeCrew?.id ?: "local"
+        if (seededBurstCrewId != crewKey) {
+            seededBurstCrewId = crewKey
+            lastSeenBurstMsgKey = latestShownMsgKey
+            return@LaunchedEffect
+        }
+        if (latestShownMsg != null && latestShownMsgKey != null && latestShownMsgKey != lastSeenBurstMsgKey) {
+            lastSeenBurstMsgKey = latestShownMsgKey
+            val isOwnIncoming = (uiState.currentUserId.isNotBlank() && latestShownMsg.userId == uiState.currentUserId) ||
+                latestShownMsg.senderName == uiState.settings.myName
+            if (!isOwnIncoming) {
+                detectEmojiBurst(latestShownMsg.content)?.let(triggerBurst)
+                if (isBuzzTargetedAtMe(latestShownMsg.refLabel, uiState.settings.myName)) {
+                    triggerDeviceBuzz(context)
+                }
+            }
+        }
     }
     val pinnedMessages = uiState.pinnedMessages
     var pinnedBannerIndex by remember { mutableStateOf(0) }
@@ -252,6 +319,63 @@ fun CrewChatScreen(
     }
     val onlineCount = remember(livePresences) {
         livePresences.count { it.isActuallyOnline }
+    }
+    val allMentionCandidates = remember(
+        livePresences,
+        uiState.memberNames,
+        uiState.currentUserId,
+        uiState.settings.myName,
+        uiState.publicProfiles,
+        uiState.profile,
+        uiState.settings.defaultAvatarChoice,
+        uiState.settings.profilePhotoUri
+    ) {
+        val byLower = linkedMapOf<String, MentionCandidate>()
+        livePresences.forEach { p ->
+            val clean = p.name.trim()
+            if (clean.isNotBlank()) {
+                val isSelf = (uiState.currentUserId.isNotBlank() && p.userId == uiState.currentUserId) ||
+                    clean.equals(uiState.settings.myName.trim(), ignoreCase = true)
+                byLower[clean.lowercase()] = MentionCandidate(
+                    name = clean,
+                    emoji = p.emoji,
+                    userId = p.userId,
+                    photoUrl = uiState.resolveMemberPhotoUrl(p.userId, clean) ?: p.photoUri,
+                    avatarChoice = uiState.resolveMemberAvatarChoice(p.userId, clean),
+                    isOnline = p.isActuallyOnline,
+                    isSelf = isSelf
+                )
+            }
+        }
+        uiState.memberNames.forEach { raw ->
+            val clean = raw.trim()
+            if (clean.isNotBlank() && !byLower.containsKey(clean.lowercase())) {
+                val isSelf = clean.equals(uiState.settings.myName.trim(), ignoreCase = true)
+                byLower[clean.lowercase()] = MentionCandidate(
+                    name = clean,
+                    emoji = "😄",
+                    isSelf = isSelf
+                )
+            }
+        }
+        byLower.values.toList()
+    }
+    val rawMentionQuery = remember(draft, draftSelection) {
+        extractActiveMentionQuery(draft, draftSelection.end)
+    }
+    LaunchedEffect(rawMentionQuery?.atIndex) {
+        if (suppressedMentionAt != null && rawMentionQuery?.atIndex != suppressedMentionAt) {
+            suppressedMentionAt = null
+        }
+    }
+    val activeMentionQuery = if (rawMentionQuery != null && rawMentionQuery.atIndex == suppressedMentionAt) {
+        null
+    } else {
+        rawMentionQuery
+    }
+    val filteredMentionCandidates = remember(allMentionCandidates, activeMentionQuery) {
+        val q = activeMentionQuery ?: return@remember emptyList()
+        filterMentionCandidates(allMentionCandidates, q.query)
     }
 
     val latestVisibleMessageMs = shownMessages.lastOrNull()?.createdAtMs ?: 0L
@@ -327,7 +451,7 @@ fun CrewChatScreen(
                 viewModel.sendChatMediaFromUri(
                     context = context.applicationContext,
                     type = ChatMediaType.VOICE,
-                    label = "Voice Message",
+                    label = context.getString(R.string.chat_voice_message_label),
                     sourceUriString = saved.first,
                     senderName = activeSender,
                     extensionHint = "m4a",
@@ -406,7 +530,7 @@ fun CrewChatScreen(
                         )
                     }
                     .onFailure {
-                        Toast.makeText(context, "Could not attach photo", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.chat_error_attach_photo), Toast.LENGTH_SHORT).show()
                     }
             }
         }
@@ -437,7 +561,7 @@ fun CrewChatScreen(
                         )
                     }
                     .onFailure {
-                        Toast.makeText(context, "Could not attach file", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.chat_error_attach_file), Toast.LENGTH_SHORT).show()
                     }
             }
         }
@@ -454,7 +578,7 @@ fun CrewChatScreen(
             viewModel.sendChatMediaFromUri(
                 context = context.applicationContext,
                 type = ChatMediaType.CAMERA,
-                label = "Camera Photo",
+                label = context.getString(R.string.chat_camera_photo_label),
                 sourceUriString = Uri.fromFile(file).toString(),
                 senderName = activeSender,
                 extensionHint = "jpg",
@@ -475,7 +599,7 @@ fun CrewChatScreen(
             pendingCameraFile = file
             cameraLauncher.launch(contentUri)
         }.onFailure {
-            Toast.makeText(context, "Camera isn't available on this device", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.chat_error_camera_unavailable), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -483,7 +607,7 @@ fun CrewChatScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) launchCamera()
-        else Toast.makeText(context, "Camera permission is needed to take photos", Toast.LENGTH_SHORT).show()
+        else Toast.makeText(context, context.getString(R.string.chat_error_camera_permission), Toast.LENGTH_SHORT).show()
     }
 
     val startVoiceRecording: () -> Unit = {
@@ -493,8 +617,13 @@ fun CrewChatScreen(
                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
             }
             .onFailure { err ->
-                val detail = err.localizedMessage?.takeIf { it.isNotBlank() } ?: "Microphone busy or unavailable."
-                Toast.makeText(context, "Could not start voice recording: $detail", Toast.LENGTH_LONG).show()
+                val detail = err.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: context.getString(R.string.chat_error_mic_busy)
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.chat_error_voice_start, detail),
+                    Toast.LENGTH_LONG
+                ).show()
             }
     }
 
@@ -502,10 +631,15 @@ fun CrewChatScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) startVoiceRecording()
-        else Toast.makeText(context, "Microphone permission is needed for voice messages", Toast.LENGTH_SHORT).show()
+        else Toast.makeText(context, context.getString(R.string.chat_error_mic_permission), Toast.LENGTH_SHORT).show()
     }
 
-    val bgTint = chatBackgroundTint(uiState.settings.chatBgPreset)
+    val activeCrewTheme = resolveCrewChatTheme(uiState.settings.chatThemeByCrewCsv, uiState.activeCrew?.id)
+    val bgTint = if (activeCrewTheme.id != 0) {
+        if (CrewTheme.tokens.isSunny) activeCrewTheme.sunnyTint else activeCrewTheme.midnightTint
+    } else {
+        chatBackgroundTint(uiState.settings.chatBgPreset)
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -526,11 +660,15 @@ fun CrewChatScreen(
                 )
             }
 
-            // Main Chat Pane
-            Column(
+            // Main Chat Pane + one-shot Emoji Burst overlay
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
+            ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
                     .background(bgTint)
             ) {
                 val tokens = CrewTheme.tokens
@@ -578,7 +716,7 @@ fun CrewChatScreen(
                                     )
                                     CrewIcon(
                                         name = "chevron-down",
-                                        contentDescription = "Switch crew",
+                                        contentDescription = stringResource(R.string.chat_cd_switch_crew),
                                         tint = tokens.accentText,
                                         size = 12.dp
                                     )
@@ -586,14 +724,14 @@ fun CrewChatScreen(
                             }
                         }
                         val onlineLabel = when {
-                            uiState.isGuestMode || !uiState.isDeviceOnline -> "offline"
-                            else -> "$onlineCount online"
+                            uiState.isGuestMode || !uiState.isDeviceOnline -> stringResource(R.string.chat_status_offline)
+                            else -> stringResource(R.string.chat_status_online_count, onlineCount)
                         }
                         Text(
                             text = if (tokens.isSunny) {
                                 onlineLabel
                             } else {
-                                "# general · $onlineLabel"
+                                stringResource(R.string.chat_channel_online_format, onlineLabel)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = tokens.muted,
@@ -618,12 +756,12 @@ fun CrewChatScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.NotificationsOff,
-                                        contentDescription = "Notifications muted, tap to unmute",
+                                        contentDescription = stringResource(R.string.chat_cd_notifications_muted),
                                         tint = tokens.muted,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = "Muted",
+                                        text = stringResource(R.string.chat_muted_chip),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = tokens.muted,
                                         maxLines = 1
@@ -641,11 +779,22 @@ fun CrewChatScreen(
                                 .testTag("chat_post_note_chip")
                         ) {
                             Text(
-                                text = "New Note",
+                                text = stringResource(R.string.chat_new_note_button),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (tokens.isSunny) tokens.onPrimary else tokens.text,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { showChatThemeDialog = true },
+                            modifier = Modifier.testTag("chat_theme_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Palette,
+                                contentDescription = stringResource(R.string.chat_cd_crew_color),
+                                tint = if (activeCrewTheme.id != 0) activeCrewTheme.swatch else tokens.muted,
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                         if (!tokens.isSunny) {
@@ -653,14 +802,18 @@ fun CrewChatScreen(
                                 onClick = {
                                     val recent = shownMessages.takeLast(10)
                                         .joinToString("\n") { "${it.senderEmoji} ${it.senderName}: ${it.content}" }
-                                        .ifBlank { "Join ${uiState.settings.crewName} on CrewPin!" }
-                                    CrewShareHelper.shareText(context, "${uiState.settings.crewName} Recap", recent)
+                                        .ifBlank { context.getString(R.string.chat_recap_fallback, uiState.settings.crewName) }
+                                    CrewShareHelper.shareText(
+                                        context,
+                                        context.getString(R.string.chat_recap_title, uiState.settings.crewName),
+                                        recent
+                                    )
                                 },
                                 modifier = Modifier.testTag("chat_share_recap_button")
                             ) {
                                 CrewIcon(
                                     name = "share",
-                                    contentDescription = "Share chat recap",
+                                    contentDescription = stringResource(R.string.chat_cd_share_recap),
                                     tint = tokens.muted,
                                     size = 19.dp
                                 )
@@ -674,7 +827,10 @@ fun CrewChatScreen(
                 myName = uiState.settings.myName,
                 onUpdateMyStatus = { showStatusDialog = true },
                 onReplyToFriendNote = { friendName, reply ->
-                    viewModel.sendChat("Replied to $friendName's note: $reply", activeSender)
+                    viewModel.sendChat(
+                        context.getString(R.string.chat_replied_to_note_format, friendName, reply),
+                        activeSender
+                    )
                 },
                 onLongClickMember = if (uiState.isCrewAdmin) {
                     { presence ->
@@ -726,7 +882,7 @@ fun CrewChatScreen(
                             highlightedMessageId = target.id
                         }
                     } else {
-                        Toast.makeText(context, "Pinned message not found", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.chat_pinned_not_found), Toast.LENGTH_SHORT).show()
                     }
                 },
                 onUnpin = { target ->
@@ -759,7 +915,7 @@ fun CrewChatScreen(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "$queuedTotal pending message${if (queuedTotal == 1) "" else "s"} in retry queue",
+                            text = pluralStringResource(R.plurals.chat_pending_retry_queue, queuedTotal, queuedTotal),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.weight(1f)
@@ -771,7 +927,7 @@ fun CrewChatScreen(
                             },
                             modifier = Modifier.testTag("chat_retry_all_button")
                         ) {
-                            Text("Retry all")
+                            Text(stringResource(R.string.chat_retry_all))
                         }
                     }
                 }
@@ -819,14 +975,14 @@ fun CrewChatScreen(
                                     )
                                 }
                                 Text(
-                                    text = "Create or join your crew",
+                                    text = stringResource(R.string.chat_no_crew_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = tokens.text,
                                     textAlign = TextAlign.Center
                                 )
                                 Text(
-                                    text = "Start a new crew or paste a friend's invite link to unlock live chat, shared notes, map pins, and Soundtrip.",
+                                    text = stringResource(R.string.chat_no_crew_body),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = tokens.muted,
                                     textAlign = TextAlign.Center
@@ -849,7 +1005,7 @@ fun CrewChatScreen(
                                             .minimumInteractiveComponentSize()
                                             .testTag("chat_onboarding_crew_button")
                                     ) {
-                                        Text("Create / Join", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        Text(stringResource(R.string.chat_create_join_button), fontWeight = FontWeight.SemiBold, maxLines = 1)
                                     }
                                 }
                             }
@@ -857,13 +1013,13 @@ fun CrewChatScreen(
                     } else {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = "Welcome to #general",
+                                text = stringResource(R.string.chat_welcome_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Send messages, photos, camera snaps, files, or voice notes.",
+                                text = stringResource(R.string.chat_welcome_subtitle),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -873,6 +1029,9 @@ fun CrewChatScreen(
                 }
             } else {
                 val nowMs = remember(shownMessages.size) { System.currentTimeMillis() }
+                val todayLabel = stringResource(R.string.chat_date_today)
+                val yesterdayLabel = stringResource(R.string.chat_date_yesterday)
+                val defaultMemberName = stringResource(R.string.chat_default_member_name)
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -891,10 +1050,10 @@ fun CrewChatScreen(
                         val showDateDivider = index == 0 ||
                             !isSameCalendarDay(shownMessages[index - 1].createdAtMs, msg.createdAtMs)
                         val showFullDate = isAtLeastTwoWeeksAgo(msg.createdAtMs, nowMs)
-                        val dayLabel = remember(msg.createdAtMs, nowMs) {
+                        val dayLabel = remember(msg.createdAtMs, nowMs, todayLabel, yesterdayLabel) {
                             when {
-                                isSameCalendarDay(msg.createdAtMs, nowMs) -> "Today"
-                                isSameCalendarDay(msg.createdAtMs, nowMs - 86_400_000L) -> "Yesterday"
+                                isSameCalendarDay(msg.createdAtMs, nowMs) -> todayLabel
+                                isSameCalendarDay(msg.createdAtMs, nowMs - 86_400_000L) -> yesterdayLabel
                                 else -> formatDateFull(msg.createdAtMs)
                             }
                         }
@@ -967,7 +1126,11 @@ fun CrewChatScreen(
                                                     highlightedMessageId = targetId
                                                 }
                                             } else {
-                                                Toast.makeText(context, "Original message not found", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(R.string.chat_original_message_not_found),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
                                             }
                                         },
                                         onOpenProfile = {
@@ -1000,7 +1163,7 @@ fun CrewChatScreen(
                                         seenByNames = if (isMe && msg.id == lastOwnMessageId && msg.createdAtMs > 0L) {
                                             uiState.readReceipts
                                                 .filter { it.userId != uiState.currentUserId && it.lastReadAtMs >= msg.createdAtMs }
-                                                .map { it.displayName.ifBlank { "Member" } }
+                                                .map { it.displayName.ifBlank { defaultMemberName } }
                                                 .distinct()
                                         } else emptyList(),
                                         onOpenMap = onOpenMap,
@@ -1017,7 +1180,11 @@ fun CrewChatScreen(
                                         onImageClick = { uri -> lightboxImageUri = uri },
                                         onFileClick = { fileAtt ->
                                             if (!ChatMediaHelper.openFile(context, fileAtt.uriString, fileAtt.label)) {
-                                                Toast.makeText(context, "No app found to open this file", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(R.string.chat_no_app_open_file),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
                                             }
                                         },
                                         onVoiceToggle = { voiceAtt ->
@@ -1030,7 +1197,15 @@ fun CrewChatScreen(
                                         onVoiceCycleSpeed = {
                                             haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                             voicePlayer.cycleSpeed()
-                                        }
+                                        },
+                                        polls = uiState.polls,
+                                        latestChessByGameId = latestChessByGameId,
+                                        latestChessMsgIdByGameId = latestChessMsgIdByGameId,
+                                        myUid = uiState.currentUserId,
+                                        myName = uiState.settings.myName,
+                                        memberNames = allMentionCandidates.map { it.name },
+                                        onVotePoll = { poll, idx -> viewModel.votePoll(poll, idx) },
+                                        onOpenChess = { game -> activeChessGameId = game.gameId }
                                     )
                             }
                         }
@@ -1099,59 +1274,249 @@ fun CrewChatScreen(
                         }
                     }
 
-                    AnimatedVisibility(visible = showAttachStrip && !isRecording) {
+                    AnimatedVisibility(visible = hideNextMessage && !isRecording) {
+                        Surface(
+                            onClick = { hideNextMessage = false },
+                            shape = RoundedCornerShape(10.dp),
+                            color = tokens.softAccent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp)
+                                .minimumInteractiveComponentSize()
+                                .testTag("chat_hidden_mode_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.VisibilityOff,
+                                    contentDescription = stringResource(R.string.chat_cd_hidden_mode),
+                                    tint = tokens.accentText,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.chat_hidden_mode_banner),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = tokens.accentText,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(visible = !isRecording && filteredMentionCandidates.isNotEmpty()) {
+                        MentionAutocompletePopup(
+                            candidates = filteredMentionCandidates,
+                            onSelect = { candidate ->
+                                val mention = activeMentionQuery ?: return@MentionAutocompletePopup
+                                val (nextText, nextCursor) = applyMentionInsertion(draft, mention, candidate.name)
+                                suppressedMentionAt = mention.atIndex
+                                draft = nextText
+                                draftSelection = TextRange(nextCursor)
+                                draftComposition = null
+                                viewModel.onChatDraftChanged(nextText)
+                            },
+                            onDismiss = {
+                                suppressedMentionAt = activeMentionQuery?.atIndex
+                            },
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = !isRecording &&
+                            draft.trimStart().startsWith("/") &&
+                            filteredMentionCandidates.isEmpty()
+                    ) {
+                        val slashHints = listOf(
+                            Triple("/roll", "dice", stringResource(R.string.chat_slash_dice)),
+                            Triple("/flip", "coin", stringResource(R.string.chat_slash_coin)),
+                            Triple("/8ball ", "8-ball", stringResource(R.string.chat_slash_eightball)),
+                            Triple("/who ", "pick", stringResource(R.string.chat_slash_pick)),
+                            Triple("/spoiler ", "hide", stringResource(R.string.chat_slash_hide)),
+                            Triple("/buzz @", "buzz", stringResource(R.string.chat_slash_buzz)),
+                            Triple("/tot A | B", "this/that", stringResource(R.string.chat_slash_this_that)),
+                            Triple("/chess", "chess", stringResource(R.string.chat_slash_chess))
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly
+                                .padding(bottom = 6.dp)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            AttachOptionChip(
-                                icon = Icons.Default.PhotoCamera,
-                                label = "Camera",
-                                testTag = "chat_attach_camera",
-                                onClick = {
-                                    showAttachStrip = false
-                                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                                        launchCamera()
-                                    } else {
-                                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                                    }
-                                }
-                            )
-                            AttachOptionChip(
-                                icon = Icons.Default.Image,
-                                label = "Photo",
-                                testTag = "chat_attach_photo",
-                                onClick = {
-                                    showAttachStrip = false
-                                    photoPickerLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            slashHints.forEach { (cmdText, tagKey, label) ->
+                                Surface(
+                                    onClick = {
+                                        draft = cmdText
+                                        draftSelection = TextRange(cmdText.length)
+                                        draftComposition = null
+                                        suppressedMentionAt = null
+                                        viewModel.onChatDraftChanged(cmdText)
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    color = tokens.softAccent,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("slash_hint_$tagKey")
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.chat_slash_chip_format, cmdText.trim(), label),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = tokens.accentText,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                                     )
                                 }
-                            )
-                            AttachOptionChip(
-                                icon = Icons.AutoMirrored.Filled.InsertDriveFile,
-                                label = "File",
-                                testTag = "chat_attach_file",
-                                onClick = {
-                                    showAttachStrip = false
-                                    filePickerLauncher.launch(arrayOf("*/*"))
-                                }
-                            )
-                            AttachOptionChip(
-                                icon = Icons.Default.Mic,
-                                label = "Voice",
-                                testTag = "chat_attach_voice",
-                                onClick = {
-                                    showAttachStrip = false
-                                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                        startVoiceRecording()
-                                    } else {
-                                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(visible = showAttachStrip && !isRecording && filteredMentionCandidates.isEmpty()) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                AttachOptionChip(
+                                    icon = Icons.Default.PhotoCamera,
+                                    label = stringResource(R.string.chat_attach_camera),
+                                    testTag = "chat_attach_camera",
+                                    onClick = {
+                                        showAttachStrip = false
+                                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                                            launchCamera()
+                                        } else {
+                                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                        }
                                     }
+                                )
+                                AttachOptionChip(
+                                    icon = Icons.Default.Image,
+                                    label = stringResource(R.string.chat_attach_photo),
+                                    testTag = "chat_attach_photo",
+                                    onClick = {
+                                        showAttachStrip = false
+                                        photoPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    }
+                                )
+                                AttachOptionChip(
+                                    icon = Icons.AutoMirrored.Filled.InsertDriveFile,
+                                    label = stringResource(R.string.chat_attach_file),
+                                    testTag = "chat_attach_file",
+                                    onClick = {
+                                        showAttachStrip = false
+                                        filePickerLauncher.launch(arrayOf("*/*"))
+                                    }
+                                )
+                                AttachOptionChip(
+                                    icon = Icons.Default.Mic,
+                                    label = stringResource(R.string.chat_attach_voice),
+                                    testTag = "chat_attach_voice",
+                                    onClick = {
+                                        showAttachStrip = false
+                                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                            startVoiceRecording()
+                                        } else {
+                                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        }
+                                    }
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                AttachOptionChip(
+                                    icon = Icons.Rounded.VisibilityOff,
+                                    label = stringResource(
+                                        if (hideNextMessage) R.string.chat_attach_visible else R.string.chat_attach_hidden
+                                    ),
+                                    testTag = "chat_attach_spoiler",
+                                    onClick = {
+                                        showAttachStrip = false
+                                        hideNextMessage = !hideNextMessage
+                                    }
+                                )
+                                AttachOptionChip(
+                                    icon = Icons.Rounded.Bolt,
+                                    label = stringResource(R.string.chat_attach_buzz),
+                                    testTag = "chat_attach_buzz",
+                                    onClick = {
+                                        showAttachStrip = false
+                                        showBuzzDialog = true
+                                    }
+                                )
+                                AttachOptionChip(
+                                    icon = Icons.Rounded.HowToVote,
+                                    label = stringResource(R.string.chat_attach_this_that),
+                                    testTag = "chat_attach_tot",
+                                    onClick = {
+                                        showAttachStrip = false
+                                        showThisOrThatDialog = true
+                                    }
+                                )
+                                AttachOptionChip(
+                                    icon = Icons.Rounded.SportsEsports,
+                                    label = stringResource(R.string.chat_attach_chess),
+                                    testTag = "chat_attach_chess",
+                                    onClick = {
+                                        showAttachStrip = false
+                                        val newId = "c_${UUID.randomUUID().toString().replace("-", "").take(10)}"
+                                        val newGame = ChessGameState(
+                                            gameId = newId,
+                                            whiteUid = uiState.currentUserId,
+                                            whiteName = activeSender.ifBlank {
+                                                context.getString(R.string.chat_chess_white_fallback)
+                                            }
+                                        )
+                                        viewModel.sendChat(
+                                            content = newGame.encode(),
+                                            senderName = activeSender,
+                                            refLabel = "${CHESS_REF_PREFIX}$newId"
+                                        )
+                                        activeChessGameId = newId
+                                    }
+                                )
+                                AttachOptionChip(
+                                    icon = Icons.Rounded.Casino,
+                                    label = stringResource(R.string.chat_attach_games),
+                                    testTag = "chat_attach_games",
+                                    onClick = {
+                                        showAttachStrip = false
+                                        draft = "/"
+                                        draftSelection = TextRange(1)
+                                        draftComposition = null
+                                        viewModel.onChatDraftChanged("/")
+                                    }
+                                )
+                            }
+                            if (!uiState.isGuestMode && !com.example.data.media.CrewMediaUploader.isCloudinaryConfigured()) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp)
+                                        .testTag("cloudinary_unconfigured_banner")
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.chat_cloudinary_unconfigured),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
                                 }
-                            )
+                            }
                         }
                     }
 
@@ -1163,7 +1528,8 @@ fun CrewChatScreen(
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            STARTER_CHIPS.forEach { starter ->
+                            STARTER_CHIP_RES.forEach { starterRes ->
+                                val starter = stringResource(starterRes)
                                 Surface(
                                     shape = RoundedCornerShape(50),
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1199,7 +1565,11 @@ fun CrewChatScreen(
                                 },
                                 modifier = Modifier.testTag("voice_cancel_button")
                             ) {
-                                Icon(Icons.Default.DeleteOutline, contentDescription = "Cancel recording", tint = MaterialTheme.colorScheme.onErrorContainer)
+                                Icon(
+                                    Icons.Default.DeleteOutline,
+                                    contentDescription = stringResource(R.string.chat_cd_cancel_recording),
+                                    tint = MaterialTheme.colorScheme.onErrorContainer
+                                )
                             }
                             Box(
                                 modifier = Modifier
@@ -1208,7 +1578,11 @@ fun CrewChatScreen(
                                     .background(MaterialTheme.colorScheme.error)
                             )
                             Text(
-                                text = "Recording ${ChatMediaHelper.formatDuration(recordingSeconds)} / ${ChatMediaHelper.formatDuration(VoiceMessageRecorder.MAX_DURATION_SEC)}",
+                                text = stringResource(
+                                    R.string.chat_recording_progress,
+                                    ChatMediaHelper.formatDuration(recordingSeconds),
+                                    ChatMediaHelper.formatDuration(VoiceMessageRecorder.MAX_DURATION_SEC)
+                                ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onErrorContainer,
@@ -1224,7 +1598,7 @@ fun CrewChatScreen(
                                         viewModel.sendChatMediaFromUri(
                                             context = context.applicationContext,
                                             type = ChatMediaType.VOICE,
-                                            label = "Voice Message",
+                                            label = context.getString(R.string.chat_voice_message_label),
                                             sourceUriString = saved.first,
                                             senderName = activeSender,
                                             extensionHint = voiceRecorder.lastOutputExtension(),
@@ -1235,12 +1609,19 @@ fun CrewChatScreen(
                                             replyToPreview = replyTarget?.let { buildReplyPreviewText(it) }
                                         )
                                     } else {
-                                        Toast.makeText(context, "Voice message too short", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.chat_voice_too_short),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                     }
                                 },
                                 modifier = Modifier.testTag("voice_send_button")
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send voice message")
+                                Icon(
+                                    Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = stringResource(R.string.chat_cd_send_voice)
+                                )
                             }
                         }
                     } else {
@@ -1259,7 +1640,10 @@ fun CrewChatScreen(
                             ) {
                                 CrewIcon(
                                     name = if (showAttachStrip) "close" else "attach",
-                                    contentDescription = if (showAttachStrip) "Hide attachments" else "Attach photo, camera, file, or voice",
+                                    contentDescription = stringResource(
+                                        if (showAttachStrip) R.string.chat_cd_hide_attachments
+                                        else R.string.chat_cd_show_attachments
+                                    ),
                                     tint = tokens.muted,
                                     size = 20.dp
                                 )
@@ -1280,7 +1664,7 @@ fun CrewChatScreen(
                             ) {
                                 CrewIcon(
                                     name = "camera",
-                                    contentDescription = "Open camera",
+                                    contentDescription = stringResource(R.string.chat_cd_open_camera),
                                     tint = tokens.muted,
                                     size = 20.dp
                                 )
@@ -1300,18 +1684,38 @@ fun CrewChatScreen(
                                     if (draft.isEmpty()) {
                                         val replyTarget = replyingToMessage
                                         Text(
-                                            text = if (replyTarget != null) "Reply to ${replyTarget.senderName}..." else "Message #general",
+                                            text = if (replyTarget != null) {
+                                                stringResource(R.string.chat_reply_to_placeholder, replyTarget.senderName)
+                                            } else {
+                                                stringResource(R.string.chat_message_placeholder)
+                                            },
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = tokens.navInactiveIcon,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                    val clampedSelection = TextRange(
+                                        draftSelection.start.coerceIn(0, draft.length),
+                                        draftSelection.end.coerceIn(0, draft.length)
+                                    )
+                                    val clampedComposition = draftComposition?.let { comp ->
+                                        TextRange(
+                                            comp.start.coerceIn(0, draft.length),
+                                            comp.end.coerceIn(0, draft.length)
+                                        )
+                                    }
                                     BasicTextField(
-                                        value = draft,
-                                        onValueChange = { next ->
-                                            draft = next
-                                            viewModel.onChatDraftChanged(next)
+                                        value = TextFieldValue(
+                                            text = draft,
+                                            selection = clampedSelection,
+                                            composition = clampedComposition
+                                        ),
+                                        onValueChange = { tfv ->
+                                            draft = tfv.text
+                                            draftSelection = tfv.selection
+                                            draftComposition = tfv.composition
+                                            viewModel.onChatDraftChanged(tfv.text)
                                         },
                                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.text),
                                         cursorBrush = SolidColor(tokens.primary),
@@ -1346,7 +1750,7 @@ fun CrewChatScreen(
                                     ) {
                                         CrewIcon(
                                             name = "voice",
-                                            contentDescription = "Record voice message",
+                                            contentDescription = stringResource(R.string.chat_cd_record_voice),
                                             tint = if (tokens.isSunny) tokens.onPrimary else tokens.text,
                                             size = 18.dp
                                         )
@@ -1359,18 +1763,86 @@ fun CrewChatScreen(
                                         .clip(CircleShape)
                                         .clickable {
                                             val text = draft
+                                            val trimmedCmd = text.trim().lowercase()
+                                            if (trimmedCmd == "/tot" || trimmedCmd == "/thisorthat") {
+                                                draft = ""
+                                                draftSelection = TextRange.Zero
+                                                draftComposition = null
+                                                suppressedMentionAt = null
+                                                showThisOrThatDialog = true
+                                                return@clickable
+                                            }
+                                            if (trimmedCmd == "/spoiler" || trimmedCmd == "/hide") {
+                                                draft = ""
+                                                draftSelection = TextRange.Zero
+                                                draftComposition = null
+                                                suppressedMentionAt = null
+                                                hideNextMessage = true
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(R.string.chat_hidden_mode_toast),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                                return@clickable
+                                            }
                                             val replyTarget = replyingToMessage
                                             draft = ""
+                                            draftSelection = TextRange.Zero
+                                            draftComposition = null
+                                            suppressedMentionAt = null
                                             replyingToMessage = null
                                             focusManager.clearFocus()
                                             haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                            viewModel.sendChat(
-                                                content = text,
-                                                senderName = activeSender,
-                                                replyToId = replyTarget?.id,
-                                                replyToSender = replyTarget?.senderName,
-                                                replyToPreview = replyTarget?.let { buildReplyPreviewText(it) }
-                                            )
+                                            val cmd = parseChatSlashCommand(text, uiState.memberNames, activeSender)
+                                            when (cmd) {
+                                                is ChatSlashCommand.PostMessage -> {
+                                                    detectEmojiBurst(cmd.content)?.let(triggerBurst)
+                                                    viewModel.sendChat(
+                                                        content = cmd.content,
+                                                        senderName = activeSender,
+                                                        replyToId = replyTarget?.id,
+                                                        replyToSender = replyTarget?.senderName,
+                                                        replyToPreview = replyTarget?.let { buildReplyPreviewText(it) },
+                                                        refLabel = cmd.refLabel
+                                                    )
+                                                }
+                                                is ChatSlashCommand.ThisOrThat -> {
+                                                    viewModel.postThisOrThat(cmd.optionA, cmd.optionB, activeSender)
+                                                }
+                                                is ChatSlashCommand.StartChess -> {
+                                                    val newId = "c_${UUID.randomUUID().toString().replace("-", "").take(10)}"
+                                                    val newGame = ChessGameState(
+                                                        gameId = newId,
+                                                        whiteUid = uiState.currentUserId,
+                                                        whiteName = activeSender.ifBlank {
+                                                            context.getString(R.string.chat_chess_white_fallback)
+                                                        },
+                                                        blackName = cmd.opponentName
+                                                    )
+                                                    viewModel.sendChat(
+                                                        content = newGame.encode(),
+                                                        senderName = activeSender,
+                                                        replyToId = replyTarget?.id,
+                                                        replyToSender = replyTarget?.senderName,
+                                                        replyToPreview = replyTarget?.let { buildReplyPreviewText(it) },
+                                                        refLabel = "${CHESS_REF_PREFIX}$newId"
+                                                    )
+                                                    activeChessGameId = newId
+                                                }
+                                                null -> {
+                                                    val ref = if (hideNextMessage) SPOILER_REF_LABEL else ""
+                                                    hideNextMessage = false
+                                                    if (ref.isEmpty()) detectEmojiBurst(text)?.let(triggerBurst)
+                                                    viewModel.sendChat(
+                                                        content = text,
+                                                        senderName = activeSender,
+                                                        replyToId = replyTarget?.id,
+                                                        replyToSender = replyTarget?.senderName,
+                                                        replyToPreview = replyTarget?.let { buildReplyPreviewText(it) },
+                                                        refLabel = ref
+                                                    )
+                                                }
+                                            }
                                         }
                                         .testTag("crew_chat_send"),
                                     contentAlignment = Alignment.Center
@@ -1384,7 +1856,7 @@ fun CrewChatScreen(
                                     ) {
                                         CrewIcon(
                                             name = "send",
-                                            contentDescription = "Send message",
+                                            contentDescription = stringResource(R.string.chat_cd_send_message),
                                             tint = tokens.onPrimary,
                                             size = 18.dp
                                         )
@@ -1396,6 +1868,12 @@ fun CrewChatScreen(
                 }
             }
         }
+            EmojiBurstOverlay(
+                emojis = burstEmojis,
+                burstKey = burstKey,
+                onFinished = { burstEmojis = emptyList() }
+            )
+            }
         }
     }
 
@@ -1412,7 +1890,7 @@ fun CrewChatScreen(
             ) {
                 CrewAsyncImage(
                     model = lightboxImageUri,
-                    contentDescription = "Full screen image preview",
+                    contentDescription = stringResource(R.string.chat_cd_image_preview),
                     contentScale = ContentScale.Fit,
                     shape = RoundedCornerShape(0.dp),
                     showRetryText = true,
@@ -1426,7 +1904,7 @@ fun CrewChatScreen(
                 ) {
                     CrewIcon(
                         name = "close",
-                        contentDescription = "Close preview",
+                        contentDescription = stringResource(R.string.chat_cd_close_preview),
                         tint = CrewTheme.tokens.whiteOnMedia,
                         size = 20.dp
                     )
@@ -1537,9 +2015,11 @@ fun CrewChatScreen(
             messageForActions.userId == uiState.currentUserId
         }
         val attachment = parseChatAttachment(messageForActions)
-        val canEdit = isOwnMessage && attachment == null && messageForActions.chatKind == ChatKind.TEXT
+        val isSpecialLocked = isSpoilerMessage(messageForActions.refLabel) ||
+            chessGameIdFromRef(messageForActions.refLabel) != null
+        val canEdit = isOwnMessage && attachment == null && messageForActions.chatKind == ChatKind.TEXT && !isSpecialLocked
         val canDelete = isOwnMessage || uiState.isCrewAdmin
-        val canCopy = attachment == null && messageForActions.content.isNotBlank()
+        val canCopy = attachment == null && messageForActions.content.isNotBlank() && !isSpecialLocked
         val moderationTarget = if (!isOwnMessage && uiState.isCrewAdmin) {
             resolveMemberProfileTarget(
                 uiState = uiState,
@@ -1571,7 +2051,7 @@ fun CrewChatScreen(
             },
             onCopy = {
                 clipboard.setText(AnnotatedString(messageForActions.content))
-                Toast.makeText(context, "Message copied", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.chat_message_copied), Toast.LENGTH_SHORT).show()
                 heldMessage = null
             },
             onSaveEdit = { updated ->
@@ -1639,6 +2119,68 @@ fun CrewChatScreen(
             onDismiss = { emojiPickerMessage = null }
         )
     }
+
+    if (showBuzzDialog) {
+        BuzzPickerDialog(
+            memberNames = uiState.memberNames,
+            myName = activeSender,
+            onBuzz = { target ->
+                val msg = if (target == BUZZ_ALL_TARGET) {
+                    context.getString(R.string.chat_buzz_whole_crew, activeSender)
+                } else {
+                    context.getString(R.string.chat_buzz_target, activeSender, target)
+                }
+                viewModel.sendChat(
+                    content = msg,
+                    senderName = activeSender,
+                    refLabel = "$BUZZ_REF_PREFIX${target.take(48)}"
+                )
+            },
+            onDismiss = { showBuzzDialog = false }
+        )
+    }
+
+    if (showThisOrThatDialog) {
+        ThisOrThatDialog(
+            onPost = { optionA, optionB ->
+                viewModel.postThisOrThat(optionA, optionB, activeSender)
+            },
+            onDismiss = { showThisOrThatDialog = false }
+        )
+    }
+
+    if (showChatThemeDialog) {
+        CrewChatThemeDialog(
+            crewName = uiState.activeCrew?.name ?: uiState.settings.crewName,
+            activeThemeId = activeCrewTheme.id,
+            onSelect = { themeId -> viewModel.setCrewChatTheme(themeId) },
+            onDismiss = { showChatThemeDialog = false }
+        )
+    }
+
+    val openChessGame = activeChessGameId?.let { latestChessByGameId[it] }
+    if (openChessGame != null) {
+        ChatChessDialog(
+            game = openChessGame,
+            myUid = uiState.currentUserId,
+            myName = activeSender,
+            onMove = { next ->
+                viewModel.sendChat(
+                    content = next.encode(),
+                    senderName = activeSender,
+                    refLabel = "${CHESS_REF_PREFIX}${next.gameId}"
+                )
+            },
+            onResign = { resigned ->
+                viewModel.sendChat(
+                    content = resigned.encode(),
+                    senderName = activeSender,
+                    refLabel = "${CHESS_REF_PREFIX}${resigned.gameId}"
+                )
+            },
+            onDismiss = { activeChessGameId = null }
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1666,15 +2208,27 @@ private fun CrewSwitcherBottomSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Your Crews",
+                text = stringResource(R.string.chat_your_crews),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
 
             val entries = if (crews.isNotEmpty()) {
-                crews.map { Triple(it.id, it.name, "${it.memberUids.size} members") }
+                crews.map {
+                    Triple(
+                        it.id,
+                        it.name,
+                        stringResource(R.string.chat_crew_members_count, it.memberUids.size)
+                    )
+                }
             } else {
-                listOf(Triple("local", fallbackCrewName, "$memberCount in crew"))
+                listOf(
+                    Triple(
+                        "local",
+                        fallbackCrewName,
+                        stringResource(R.string.chat_crew_in_crew_count, memberCount)
+                    )
+                )
             }
 
             entries.forEach { (id, name, subtitle) ->
@@ -1732,7 +2286,7 @@ private fun CrewSwitcherBottomSheet(
                         if (active) {
                             Icon(
                                 imageVector = Icons.Default.Check,
-                                contentDescription = "Active crew",
+                                contentDescription = stringResource(R.string.chat_cd_active_crew),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1749,7 +2303,7 @@ private fun CrewSwitcherBottomSheet(
                     .fillMaxWidth()
                     .testTag("crew_switcher_add_button")
             ) {
-                Text("Create or Join Crew")
+                Text(stringResource(R.string.chat_create_or_join_crew))
             }
         }
     }
@@ -1811,13 +2365,13 @@ private fun PendingChatUploadRow(
                 } else {
                     Icon(
                         imageVector = Icons.Default.ErrorOutline,
-                        contentDescription = "Failed to send",
+                        contentDescription = stringResource(R.string.chat_cd_failed_to_send),
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(14.dp)
                     )
                 }
                 Text(
-                    text = if (isFailed) "Failed to send. Tap to retry." else "Sending...",
+                    text = if (isFailed) stringResource(R.string.chat_failed_tap_retry) else stringResource(R.string.chat_sending),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
@@ -1863,13 +2417,13 @@ private fun PendingChatUploadRow(
                             } else {
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Retry upload",
+                                    contentDescription = stringResource(R.string.chat_cd_retry_upload),
                                     tint = MaterialTheme.colorScheme.onErrorContainer,
                                     modifier = Modifier.size(14.dp)
                                 )
                             }
                             Text(
-                                text = if (isFailed) "Failed to send. Tap to retry." else "Sending...",
+                                text = if (isFailed) stringResource(R.string.chat_failed_tap_retry) else stringResource(R.string.chat_sending),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (isFailed) MaterialTheme.colorScheme.onErrorContainer else CrewTheme.tokens.whiteOnMedia
                             )
@@ -1896,13 +2450,17 @@ private fun PendingChatUploadRow(
                         } else {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
-                                contentDescription = "Retry upload",
+                                contentDescription = stringResource(R.string.chat_cd_retry_upload),
                                 tint = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
                         Text(
-                            text = if (isFailed) "${pending.label} • Failed to send. Tap to retry." else "${pending.label} • Sending...",
+                            text = if (isFailed) {
+                                stringResource(R.string.chat_item_failed_tap_retry, pending.label)
+                            } else {
+                                stringResource(R.string.chat_item_sending, pending.label)
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (isFailed) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
                             maxLines = 2,
@@ -1914,7 +2472,7 @@ private fun PendingChatUploadRow(
 
             if (isFailed) {
                 Text(
-                    text = pending.errorMessage ?: "Upload failed",
+                    text = pending.errorMessage ?: stringResource(R.string.chat_upload_failed),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error
                 )
@@ -1923,13 +2481,13 @@ private fun PendingChatUploadRow(
                         onClick = onRetry,
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
-                        Text("Retry")
+                        Text(stringResource(R.string.action_retry))
                     }
                     TextButton(
                         onClick = onDismiss,
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
-                        Text("Dismiss")
+                        Text(stringResource(R.string.action_dismiss))
                     }
                 }
             }
@@ -1980,8 +2538,13 @@ private fun PendingChatMessageRow(
                     else MaterialTheme.colorScheme.outlineVariant
                 )
             ) {
+                val pendingPreviewText = when {
+                    isSpoilerMessage(pending.refLabel) -> stringResource(R.string.chat_pending_hidden_sending)
+                    chessGameIdFromRef(pending.refLabel) != null -> stringResource(R.string.chat_pending_chess_sending)
+                    else -> pending.content
+                }
                 Text(
-                    text = pending.content,
+                    text = pendingPreviewText,
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (pending.isFailed) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -1994,7 +2557,7 @@ private fun PendingChatMessageRow(
                 if (pending.isFailed) {
                     Icon(
                         imageVector = Icons.Default.ErrorOutline,
-                        contentDescription = "Failed to send",
+                        contentDescription = stringResource(R.string.chat_cd_failed_to_send),
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(14.dp)
                     )
@@ -2015,14 +2578,14 @@ private fun PendingChatMessageRow(
                         onClick = onRetry,
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
-                        Text("Retry", fontSize = 11.sp)
+                        Text(stringResource(R.string.action_retry), fontSize = 11.sp)
                     }
                 }
                 TextButton(
                     onClick = onDismiss,
                     modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
-                    Text("Dismiss", fontSize = 11.sp)
+                    Text(stringResource(R.string.action_dismiss), fontSize = 11.sp)
                 }
             }
         }
@@ -2116,7 +2679,7 @@ private fun CrewServerRail(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Default.Add,
-                        contentDescription = "Create or join crew",
+                        contentDescription = stringResource(R.string.chat_cd_create_join_crew),
                         tint = MintPulse,
                         modifier = Modifier.size(20.dp)
                     )
@@ -2138,13 +2701,13 @@ private fun QuickCrewSwitchDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add or Join Crew") },
+        title = { Text(stringResource(R.string.chat_dialog_add_join_crew_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = crewName,
                     onValueChange = { crewName = it },
-                    label = { Text("New Crew Name") },
+                    label = { Text(stringResource(R.string.chat_label_new_crew_name)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -2153,14 +2716,14 @@ private fun QuickCrewSwitchDialog(
                     enabled = crewName.isNotBlank(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Create Crew ($defaultCurrency)")
+                    Text(stringResource(R.string.chat_create_crew_button, defaultCurrency))
                 }
                 HorizontalDivider()
                 OutlinedTextField(
                     value = inviteCode,
                     onValueChange = { inviteCode = it.take(180) },
-                    label = { Text("Invite code or link") },
-                    placeholder = { Text("CREW-XXXXXX or crewpin://join...") },
+                    label = { Text(stringResource(R.string.chat_label_invite_code)) },
+                    placeholder = { Text(stringResource(R.string.chat_placeholder_invite_code)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -2169,12 +2732,12 @@ private fun QuickCrewSwitchDialog(
                     enabled = inviteCode.trim().length >= 4,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Join by Code")
+                    Text(stringResource(R.string.chat_join_by_code))
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
         }
     )
 }
@@ -2272,7 +2835,15 @@ private fun DiscordMessageRow(
     onFileClick: (ChatAttachment) -> Unit,
     onVoiceToggle: (ChatAttachment) -> Unit,
     onVoiceSeek: (Float) -> Unit = {},
-    onVoiceCycleSpeed: () -> Unit = {}
+    onVoiceCycleSpeed: () -> Unit = {},
+    polls: List<PollEntity> = emptyList(),
+    latestChessByGameId: Map<String, ChessGameState> = emptyMap(),
+    latestChessMsgIdByGameId: Map<String, String> = emptyMap(),
+    myUid: String = "",
+    myName: String = "",
+    memberNames: List<String> = emptyList(),
+    onVotePoll: (PollEntity, Int) -> Unit = { _, _ -> },
+    onOpenChess: (ChessGameState) -> Unit = {}
 ) {
     val tokens = CrewTheme.tokens
     val isEvent = message.chatKind != ChatKind.TEXT
@@ -2286,7 +2857,7 @@ private fun DiscordMessageRow(
         ChatKind.TEXT -> MaterialTheme.colorScheme.primary
     }
     val baseTimestamp = if (showDate) formatDateTimeCompact(message.createdAtMs) else formatTimeOnly(message.createdAtMs)
-    val timestampLabel = if (message.isEdited) "$baseTimestamp (edited)" else baseTimestamp
+    val timestampLabel = if (message.isEdited) stringResource(R.string.chat_timestamp_edited, baseTimestamp) else baseTimestamp
 
     if (isEvent) {
         Box(modifier = Modifier.fillMaxWidth()) {
@@ -2327,14 +2898,14 @@ private fun DiscordMessageRow(
                         ) {
                             CrewIcon(
                                 name = "nav-map",
-                                contentDescription = "Meetup",
+                                contentDescription = stringResource(R.string.chat_meetup_label),
                                 tint = eventAccent,
                                 size = 18.dp
                             )
                         }
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "Meetup",
+                                text = stringResource(R.string.chat_meetup_label),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = eventAccent
@@ -2354,7 +2925,7 @@ private fun DiscordMessageRow(
                                 .testTag("meetup_view_on_map_${message.id}")
                         ) {
                             Text(
-                                text = "Map",
+                                text = stringResource(R.string.chat_meetup_map_button),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = eventAccent
@@ -2448,7 +3019,7 @@ private fun DiscordMessageRow(
                             color = tokens.noteYellow.background
                         ) {
                             Text(
-                                text = "ADMIN",
+                                text = stringResource(R.string.chat_admin_badge),
                                 style = BadgeTextStyle,
                                 color = tokens.badgeYellowText,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
@@ -2542,7 +3113,7 @@ private fun DiscordMessageRow(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${ChatMediaHelper.formatFileSize(attachment.sizeBytes)} • Tap to open",
+                                    text = stringResource(R.string.chat_file_tap_to_open, ChatMediaHelper.formatFileSize(attachment.sizeBytes)),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (isMe) tokens.bubbleSelfText.copy(alpha = 0.85f) else tokens.muted
                                 )
@@ -2570,20 +3141,21 @@ private fun DiscordMessageRow(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                val voiceErrorFallback = stringResource(R.string.chat_voice_cant_play)
                                 CrewIcon(
                                     name = "refresh",
-                                    contentDescription = "Retry voice message",
+                                    contentDescription = stringResource(R.string.chat_cd_retry_voice),
                                     tint = MaterialTheme.colorScheme.error,
                                     size = 18.dp
                                 )
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
-                                        text = "Couldn't play. Tap to retry.",
+                                        text = voiceErrorFallback,
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onErrorContainer
                                     )
                                     val detail = voiceErrorMessage.orEmpty()
-                                    if (detail.isNotBlank() && detail != "Couldn't play. Tap to retry.") {
+                                    if (detail.isNotBlank() && detail != voiceErrorFallback) {
                                         Text(
                                             text = detail,
                                             style = MaterialTheme.typography.labelSmall,
@@ -2624,7 +3196,7 @@ private fun DiscordMessageRow(
                                     } else {
                                         CrewIcon(
                                             name = if (isVoiceActive) "pause" else "play",
-                                            contentDescription = if (isVoiceActive) "Pause voice message" else "Play voice message",
+                                            contentDescription = if (isVoiceActive) stringResource(R.string.chat_cd_pause_voice) else stringResource(R.string.chat_cd_play_voice),
                                             tint = if (isMe) tokens.bubbleSelfText else tokens.primary,
                                             size = 18.dp
                                         )
@@ -2659,7 +3231,7 @@ private fun DiscordMessageRow(
                                     ) {
                                         Text(
                                             text = when {
-                                                isVoiceLoading -> "Loading..."
+                                                isVoiceLoading -> stringResource(R.string.chat_loading)
                                                 isVoiceActive && attachment.durationSec > 0 ->
                                                     "${ChatMediaHelper.formatDuration(voicePositionSec)} / ${ChatMediaHelper.formatDuration(attachment.durationSec)}"
                                                 isVoiceActive -> ChatMediaHelper.formatDuration(voicePositionSec)
@@ -2683,31 +3255,105 @@ private fun DiscordMessageRow(
                 }
 
                 null -> {
-                    Surface(
-                        shape = bubbleShape,
-                        color = if (isMe) tokens.bubbleSelfBg else tokens.bubbleOtherBg,
-                        modifier = Modifier
-                            .widthIn(max = 260.dp)
-                            .then(if (!isMe) Modifier.crewCardShadow(bubbleShape, tokens) else Modifier)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            if (message.hasReply) {
-                                SunnyQuotedReplyBlock(
-                                    messageId = message.id,
-                                    senderName = message.replyToSender.orEmpty(),
-                                    previewText = message.replyToPreview.orEmpty(),
-                                    isOnPrimaryBubble = isMe,
-                                    onClick = onClickReplyQuote
-                                )
-                            }
-                            Text(
-                                text = message.content,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (isMe) tokens.bubbleSelfText else tokens.bubbleOtherText
+                    val totPollId = thisOrThatPollId(message.refLabel)
+                    val chessGameId = chessGameIdFromRef(message.refLabel)
+                    val decodedChess = remember(message.id, message.content, chessGameId) {
+                        if (chessGameId != null) ChessGameState.decode(message.content) else null
+                    }
+                    when {
+                        totPollId != null -> {
+                            ThisOrThatChatCard(
+                                poll = polls.firstOrNull { it.id == totPollId },
+                                fallbackText = message.content,
+                                onVote = onVotePoll
                             )
+                        }
+                        decodedChess != null -> {
+                            val liveGame = latestChessByGameId[decodedChess.gameId] ?: decodedChess
+                            val isLatestCard = latestChessMsgIdByGameId[decodedChess.gameId] == message.id
+                            if (isLatestCard) {
+                                ChatChessCard(
+                                    game = liveGame,
+                                    myUid = myUid,
+                                    onOpenBoard = { onOpenChess(liveGame) }
+                                )
+                            } else {
+                                Surface(
+                                    onClick = { onOpenChess(liveGame) },
+                                    shape = bubbleShape,
+                                    color = if (isMe) tokens.bubbleSelfBg else tokens.bubbleOtherBg,
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Text(
+                                        text = if (decodedChess.lastMoveLabel.isNotBlank()) {
+                                            stringResource(R.string.chat_chess_move_summary, decodedChess.lastMoveLabel)
+                                        } else {
+                                            stringResource(R.string.chat_chess_started_summary)
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (isMe) tokens.bubbleSelfText else tokens.bubbleOtherText,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+                        isBuzzMessage(message.refLabel) -> {
+                            BuzzMessageCard(
+                                text = message.content,
+                                isTargetedAtMe = isBuzzTargetedAtMe(message.refLabel, myName)
+                            )
+                        }
+                        else -> {
+                            Surface(
+                                shape = bubbleShape,
+                                color = if (isMe) tokens.bubbleSelfBg else tokens.bubbleOtherBg,
+                                modifier = Modifier
+                                    .widthIn(max = 260.dp)
+                                    .then(if (!isMe) Modifier.crewCardShadow(bubbleShape, tokens) else Modifier)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    if (message.hasReply) {
+                                        SunnyQuotedReplyBlock(
+                                            messageId = message.id,
+                                            senderName = message.replyToSender.orEmpty(),
+                                            previewText = message.replyToPreview.orEmpty(),
+                                            isOnPrimaryBubble = isMe,
+                                            onClick = onClickReplyQuote
+                                        )
+                                    }
+                                    if (isSpoilerMessage(message.refLabel)) {
+                                        val bubbleText = if (isMe) tokens.bubbleSelfText else tokens.bubbleOtherText
+                                        SpoilerMessageBlock(
+                                            text = message.content,
+                                            messageId = message.id,
+                                            textColor = bubbleText,
+                                            maskBg = if (isMe) tokens.onPrimary.copy(alpha = 0.2f) else tokens.softAccent,
+                                            maskText = if (isMe) tokens.onPrimary else tokens.accentText
+                                        )
+                                    } else {
+                                        val formattedContent = remember(message.content, memberNames, myName, isMe, tokens.isSunny) {
+                                            formatMessageWithMentions(
+                                                text = message.content,
+                                                memberNames = memberNames,
+                                                myName = myName,
+                                                mentionColor = tokens.primary,
+                                                selfMentionColor = tokens.accentText,
+                                                selfMentionBg = tokens.softAccent,
+                                                underlineOnly = isMe
+                                            )
+                                        }
+                                        Text(
+                                            text = formattedContent,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = if (isMe) tokens.bubbleSelfText else tokens.bubbleOtherText
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -2724,9 +3370,9 @@ private fun DiscordMessageRow(
             }
             if (isMe && seenByNames.isNotEmpty()) {
                 val seenLabel = when {
-                    seenByNames.size == 1 -> "Seen by ${seenByNames.first()}"
-                    seenByNames.size == 2 -> "Seen by ${seenByNames[0]} & ${seenByNames[1]}"
-                    else -> "Seen by ${seenByNames.first()} +${seenByNames.size - 1}"
+                    seenByNames.size == 1 -> stringResource(R.string.chat_seen_by_one, seenByNames.first())
+                    seenByNames.size == 2 -> stringResource(R.string.chat_seen_by_two, seenByNames[0], seenByNames[1])
+                    else -> stringResource(R.string.chat_seen_by_many, seenByNames.first(), seenByNames.size - 1)
                 }
                 Text(
                     text = seenLabel,
@@ -2819,7 +3465,7 @@ private fun DiscordMessageRow(
                         color = tokens.badgeBg
                     ) {
                         Text(
-                            text = "ADMIN",
+                            text = stringResource(R.string.chat_admin_badge),
                             style = BadgeTextStyle,
                             color = tokens.badgeText,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
@@ -2832,7 +3478,8 @@ private fun DiscordMessageRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (message.refLabel.startsWith("NOTE:")) {
-                    val cat = message.refLabel.removePrefix("NOTE:").ifBlank { "Note" }
+                    val noteFallback = stringResource(R.string.chat_default_note_category)
+                    val cat = message.refLabel.removePrefix("NOTE:").ifBlank { noteFallback }
                     Text(
                         text = cat,
                         style = MaterialTheme.typography.labelSmall,
@@ -2896,7 +3543,7 @@ private fun DiscordMessageRow(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${ChatMediaHelper.formatFileSize(attachment.sizeBytes)} • Tap to open",
+                                    text = stringResource(R.string.chat_file_tap_to_open, ChatMediaHelper.formatFileSize(attachment.sizeBytes)),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -2924,9 +3571,10 @@ private fun DiscordMessageRow(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                val voiceErrorFallback = stringResource(R.string.chat_voice_cant_play)
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Retry voice message",
+                                    contentDescription = stringResource(R.string.chat_cd_retry_voice),
                                     tint = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -2935,13 +3583,13 @@ private fun DiscordMessageRow(
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
-                                        text = "Couldn't play. Tap to retry.",
+                                        text = voiceErrorFallback,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onErrorContainer
                                     )
                                     val detail = voiceErrorMessage.orEmpty()
-                                    if (detail.isNotBlank() && detail != "Couldn't play. Tap to retry.") {
+                                    if (detail.isNotBlank() && detail != voiceErrorFallback) {
                                         Text(
                                             text = detail,
                                             style = MaterialTheme.typography.labelSmall,
@@ -2982,7 +3630,7 @@ private fun DiscordMessageRow(
                                     } else {
                                         Icon(
                                             imageVector = if (isVoiceActive) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                            contentDescription = if (isVoiceActive) "Pause voice message" else "Play voice message",
+                                            contentDescription = if (isVoiceActive) stringResource(R.string.chat_cd_pause_voice) else stringResource(R.string.chat_cd_play_voice),
                                             tint = MaterialTheme.colorScheme.primary
                                         )
                                     }
@@ -3017,7 +3665,7 @@ private fun DiscordMessageRow(
                                     ) {
                                         Text(
                                             text = when {
-                                                isVoiceLoading -> "Loading..."
+                                                isVoiceLoading -> stringResource(R.string.chat_loading)
                                                 isVoiceActive && attachment.durationSec > 0 ->
                                                     "${ChatMediaHelper.formatDuration(voicePositionSec)} / ${ChatMediaHelper.formatDuration(attachment.durationSec)}"
                                                 isVoiceActive -> ChatMediaHelper.formatDuration(voicePositionSec)
@@ -3041,11 +3689,81 @@ private fun DiscordMessageRow(
                 }
 
                 null -> {
-                    Text(
-                        text = message.content,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    val totPollId = thisOrThatPollId(message.refLabel)
+                    val chessGameId = chessGameIdFromRef(message.refLabel)
+                    val decodedChess = remember(message.id, message.content, chessGameId) {
+                        if (chessGameId != null) ChessGameState.decode(message.content) else null
+                    }
+                    when {
+                        totPollId != null -> {
+                            ThisOrThatChatCard(
+                                poll = polls.firstOrNull { it.id == totPollId },
+                                fallbackText = message.content,
+                                onVote = onVotePoll
+                            )
+                        }
+                        decodedChess != null -> {
+                            val liveGame = latestChessByGameId[decodedChess.gameId] ?: decodedChess
+                            val isLatestCard = latestChessMsgIdByGameId[decodedChess.gameId] == message.id
+                            if (isLatestCard) {
+                                ChatChessCard(
+                                    game = liveGame,
+                                    myUid = myUid,
+                                    onOpenBoard = { onOpenChess(liveGame) }
+                                )
+                            } else {
+                                Surface(
+                                    onClick = { onOpenChess(liveGame) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Text(
+                                        text = if (decodedChess.lastMoveLabel.isNotBlank()) {
+                                            stringResource(R.string.chat_chess_move_summary, decodedChess.lastMoveLabel)
+                                        } else {
+                                            stringResource(R.string.chat_chess_started_summary)
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                        isBuzzMessage(message.refLabel) -> {
+                            BuzzMessageCard(
+                                text = message.content,
+                                isTargetedAtMe = isBuzzTargetedAtMe(message.refLabel, myName)
+                            )
+                        }
+                        isSpoilerMessage(message.refLabel) -> {
+                            SpoilerMessageBlock(
+                                text = message.content,
+                                messageId = message.id,
+                                textColor = MaterialTheme.colorScheme.onSurface,
+                                maskBg = tokens.softAccent,
+                                maskText = tokens.accentText
+                            )
+                        }
+                        else -> {
+                            val formattedContent = remember(message.content, memberNames, myName, tokens.isSunny) {
+                                formatMessageWithMentions(
+                                    text = message.content,
+                                    memberNames = memberNames,
+                                    myName = myName,
+                                    mentionColor = tokens.primary,
+                                    selfMentionColor = tokens.accentText,
+                                    selfMentionBg = tokens.softAccent
+                                )
+                            }
+                            Text(
+                                text = formattedContent,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
                 }
             }
             }
@@ -3124,14 +3842,14 @@ private fun MessageActionBottomSheet(
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Text(
-                            text = "Edit Message",
+                            text = stringResource(R.string.chat_action_edit_message),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
                         OutlinedTextField(
                             value = editDraft,
                             onValueChange = { editDraft = it },
-                            label = { Text("Message") },
+                            label = { Text(stringResource(R.string.chat_label_message)) },
                             maxLines = 5,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -3143,7 +3861,7 @@ private fun MessageActionBottomSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             TextButton(onClick = onDismiss) {
-                                Text("Cancel")
+                                Text(stringResource(R.string.action_cancel))
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Button(
@@ -3151,7 +3869,7 @@ private fun MessageActionBottomSheet(
                                 enabled = editDraft.isNotBlank() && editDraft.trim() != message.content.trim(),
                                 modifier = Modifier.testTag("edit_message_save_button")
                             ) {
-                                Text("Save")
+                                Text(stringResource(R.string.action_save))
                             }
                         }
                     }
@@ -3174,12 +3892,12 @@ private fun MessageActionBottomSheet(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "Ban ${moderationTarget.displayName}?",
+                            text = stringResource(R.string.chat_ban_confirm_title, moderationTarget.displayName),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "${moderationTarget.displayName} will be removed and blocked from rejoining until unbanned.",
+                            text = stringResource(R.string.chat_ban_confirm_body, moderationTarget.displayName),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -3188,13 +3906,13 @@ private fun MessageActionBottomSheet(
                             horizontalArrangement = Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            TextButton(onClick = { confirmBan = false }) { Text("Cancel") }
+                            TextButton(onClick = { confirmBan = false }) { Text(stringResource(R.string.action_cancel)) }
                             Spacer(modifier = Modifier.width(8.dp))
                             Button(
                                 onClick = { onBanMember(moderationTarget) },
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                             ) {
-                                Text("Ban")
+                                Text(stringResource(R.string.chat_action_ban))
                             }
                         }
                     }
@@ -3224,16 +3942,16 @@ private fun MessageActionBottomSheet(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             IconButton(onClick = { isPickingReaction = false }) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to actions")
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.chat_cd_back_to_actions))
                             }
                             Text(
-                                text = "React with Emoji",
+                                text = stringResource(R.string.chat_react_with_emoji),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(1f)
                             )
                             IconButton(onClick = onDismiss) {
-                                Icon(Icons.Default.Close, contentDescription = "Close")
+                                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close))
                             }
                         }
                         Column(
@@ -3377,7 +4095,7 @@ private fun MessageActionBottomSheet(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.AddReaction,
-                                        contentDescription = "More emoji reactions",
+                                        contentDescription = stringResource(R.string.chat_cd_more_reactions),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -3389,7 +4107,7 @@ private fun MessageActionBottomSheet(
 
                         SheetActionRow(
                             crewIconName = "reply",
-                            label = "Reply",
+                            label = stringResource(R.string.chat_action_reply),
                             testTag = "message_action_reply",
                             onClick = onReply
                         )
@@ -3397,7 +4115,7 @@ private fun MessageActionBottomSheet(
                         if (!message.refLabel.startsWith("STATUS:") && !message.refLabel.startsWith("NOTE:")) {
                             SheetActionRow(
                                 crewIconName = "pin-message",
-                                label = if (message.pinned) "Unpin" else "Pin message",
+                                label = if (message.pinned) stringResource(R.string.chat_action_unpin) else stringResource(R.string.chat_action_pin),
                                 testTag = "message_action_pin",
                                 onClick = onTogglePin
                             )
@@ -3406,7 +4124,7 @@ private fun MessageActionBottomSheet(
                         if (canCopy) {
                             SheetActionRow(
                                 icon = Icons.Default.ContentCopy,
-                                label = "Copy Text",
+                                label = stringResource(R.string.chat_action_copy_text),
                                 testTag = "message_action_copy",
                                 onClick = onCopy
                             )
@@ -3415,7 +4133,7 @@ private fun MessageActionBottomSheet(
                         if (canEdit) {
                             SheetActionRow(
                                 icon = Icons.Default.Edit,
-                                label = "Edit Message",
+                                label = stringResource(R.string.chat_action_edit_message),
                                 testTag = "message_action_edit",
                                 onClick = { isEditing = true }
                             )
@@ -3424,7 +4142,7 @@ private fun MessageActionBottomSheet(
                         if (canDelete) {
                             SheetActionRow(
                                 icon = Icons.Default.DeleteOutline,
-                                label = "Delete Message",
+                                label = stringResource(R.string.chat_action_delete_message),
                                 tint = MaterialTheme.colorScheme.error,
                                 testTag = "message_action_delete",
                                 onClick = onDelete
@@ -3434,7 +4152,7 @@ private fun MessageActionBottomSheet(
                         if (moderationTarget != null && !moderationTarget.isOwner && (isCreatorViewer || !moderationTarget.isAdmin)) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             Text(
-                                text = "Moderation",
+                                text = stringResource(R.string.chat_moderation_header),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(top = 4.dp)
@@ -3442,7 +4160,11 @@ private fun MessageActionBottomSheet(
                             if (isCreatorViewer) {
                                 SheetActionRow(
                                     icon = Icons.Default.Shield,
-                                    label = if (moderationTarget.isAdmin) "Remove Admin from ${moderationTarget.displayName}" else "Make ${moderationTarget.displayName} Admin",
+                                    label = if (moderationTarget.isAdmin) {
+                                        stringResource(R.string.chat_moderation_remove_admin, moderationTarget.displayName)
+                                    } else {
+                                        stringResource(R.string.chat_moderation_make_admin, moderationTarget.displayName)
+                                    },
                                     tint = if (moderationTarget.isAdmin) MaterialTheme.colorScheme.onSurface else ElectricSky,
                                     testTag = "message_action_toggle_admin",
                                     onClick = { onToggleAdminRole(moderationTarget, !moderationTarget.isAdmin) }
@@ -3450,13 +4172,13 @@ private fun MessageActionBottomSheet(
                             }
                             SheetActionRow(
                                 icon = Icons.Default.PersonRemove,
-                                label = "Kick ${moderationTarget.displayName}",
+                                label = stringResource(R.string.chat_moderation_kick, moderationTarget.displayName),
                                 testTag = "message_action_kick",
                                 onClick = { onKickMember(moderationTarget) }
                             )
                             SheetActionRow(
                                 icon = Icons.Default.Block,
-                                label = "Ban ${moderationTarget.displayName}",
+                                label = stringResource(R.string.chat_moderation_ban, moderationTarget.displayName),
                                 tint = MaterialTheme.colorScheme.error,
                                 testTag = "message_action_ban",
                                 onClick = { confirmBan = true }

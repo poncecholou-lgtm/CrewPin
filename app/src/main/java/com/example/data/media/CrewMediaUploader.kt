@@ -84,6 +84,7 @@ data class PendingChatMessage(
     val replyToId: String? = null,
     val replyToSender: String? = null,
     val replyToPreview: String? = null,
+    val refLabel: String = "",
     val statusText: String = "Waiting for connection...",
     val errorMessage: String? = null,
     val isFailed: Boolean = false,

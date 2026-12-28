@@ -348,7 +348,7 @@ fun MemberProfileScreen(
                                     DropdownMenuItem(
                                         text = { Text("Remove from crew", color = colors.error) },
                                         leadingIcon = {
-                                            CrewIcon("delete", null, size = 18.dp, tint = colors.error)
+                                            CrewIcon("delete", "Remove from crew", size = 18.dp, tint = colors.error)
                                         },
                                         onClick = {
                                             menuExpanded = false
@@ -656,7 +656,7 @@ fun MemberProfileScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                CrewIcon("play", null, size = 20.dp, tint = colors.primary)
+                                CrewIcon("play", "Now playing", size = 20.dp, tint = colors.primary)
                             }
                         }
                     }
@@ -677,9 +677,9 @@ fun MemberProfileScreen(
                                 CrewIcon("live", null, size = 20.dp, tint = colors.primary)
                                 Text(
                                     text = if (remainingLocationMins != null) {
-                                        "Sharing live · $remainingLocationMins min left"
+                                        "Shared your spot for $remainingLocationMins min"
                                     } else {
-                                        "Sharing live location"
+                                        "Shared your spot until off"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurface,

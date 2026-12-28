@@ -396,7 +396,7 @@ fun LiveStreamRoomCard(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
-                                    CrewIcon(name = "play", contentDescription = null, tint = liveTokens.whiteOnMedia, size = 14.dp)
+                                    CrewIcon(name = "play", contentDescription = "Play full track", tint = liveTokens.whiteOnMedia, size = 14.dp)
                                     Text(
                                         text = if (youTubeEmbedState.isVisible && youTubeEmbedState.trackId == nowPlaying.id) "Playing" else "Play full",
                                         fontSize = 13.sp,
@@ -431,7 +431,7 @@ fun LiveStreamRoomCard(
                                     } else {
                                         CrewIcon(
                                             name = if (isPlayingAudio) "pause" else "play",
-                                            contentDescription = null,
+                                            contentDescription = if (isPlayingAudio) "Pause 30 second preview" else "Play 30 second preview",
                                             tint = liveTokens.onPrimary,
                                             size = 14.dp
                                         )
@@ -715,7 +715,7 @@ fun LiveStreamRoomCard(
                             ),
                             modifier = Modifier.testTag("live_play_youtube_inapp_button")
                         ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.PlayArrow, contentDescription = "Play full track", modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(if (youTubeEmbedState.isVisible && youTubeEmbedState.trackId == nowPlaying.id) "Playing" else "Play full")
                         }
@@ -738,7 +738,7 @@ fun LiveStreamRoomCard(
                             } else {
                                 Icon(
                                     imageVector = if (isPlayingAudio) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = null,
+                                    contentDescription = if (isPlayingAudio) "Pause 30 second preview" else "Play 30 second preview",
                                     modifier = Modifier.size(18.dp)
                                 )
                             }

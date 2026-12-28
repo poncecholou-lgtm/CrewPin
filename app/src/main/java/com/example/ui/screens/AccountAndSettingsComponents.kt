@@ -554,7 +554,7 @@ fun CrewSnapshotAndToolsCard(
                     .fillMaxWidth()
                     .testTag("export_crew_recap_button")
             ) {
-                Icon(Icons.Default.IosShare, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.IosShare, contentDescription = "Share full crew recap", modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Share Full Crew Recap")
             }
@@ -637,7 +637,7 @@ fun EditAccountAndProfileDialog(
                             },
                             modifier = Modifier.testTag("pick_profile_photo_button")
                         ) {
-                            CrewIcon(name = "camera", contentDescription = null, size = 18.dp)
+                            CrewIcon(name = "camera", contentDescription = "Choose profile photo", size = 18.dp)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(if (!pickedPhotoUri.isNullOrBlank() && !clearPhoto) "Change Photo" else "Add Profile Photo")
                         }
@@ -649,7 +649,7 @@ fun EditAccountAndProfileDialog(
                                 },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                             ) {
-                                CrewIcon(name = "delete", contentDescription = null, size = 16.dp)
+                                CrewIcon(name = "delete", contentDescription = "Use default avatar", size = 16.dp)
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Use Default Avatar")
                             }

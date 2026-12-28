@@ -20,4 +20,6 @@ debug.keystore
 keystore.properties
 .android-preview/
 *-debug.log
+google-services.json
+public/assets/
 

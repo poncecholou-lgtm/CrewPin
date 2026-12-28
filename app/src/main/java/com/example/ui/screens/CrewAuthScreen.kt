@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.widget.Toast
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -34,6 +35,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -50,10 +52,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -69,15 +74,15 @@ import kotlin.math.sin
 
 private data class AuthFeature(
     val icon: String,
-    val title: String,
-    val caption: String
+    val titleRes: Int,
+    val captionRes: Int
 )
 
 private val authFeatures = listOf(
-    AuthFeature("nav-map", "Live map", "See who's out"),
-    AuthFeature("nav-chat", "Group chat", "Talk it out"),
-    AuthFeature("nav-music", "Shared music", "Play together"),
-    AuthFeature("nav-vault", "Memory vault", "Keep the moments")
+    AuthFeature("nav-map", R.string.auth_feature_map_title, R.string.auth_feature_map_caption),
+    AuthFeature("nav-chat", R.string.auth_feature_chat_title, R.string.auth_feature_chat_caption),
+    AuthFeature("nav-music", R.string.auth_feature_music_title, R.string.auth_feature_music_caption),
+    AuthFeature("nav-vault", R.string.auth_feature_vault_title, R.string.auth_feature_vault_caption)
 )
 
 @Composable
@@ -85,6 +90,7 @@ fun CrewAuthScreen(
     onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val hasFirebase = remember(context) { isFirebaseConfigured(context) }
@@ -209,7 +215,7 @@ fun CrewAuthScreen(
                             .background(tokens.primary)
                     )
                     Text(
-                        text = "CrewPin",
+                        text = stringResource(R.string.app_name),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = tokens.text
@@ -220,7 +226,7 @@ fun CrewAuthScreen(
                     color = tokens.softAccent
                 ) {
                     Text(
-                        text = "Welcome",
+                        text = stringResource(R.string.auth_welcome_badge),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = tokens.accentText,
@@ -249,7 +255,7 @@ fun CrewAuthScreen(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.crewpin_banner_map),
-                        contentDescription = "CrewPin map banner",
+                        contentDescription = stringResource(R.string.auth_banner_cd),
                         contentScale = ContentScale.Crop,
                         alignment = Alignment.Center,
                         modifier = Modifier.fillMaxSize()
@@ -284,7 +290,7 @@ fun CrewAuthScreen(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.crewpin_icon_logo),
-                        contentDescription = "CrewPin icon",
+                        contentDescription = stringResource(R.string.auth_icon_cd),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(64.dp)
@@ -304,7 +310,7 @@ fun CrewAuthScreen(
             Spacer(modifier = Modifier.height(18.dp))
 
             Text(
-                text = "Your crew, one tap away.",
+                text = stringResource(R.string.auth_headline),
                 fontSize = 24.sp,
                 lineHeight = 28.sp,
                 fontWeight = FontWeight.Bold,
@@ -317,7 +323,7 @@ fun CrewAuthScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "A live hangout map, group chat, shared music and notes in one cozy space.",
+                text = stringResource(R.string.auth_subheadline),
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
                 color = tokens.muted,
@@ -376,7 +382,7 @@ fun CrewAuthScreen(
                                     }
                                     Column {
                                         Text(
-                                            text = feature.title,
+                                            text = stringResource(feature.titleRes),
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = tokens.text,
@@ -384,7 +390,7 @@ fun CrewAuthScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = feature.caption,
+                                            text = stringResource(feature.captionRes),
                                             fontSize = 10.sp,
                                             color = tokens.muted,
                                             maxLines = 1,
@@ -482,14 +488,14 @@ fun CrewAuthScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "G",
+                                    text = stringResource(R.string.auth_google_mark),
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = tokens.primary
                                 )
                             }
                             Text(
-                                text = "Continue with Google",
+                                text = stringResource(R.string.auth_continue_with_google),
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -501,9 +507,9 @@ fun CrewAuthScreen(
             Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = if (hasFirebase) {
-                    "Requires internet for live crew sync & music streaming."
+                    stringResource(R.string.auth_internet_note_firebase)
                 } else {
-                    "Sign in with Google requires an active internet connection and Firebase setup."
+                    stringResource(R.string.auth_internet_note_no_firebase)
                 },
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
@@ -511,6 +517,62 @@ fun CrewAuthScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.graphicsLayer { alpha = actionsIn }
             )
+
+            Spacer(modifier = Modifier.height(10.dp))
+            val termsUrl = stringResource(R.string.terms_of_service_url)
+            val privacyUrl = stringResource(R.string.privacy_policy_url)
+            val linkErrorText = stringResource(R.string.legal_link_open_error)
+            val openLegalUrl: (String) -> Unit = { url ->
+                runCatching { uriHandler.openUri(url) }
+                    .onFailure {
+                        Toast.makeText(context, linkErrorText, Toast.LENGTH_SHORT).show()
+                    }
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.graphicsLayer { alpha = actionsIn }
+            ) {
+                Text(
+                    text = stringResource(R.string.auth_legal_prefix),
+                    fontSize = 11.sp,
+                    color = tokens.muted,
+                    textAlign = TextAlign.Center
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    TextButton(
+                        onClick = { openLegalUrl(termsUrl) },
+                        modifier = Modifier.testTag("auth_terms_link")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.terms_of_service),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.accentText,
+                            textDecoration = TextDecoration.Underline
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.auth_legal_and),
+                        fontSize = 11.sp,
+                        color = tokens.muted
+                    )
+                    TextButton(
+                        onClick = { openLegalUrl(privacyUrl) },
+                        modifier = Modifier.testTag("auth_privacy_link")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.privacy_policy),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.accentText,
+                            textDecoration = TextDecoration.Underline
+                        )
+                    }
+                }
+            }
             }
         }
     }

@@ -20,8 +20,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -45,7 +43,6 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,7 +58,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -86,6 +82,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.ArcadeRoundDoc
+import com.example.data.local.ArcadeScoreDoc
+import com.example.data.local.ArcadeVoteDoc
 import com.example.ui.theme.CrewTheme
 import com.example.ui.theme.GoldenAmber
 import com.example.ui.theme.MintPulse
@@ -206,12 +205,22 @@ private val TabularNumStyle = TextStyle(fontFeatureSettings = "tnum")
 fun CrewArcadeSheet(
     memberNames: List<String>,
     myName: String,
+    currentUserId: String = "",
+    arcadeScores: List<ArcadeScoreDoc> = emptyList(),
+    mostLikelyRound: ArcadeRoundDoc? = null,
+    mostLikelyVotes: List<ArcadeVoteDoc> = emptyList(),
+    onRecordReflexScore: (Long) -> Unit = {},
+    onResetMyReflexScore: () -> Unit = {},
+    onRecordMatchScore: (Int, Int) -> Unit = { _, _ -> },
+    onCastMostLikelyVote: (Int, String) -> Unit = { _, _ -> },
+    onUpdateMostLikelyRound: (Int, Int, Long, Boolean) -> Unit = { _, _, _, _ -> },
     onDismiss: () -> Unit
 ) {
     val tokens = CrewTheme.tokens
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedMode by remember { mutableStateOf(ArcadeGameMode.REFLEX) }
-    val roster = remember(memberNames, myName) { resolveCrewRoster(memberNames, myName) }
+    val cleanMyName = myName.trim().ifBlank { "You" }
+    val roster = remember(memberNames, cleanMyName) { resolveCrewRoster(memberNames, cleanMyName) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -242,7 +251,7 @@ fun CrewArcadeSheet(
                         color = tokens.text
                     )
                     Text(
-                        text = "Pass the phone or beat your own best",
+                        text = "Live with your crew · play on your own phone",
                         fontSize = 12.sp,
                         color = tokens.muted
                     )
@@ -307,28 +316,56 @@ fun CrewArcadeSheet(
             }
 
             when (selectedMode) {
-                ArcadeGameMode.REFLEX -> ReflexGameTab(roster = roster)
-                ArcadeGameMode.MOST_LIKELY -> MostLikelyGameTab(roster = roster)
-                ArcadeGameMode.MATCH -> MemoryMatchGameTab()
+                ArcadeGameMode.REFLEX -> ReflexGameTab(
+                    myName = cleanMyName,
+                    currentUserId = currentUserId,
+                    arcadeScores = arcadeScores,
+                    onRecordReflexScore = onRecordReflexScore,
+                    onResetMyReflexScore = onResetMyReflexScore
+                )
+                ArcadeGameMode.MOST_LIKELY -> MostLikelyGameTab(
+                    roster = roster,
+                    currentUserId = currentUserId,
+                    round = mostLikelyRound,
+                    votes = mostLikelyVotes,
+                    onCastVote = onCastMostLikelyVote,
+                    onUpdateRound = onUpdateMostLikelyRound
+                )
+                ArcadeGameMode.MATCH -> MemoryMatchGameTab(
+                    currentUserId = currentUserId,
+                    arcadeScores = arcadeScores,
+                    onRecordMatchScore = onRecordMatchScore
+                )
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReflexGameTab(roster: List<String>) {
+private fun ReflexGameTab(
+    myName: String,
+    currentUserId: String,
+    arcadeScores: List<ArcadeScoreDoc>,
+    onRecordReflexScore: (Long) -> Unit,
+    onResetMyReflexScore: () -> Unit
+) {
     val tokens = CrewTheme.tokens
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
-    var activePlayer by remember(roster) { mutableStateOf(roster.first()) }
     var phase by remember { mutableStateOf(ReactionPhase.IDLE) }
     var goTimestampNanos by remember { mutableLongStateOf(0L) }
     var lastReactionMs by remember { mutableLongStateOf(0L) }
     var roundRunId by remember { mutableIntStateOf(0) }
-    val bestScores = remember { mutableStateMapOf<String, Long>() }
     val shakeOffset = remember { Animatable(0f) }
+
+    val myScore = remember(arcadeScores, currentUserId) {
+        arcadeScores.firstOrNull { currentUserId.isNotBlank() && it.userId == currentUserId }
+    }
+    val myBestMs = myScore?.bestReflexMs?.takeIf { it > 0L }
+    val leaderboard = remember(arcadeScores) {
+        arcadeScores.filter { it.bestReflexMs > 0L }.sortedBy { it.bestReflexMs }
+    }
 
     LaunchedEffect(phase, roundRunId) {
         if (phase == ReactionPhase.WAITING) {
@@ -388,10 +425,7 @@ private fun ReflexGameTab(roster: List<String>) {
             ReactionPhase.GO -> {
                 val elapsedMs = ((System.nanoTime() - goTimestampNanos) / 1_000_000L).coerceAtLeast(1L)
                 lastReactionMs = elapsedMs
-                val currentBest = bestScores[activePlayer]
-                if (currentBest == null || elapsedMs < currentBest) {
-                    bestScores[activePlayer] = elapsedMs
-                }
+                onRecordReflexScore(elapsedMs)
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 phase = ReactionPhase.RESULT
             }
@@ -399,32 +433,32 @@ private fun ReflexGameTab(roster: List<String>) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            text = "Who's tapping?",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = tokens.muted
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        // Signed-in player pill (no "Who's tapping?" switcher)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            roster.forEach { member ->
-                val best = bestScores[member]
-                FilterChip(
-                    selected = activePlayer == member,
-                    onClick = {
-                        activePlayer = member
-                        if (phase == ReactionPhase.WAITING || phase == ReactionPhase.GO) {
-                            phase = ReactionPhase.IDLE
-                        }
-                    },
-                    label = {
-                        Text(
-                            text = if (best != null) "$member · ${best}ms" else member,
-                            style = TabularNumStyle.copy(fontSize = 12.sp)
-                        )
-                    }
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = if (tokens.isSunny) tokens.softAccent else MaterialTheme.colorScheme.secondaryContainer
+            ) {
+                Text(
+                    text = "Playing as $myName",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+            if (myBestMs != null) {
+                Text(
+                    text = "Best ${myBestMs} ms",
+                    style = TabularNumStyle.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.primary
+                    )
                 )
             }
         }
@@ -480,7 +514,7 @@ private fun ReflexGameTab(roster: List<String>) {
                             color = padContentColor
                         )
                         Text(
-                            text = "$activePlayer, wait for green then tap!",
+                            text = "Wait for green, then tap!",
                             fontSize = 13.sp,
                             color = padContentColor.copy(alpha = 0.85f),
                             textAlign = TextAlign.Center
@@ -545,9 +579,8 @@ private fun ReflexGameTab(roster: List<String>) {
             }
         }
 
-        // Round leaderboard
-        if (bestScores.isNotEmpty()) {
-            val sorted = bestScores.entries.sortedBy { it.value }
+        // Live crew leaderboard
+        if (leaderboard.isNotEmpty()) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = if (tokens.isSunny) tokens.background else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -564,42 +597,45 @@ private fun ReflexGameTab(roster: List<String>) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Fastest Reflexes",
+                            text = "Crew Fastest Reflexes",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = tokens.text
                         )
-                        OutlinedButton(
-                            onClick = {
-                                bestScores.clear()
-                                phase = ReactionPhase.IDLE
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Text("Reset", fontSize = 12.sp)
+                        if (myBestMs != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    onResetMyReflexScore()
+                                    phase = ReactionPhase.IDLE
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Text("Reset mine", fontSize = 12.sp)
+                            }
                         }
                     }
-                    sorted.forEachIndexed { idx, (name, ms) ->
+                    leaderboard.forEachIndexed { idx, score ->
                         val medal = when (idx) {
                             0 -> "🥇"
                             1 -> "🥈"
                             2 -> "🥉"
                             else -> "•"
                         }
+                        val isMe = currentUserId.isNotBlank() && score.userId == currentUserId
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "$medal $name",
+                                text = "$medal ${score.displayName}${if (isMe) " (You)" else ""}",
                                 fontSize = 13.sp,
-                                fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.Medium,
+                                fontWeight = if (idx == 0 || isMe) FontWeight.Bold else FontWeight.Medium,
                                 color = tokens.text
                             )
                             Text(
-                                text = "$ms ms",
+                                text = "${score.bestReflexMs} ms",
                                 style = TabularNumStyle.copy(
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
@@ -615,18 +651,35 @@ private fun ReflexGameTab(roster: List<String>) {
 }
 
 @Composable
-private fun MostLikelyGameTab(roster: List<String>) {
+private fun MostLikelyGameTab(
+    roster: List<String>,
+    currentUserId: String,
+    round: ArcadeRoundDoc?,
+    votes: List<ArcadeVoteDoc>,
+    onCastVote: (Int, String) -> Unit,
+    onUpdateRound: (Int, Int, Long, Boolean) -> Unit
+) {
     val tokens = CrewTheme.tokens
     val haptic = LocalHapticFeedback.current
 
-    var deckSeed by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val activeRoundId = round?.roundId ?: 0
+    val deckSeed = round?.deckSeed?.takeIf { it > 0L } ?: 1L
     val prompts = remember(deckSeed) { shuffledPrompts(deckSeed) }
-    var promptIndex by remember { mutableIntStateOf(0) }
-    var revealed by remember { mutableStateOf(false) }
-    val votes = remember { mutableStateMapOf<String, Int>() }
-    val totalVotes = votes.values.sum()
-    val winner = resolveVoteWinner(votes)
-    val currentPrompt = prompts[promptIndex % prompts.size]
+    val promptIndex = ((round?.promptIndex ?: 0) % prompts.size + prompts.size) % prompts.size
+    val revealed = round?.revealed ?: false
+
+    val roundVotes = remember(votes, activeRoundId) {
+        votes.filter { it.roundId == activeRoundId }
+    }
+    val myVoteTarget = remember(roundVotes, currentUserId) {
+        roundVotes.firstOrNull { currentUserId.isNotBlank() && it.userId == currentUserId }?.targetName
+    }
+    val voteCounts = remember(roundVotes) {
+        roundVotes.groupingBy { it.targetName }.eachCount()
+    }
+    val totalVotes = roundVotes.size
+    val winner = resolveVoteWinner(voteCounts)
+    val currentPrompt = prompts[promptIndex]
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(
@@ -639,7 +692,7 @@ private fun MostLikelyGameTab(roster: List<String>) {
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = "PROMPT ${promptIndex + 1} / ${prompts.size}",
+                    text = "PROMPT ${promptIndex + 1} / ${prompts.size} · LIVE CREW",
                     style = TabularNumStyle.copy(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -658,7 +711,11 @@ private fun MostLikelyGameTab(roster: List<String>) {
 
         if (!revealed) {
             Text(
-                text = "Tap to add a secret vote · $totalVotes cast so far",
+                text = if (myVoteTarget != null) {
+                    "You voted for $myVoteTarget · $totalVotes voted"
+                } else {
+                    "Cast your vote · $totalVotes voted so far"
+                },
                 style = TabularNumStyle.copy(fontSize = 12.sp, color = tokens.muted)
             )
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -668,14 +725,22 @@ private fun MostLikelyGameTab(roster: List<String>) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         pair.forEach { member ->
+                            val isSelected = myVoteTarget == member
                             Surface(
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    votes[member] = (votes[member] ?: 0) + 1
+                                    onCastVote(activeRoundId, member)
                                 },
                                 shape = RoundedCornerShape(14.dp),
-                                color = if (tokens.isSunny) tokens.background else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                border = BorderStroke(1.dp, tokens.borderSubtle),
+                                color = if (isSelected) {
+                                    if (tokens.isSunny) tokens.softAccent else MaterialTheme.colorScheme.secondaryContainer
+                                } else {
+                                    if (tokens.isSunny) tokens.background else MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                border = BorderStroke(
+                                    if (isSelected) 1.5.dp else 1.dp,
+                                    if (isSelected) tokens.primary else tokens.borderSubtle
+                                ),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(52.dp)
@@ -683,10 +748,10 @@ private fun MostLikelyGameTab(roster: List<String>) {
                             ) {
                                 Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
                                     Text(
-                                        text = member,
+                                        text = if (isSelected) "✓ $member" else member,
                                         fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = tokens.text,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                        color = if (isSelected) tokens.primary else tokens.text,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -703,8 +768,7 @@ private fun MostLikelyGameTab(roster: List<String>) {
             ) {
                 OutlinedButton(
                     onClick = {
-                        votes.clear()
-                        promptIndex = (promptIndex + 1) % prompts.size
+                        onUpdateRound(activeRoundId + 1, (promptIndex + 1) % prompts.size, deckSeed, false)
                     },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
@@ -716,7 +780,7 @@ private fun MostLikelyGameTab(roster: List<String>) {
                 Button(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        revealed = true
+                        onUpdateRound(activeRoundId, promptIndex, deckSeed, true)
                     },
                     enabled = totalVotes > 0,
                     shape = RoundedCornerShape(14.dp),
@@ -751,8 +815,8 @@ private fun MostLikelyGameTab(roster: List<String>) {
                             color = tokens.primary
                         )
                     }
-                    roster.sortedByDescending { votes[it] ?: 0 }.forEach { member ->
-                        val count = votes[member] ?: 0
+                    roster.sortedByDescending { voteCounts[it] ?: 0 }.forEach { member ->
+                        val count = voteCounts[member] ?: 0
                         val ratio = if (totalVotes > 0) count.toFloat() / totalVotes.toFloat() else 0f
                         val animRatio by animateFloatAsState(
                             targetValue = ratio,
@@ -803,10 +867,7 @@ private fun MostLikelyGameTab(roster: List<String>) {
             ) {
                 OutlinedButton(
                     onClick = {
-                        votes.clear()
-                        revealed = false
-                        deckSeed = System.currentTimeMillis()
-                        promptIndex = 0
+                        onUpdateRound(activeRoundId + 1, 0, System.currentTimeMillis(), false)
                     },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
@@ -819,9 +880,7 @@ private fun MostLikelyGameTab(roster: List<String>) {
                 }
                 Button(
                     onClick = {
-                        votes.clear()
-                        revealed = false
-                        promptIndex = (promptIndex + 1) % prompts.size
+                        onUpdateRound(activeRoundId + 1, (promptIndex + 1) % prompts.size, deckSeed, false)
                     },
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -841,7 +900,11 @@ private fun MostLikelyGameTab(roster: List<String>) {
 }
 
 @Composable
-private fun MemoryMatchGameTab() {
+private fun MemoryMatchGameTab(
+    currentUserId: String,
+    arcadeScores: List<ArcadeScoreDoc>,
+    onRecordMatchScore: (Int, Int) -> Unit
+) {
     val tokens = CrewTheme.tokens
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -856,11 +919,20 @@ private fun MemoryMatchGameTab() {
 
     val allMatched = cards.all { it.isMatched }
     val matchedPairs = cards.count { it.isMatched } / 2
+    val matchLeaderboard = remember(arcadeScores) {
+        arcadeScores
+            .filter { it.bestMatchMoves > 0 }
+            .sortedWith(compareBy<ArcadeScoreDoc> { it.bestMatchMoves }.thenBy { it.bestMatchSeconds })
+    }
 
     LaunchedEffect(deckSeed, allMatched) {
-        while (!allMatched) {
-            delay(1000L)
-            elapsedSeconds += 1
+        if (allMatched) {
+            onRecordMatchScore(moves, elapsedSeconds)
+        } else {
+            while (true) {
+                delay(1000L)
+                elapsedSeconds += 1
+            }
         }
     }
 
@@ -1043,6 +1115,56 @@ private fun MemoryMatchGameTab() {
                         modifier = Modifier.height(48.dp)
                     ) {
                         Text("Again", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        if (matchLeaderboard.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (tokens.isSunny) tokens.background else MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, tokens.borderSubtle),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Crew Best Match",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.text
+                    )
+                    matchLeaderboard.forEachIndexed { idx, score ->
+                        val medal = when (idx) {
+                            0 -> "🥇"
+                            1 -> "🥈"
+                            2 -> "🥉"
+                            else -> "•"
+                        }
+                        val isMe = currentUserId.isNotBlank() && score.userId == currentUserId
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "$medal ${score.displayName}${if (isMe) " (You)" else ""}",
+                                fontSize = 13.sp,
+                                fontWeight = if (idx == 0 || isMe) FontWeight.Bold else FontWeight.Medium,
+                                color = tokens.text
+                            )
+                            Text(
+                                text = "${score.bestMatchMoves} moves · ${score.bestMatchSeconds}s",
+                                style = TabularNumStyle.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (idx == 0) tokens.primary else tokens.muted
+                                )
+                            )
+                        }
                     }
                 }
             }

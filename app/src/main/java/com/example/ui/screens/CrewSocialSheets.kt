@@ -153,7 +153,7 @@ fun InviteCodeCardDialog(
         ) {
             CrewIcon(
                 name = "copy",
-                contentDescription = null,
+                contentDescription = "Copy invite code",
                 tint = tokens.onPrimary,
                 size = 16.dp
             )
@@ -172,7 +172,7 @@ fun InviteCodeCardDialog(
         ) {
             CrewIcon(
                 name = "share",
-                contentDescription = null,
+                contentDescription = "Share invite",
                 tint = tokens.text,
                 size = 16.dp
             )

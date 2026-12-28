@@ -2,4 +2,190 @@
     <string name="app_name">CrewPin</string>
     <string name="action_share">Share</string>
     <string name="action_open_maps">Open in Maps</string>
+    <string name="action_close">Close</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_dismiss">Dismiss</string>
+
+    <!-- Legal links (replace placeholder URLs with your real pages) -->
+    <string name="terms_of_service_url" translatable="false">https://crewpin.example.com/terms</string>
+    <string name="privacy_policy_url" translatable="false">https://crewpin.example.com/privacy</string>
+    <string name="legal_section_title">Legal</string>
+    <string name="terms_of_service">Terms of Service</string>
+    <string name="terms_of_service_subtitle">Read how CrewPin works and community rules</string>
+    <string name="privacy_policy">Privacy Policy</string>
+    <string name="privacy_policy_subtitle">Location, photos, voice notes &amp; music data</string>
+    <string name="legal_link_open_error">Could not open browser for this link</string>
+
+    <!-- Login Screen -->
+    <string name="auth_welcome_badge">Welcome</string>
+    <string name="auth_banner_cd">CrewPin map banner</string>
+    <string name="auth_icon_cd">CrewPin icon</string>
+    <string name="auth_headline">Your crew, one tap away.</string>
+    <string name="auth_subheadline">A live hangout map, group chat, shared music and notes in one cozy space.</string>
+    <string name="auth_feature_map_title">Live map</string>
+    <string name="auth_feature_map_caption">See who\'s out</string>
+    <string name="auth_feature_chat_title">Group chat</string>
+    <string name="auth_feature_chat_caption">Talk it out</string>
+    <string name="auth_feature_music_title">Shared music</string>
+    <string name="auth_feature_music_caption">Play together</string>
+    <string name="auth_feature_vault_title">Memory vault</string>
+    <string name="auth_feature_vault_caption">Keep the moments</string>
+    <string name="auth_google_mark" translatable="false">G</string>
+    <string name="auth_continue_with_google">Continue with Google</string>
+    <string name="auth_internet_note_firebase">Requires internet for live crew sync &amp; music streaming.</string>
+    <string name="auth_internet_note_no_firebase">Sign in with Google requires an active internet connection and Firebase setup.</string>
+    <string name="auth_legal_prefix">By continuing, you agree to our</string>
+    <string name="auth_legal_and">and</string>
+
+    <!-- Chat Screen -->
+    <string name="chat_starter_whos_free">Who\'s free?</string>
+    <string name="chat_starter_drop_a_song">Drop a song</string>
+    <string name="chat_starter_on_my_way">On my way</string>
+    <string name="chat_starter_home_safe">Home safe</string>
+
+    <string name="chat_voice_message_label">Voice Message</string>
+    <string name="chat_camera_photo_label">Camera Photo</string>
+    <string name="chat_error_attach_photo">Could not attach photo</string>
+    <string name="chat_error_attach_file">Could not attach file</string>
+    <string name="chat_error_camera_unavailable">Camera isn\'t available on this device</string>
+    <string name="chat_error_camera_permission">Camera permission is needed to take photos</string>
+    <string name="chat_error_mic_busy">Microphone busy or unavailable.</string>
+    <string name="chat_error_voice_start">Could not start voice recording: %1$s</string>
+    <string name="chat_error_mic_permission">Microphone permission is needed for voice messages</string>
+
+    <string name="chat_cd_switch_crew">Switch crew</string>
+    <string name="chat_status_offline">offline</string>
+    <string name="chat_status_online_count">%1$d online</string>
+    <string name="chat_channel_online_format"># general · %1$s</string>
+    <string name="chat_cd_notifications_muted">Notifications muted, tap to unmute</string>
+    <string name="chat_muted_chip">Muted</string>
+    <string name="chat_new_note_button">New Note</string>
+    <string name="chat_cd_crew_color">Crew chat color</string>
+    <string name="chat_recap_fallback">Join %1$s on CrewPin!</string>
+    <string name="chat_recap_title">%1$s Recap</string>
+    <string name="chat_cd_share_recap">Share chat recap</string>
+    <string name="chat_replied_to_note_format">Replied to %1$s\'s note: %2$s</string>
+    <string name="chat_pinned_not_found">Pinned message not found</string>
+    <plurals name="chat_pending_retry_queue">
+        <item quantity="one">%1$d pending message in retry queue</item>
+        <item quantity="other">%1$d pending messages in retry queue</item>
+    </plurals>
+    <string name="chat_retry_all">Retry all</string>
+
+    <string name="chat_no_crew_title">Create or join your crew</string>
+    <string name="chat_no_crew_body">Start a new crew or paste a friend\'s invite link to unlock live chat, shared notes, map pins, and Soundtrip.</string>
+    <string name="chat_create_join_button">Create / Join</string>
+    <string name="chat_welcome_title">Welcome to #general</string>
+    <string name="chat_welcome_subtitle">Send messages, photos, camera snaps, files, or voice notes.</string>
+
+    <string name="chat_date_today">Today</string>
+    <string name="chat_date_yesterday">Yesterday</string>
+    <string name="chat_original_message_not_found">Original message not found</string>
+    <string name="chat_default_member_name">Member</string>
+    <string name="chat_no_app_open_file">No app found to open this file</string>
+
+    <string name="chat_cd_hidden_mode">Hidden message mode active</string>
+    <string name="chat_hidden_mode_banner">Next message will be hidden until tapped · Tap to turn off</string>
+    <string name="chat_slash_dice">Dice</string>
+    <string name="chat_slash_coin">Coin</string>
+    <string name="chat_slash_eightball">8-Ball</string>
+    <string name="chat_slash_pick">Pick</string>
+    <string name="chat_slash_hide">Hide</string>
+    <string name="chat_slash_buzz">Buzz</string>
+    <string name="chat_slash_this_that">This/That</string>
+    <string name="chat_slash_chess">Chess</string>
+    <string name="chat_slash_chip_format">%1$s · %2$s</string>
+
+    <string name="chat_attach_camera">Camera</string>
+    <string name="chat_attach_photo">Photo</string>
+    <string name="chat_attach_file">File</string>
+    <string name="chat_attach_voice">Voice</string>
+    <string name="chat_attach_visible">Visible</string>
+    <string name="chat_attach_hidden">Hidden</string>
+    <string name="chat_attach_buzz">Buzz</string>
+    <string name="chat_attach_this_that">This/That</string>
+    <string name="chat_attach_chess">Chess</string>
+    <string name="chat_attach_games">Games</string>
+    <string name="chat_cloudinary_unconfigured">Cloudinary is not configured — photos and voice notes use compact inline fallback.</string>
+
+    <string name="chat_cd_cancel_recording">Cancel recording</string>
+    <string name="chat_recording_progress">Recording %1$s / %2$s</string>
+    <string name="chat_voice_too_short">Voice message too short</string>
+    <string name="chat_cd_send_voice">Send voice message</string>
+    <string name="chat_cd_hide_attachments">Hide attachments</string>
+    <string name="chat_cd_show_attachments">Attach photo, camera, file, or voice</string>
+    <string name="chat_cd_open_camera">Open camera</string>
+    <string name="chat_reply_to_placeholder">Reply to %1$s…</string>
+    <string name="chat_message_placeholder">Message #general</string>
+    <string name="chat_cd_record_voice">Record voice message</string>
+    <string name="chat_hidden_mode_toast">Hidden mode on — type your message</string>
+    <string name="chat_chess_white_fallback">White</string>
+    <string name="chat_cd_send_message">Send message</string>
+    <string name="chat_cd_image_preview">Full screen image preview</string>
+    <string name="chat_cd_close_preview">Close preview</string>
+    <string name="chat_message_copied">Message copied</string>
+    <string name="chat_buzz_whole_crew">⚡ %1$s buzzed the whole crew!</string>
+    <string name="chat_buzz_target">⚡ %1$s buzzed %2$s!</string>
+
+    <string name="chat_your_crews">Your Crews</string>
+    <string name="chat_crew_members_count">%1$d members</string>
+    <string name="chat_crew_in_crew_count">%1$d in crew</string>
+    <string name="chat_cd_active_crew">Active crew</string>
+    <string name="chat_create_or_join_crew">Create or Join Crew</string>
+
+    <string name="chat_cd_failed_to_send">Failed to send</string>
+    <string name="chat_failed_tap_retry">Failed to send. Tap to retry.</string>
+    <string name="chat_sending">Sending…</string>
+    <string name="chat_cd_retry_upload">Retry upload</string>
+    <string name="chat_item_failed_tap_retry">%1$s • Failed to send. Tap to retry.</string>
+    <string name="chat_item_sending">%1$s • Sending…</string>
+    <string name="chat_upload_failed">Upload failed</string>
+    <string name="chat_pending_hidden_sending">Hidden message (sending…)</string>
+    <string name="chat_pending_chess_sending">♟ Sending chess move…</string>
+
+    <string name="chat_cd_create_join_crew">Create or join crew</string>
+    <string name="chat_dialog_add_join_crew_title">Add or Join Crew</string>
+    <string name="chat_label_new_crew_name">New Crew Name</string>
+    <string name="chat_create_crew_button">Create Crew (%1$s)</string>
+    <string name="chat_label_invite_code">Invite code or link</string>
+    <string name="chat_placeholder_invite_code">CREW-XXXXXX or crewpin://join…</string>
+    <string name="chat_join_by_code">Join by Code</string>
+
+    <string name="chat_timestamp_edited">%1$s (edited)</string>
+    <string name="chat_meetup_label">Meetup</string>
+    <string name="chat_meetup_map_button">Map</string>
+    <string name="chat_admin_badge">ADMIN</string>
+    <string name="chat_file_tap_to_open">%1$s • Tap to open</string>
+    <string name="chat_cd_retry_voice">Retry voice message</string>
+    <string name="chat_voice_cant_play">Couldn\'t play. Tap to retry.</string>
+    <string name="chat_cd_pause_voice">Pause voice message</string>
+    <string name="chat_cd_play_voice">Play voice message</string>
+    <string name="chat_loading">Loading…</string>
+    <string name="chat_chess_move_summary">♟ Chess move: %1$s</string>
+    <string name="chat_chess_started_summary">♟ Started a chess game</string>
+    <string name="chat_seen_by_one">Seen by %1$s</string>
+    <string name="chat_seen_by_two">Seen by %1$s &amp; %2$s</string>
+    <string name="chat_seen_by_many">Seen by %1$s +%2$d</string>
+    <string name="chat_default_note_category">Note</string>
+
+    <string name="chat_action_edit_message">Edit Message</string>
+    <string name="chat_label_message">Message</string>
+    <string name="chat_ban_confirm_title">Ban %1$s?</string>
+    <string name="chat_ban_confirm_body">%1$s will be removed and blocked from rejoining until unbanned.</string>
+    <string name="chat_action_ban">Ban</string>
+    <string name="chat_cd_back_to_actions">Back to actions</string>
+    <string name="chat_react_with_emoji">React with Emoji</string>
+    <string name="chat_cd_more_reactions">More emoji reactions</string>
+    <string name="chat_action_reply">Reply</string>
+    <string name="chat_action_unpin">Unpin</string>
+    <string name="chat_action_pin">Pin message</string>
+    <string name="chat_action_copy_text">Copy Text</string>
+    <string name="chat_action_delete_message">Delete Message</string>
+    <string name="chat_moderation_header">Moderation</string>
+    <string name="chat_moderation_remove_admin">Remove Admin from %1$s</string>
+    <string name="chat_moderation_make_admin">Make %1$s Admin</string>
+    <string name="chat_moderation_kick">Kick %1$s</string>
+    <string name="chat_moderation_ban">Ban %1$s</string>
 </resources>

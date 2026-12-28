@@ -65,6 +65,15 @@ import kotlin.math.roundToInt
  * Produces a concise one-line preview label for quoted replies across text and media messages.
  */
 fun buildReplyPreviewText(message: CrewMessageEntity): String {
+    if (isSpoilerMessage(message.refLabel)) return "Hidden message"
+    chessGameIdFromRef(message.refLabel)?.let {
+        val state = ChessGameState.decode(message.content)
+        return if (state?.lastMoveLabel?.isNotBlank() == true) {
+            "♟ Chess (${state.lastMoveLabel})"
+        } else {
+            "♟ Chess match"
+        }
+    }
     val attachment = parseChatAttachment(message)
     val raw = when (attachment?.type) {
         ChatMediaType.IMAGE -> if (attachment.uriString.lowercase().contains(".gif")) "GIF" else "Photo"

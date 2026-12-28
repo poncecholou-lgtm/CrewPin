@@ -365,6 +365,46 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "title", "paidBy", "amount", "splitAmong", "linkedPlace", "createdAt", "updatedAt"]
+    },
+    "ArcadeScore": {
+      "title": "ArcadeScore",
+      "description": "Per-user best scores in Crew Arcade Reflex and Memory Match.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "bestReflexMs": { "type": "integer" },
+        "bestMatchMoves": { "type": "integer" },
+        "bestMatchSeconds": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "bestReflexMs", "bestMatchMoves", "bestMatchSeconds", "updatedAt"]
+    },
+    "ArcadeRound": {
+      "title": "ArcadeRound",
+      "description": "Shared Most Likely prompt round state inside a crew.",
+      "type": "object",
+      "properties": {
+        "roundId": { "type": "integer" },
+        "promptIndex": { "type": "integer" },
+        "deckSeed": { "type": "integer" },
+        "revealed": { "type": "boolean" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roundId", "promptIndex", "deckSeed", "revealed", "updatedBy", "updatedAt"]
+    },
+    "ArcadeVote": {
+      "title": "ArcadeVote",
+      "description": "Per-user vote for the active Most Likely round.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "roundId": { "type": "integer" },
+        "targetName": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "roundId", "targetName", "updatedAt"]
     }
   },
   "firestore": {
@@ -388,6 +428,9 @@
     "/crews/{crewId}/countdowns/{countdownId}": { "schema": { "$ref": "#/entities/Countdown" }, "description": "Event countdowns." },
     "/crews/{crewId}/messages/{messageId}": { "schema": { "$ref": "#/entities/CrewMessage" }, "description": "Group chat and activity feed." },
     "/crews/{crewId}/typing/{typingUid}": { "schema": { "$ref": "#/entities/TypingStatus" }, "description": "Live chat typing indicators." },
-    "/crews/{crewId}/expenses/{expenseId}": { "schema": { "$ref": "#/entities/Expense" }, "description": "Shared expenses." }
+    "/crews/{crewId}/expenses/{expenseId}": { "schema": { "$ref": "#/entities/Expense" }, "description": "Shared expenses." },
+    "/crews/{crewId}/arcadeScores/{scoreUid}": { "schema": { "$ref": "#/entities/ArcadeScore" }, "description": "Per-user Crew Arcade leaderboards." },
+    "/crews/{crewId}/arcadeRounds/{roundDocId}": { "schema": { "$ref": "#/entities/ArcadeRound" }, "description": "Shared Most Likely round state." },
+    "/crews/{crewId}/arcadeVotes/{voterUid}": { "schema": { "$ref": "#/entities/ArcadeVote" }, "description": "Per-user Most Likely votes." }
   }
 }

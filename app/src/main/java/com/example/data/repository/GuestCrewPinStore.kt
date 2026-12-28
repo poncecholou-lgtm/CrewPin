@@ -395,12 +395,15 @@ class GuestCrewPinStore(defaultCurrency: String) {
 
     fun startLiveOut(myName: String, myEmoji: String, statusText: String, durationMinutes: Int?, x: Double, y: Double) {
         val exp = durationMinutes?.let { System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(it.toLong()) }
+        val cleanStatus = statusText.trim().ifBlank { "Out & about" }
         _pings.update { list ->
             val cleaned = list.filterNot { it.userId == GUEST_USER_ID && it.pingKind == PingKind.LIVE_OUT }
             listOf(
-                LocationPingEntity(newId("p"), GUEST_USER_ID, myName, myEmoji, statusText.ifBlank { "I'm out!" }, null, null, x, y, PingKind.LIVE_OUT.name, exp, true, ts(0), ts(0))
+                LocationPingEntity(newId("p"), GUEST_USER_ID, myName, myEmoji, cleanStatus, null, null, x, y, PingKind.LIVE_OUT.name, exp, true, ts(0), ts(0))
             ) + cleaned
         }
+        val spotText = durationMinutes?.let { "Shared your spot for $it min" } ?: "Shared your spot until off"
+        appendChat(myName, myEmoji, "$spotText: $cleanStatus", ChatKind.COME_THROUGH, "Shared Spot")
     }
 
     fun stopLiveOut() {

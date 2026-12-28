@@ -400,3 +400,49 @@ data class ExpenseEntity(
     val createdAtMs: Long
         get() = createdAt?.toDate()?.time ?: 0L
 }
+
+@Keep
+@IgnoreExtraProperties
+data class ArcadeScoreDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val displayName: String = "",
+    val bestReflexMs: Long = 0L,
+    val bestMatchMoves: Int = 0,
+    val bestMatchSeconds: Int = 0,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    @get:Exclude
+    val updatedAtMs: Long
+        get() = updatedAt?.toDate()?.time ?: 0L
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ArcadeRoundDoc(
+    @DocumentId val id: String = "",
+    val roundId: Int = 0,
+    val promptIndex: Int = 0,
+    val deckSeed: Long = 1L,
+    val revealed: Boolean = false,
+    val updatedBy: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    @get:Exclude
+    val updatedAtMs: Long
+        get() = updatedAt?.toDate()?.time ?: 0L
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ArcadeVoteDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val roundId: Int = 0,
+    val targetName: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    @get:Exclude
+    val updatedAtMs: Long
+        get() = updatedAt?.toDate()?.time ?: 0L
+}

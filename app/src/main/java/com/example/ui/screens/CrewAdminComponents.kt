@@ -362,7 +362,7 @@ fun CrewAdminDialog(
                                     .fillMaxWidth()
                                     .testTag("admin_clear_chat_button")
                             ) {
-                                Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.DeleteSweep, contentDescription = "Clear crew chat", modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("Clear Crew Chat")
                             }
@@ -377,7 +377,7 @@ fun CrewAdminDialog(
                                         .fillMaxWidth()
                                         .testTag("delete_crew_button")
                                 ) {
-                                    Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.DeleteForever, contentDescription = "Delete server", modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text("Delete Server")
                                 }

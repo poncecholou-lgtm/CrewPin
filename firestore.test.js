@@ -984,4 +984,103 @@ test("Crew members can pin/unpin messages and manage own typing status only", as
   );
 });
 
+test("Crew Arcade enforces per-user score/vote ownership and allows shared Most Likely round updates", async () => {
+  await seedCrewWithAlice();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("crews").doc(CREW_ID).update({
+      memberUids: [ALICE_UID, BOB_UID],
+    });
+  });
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const eve = testEnv.authenticatedContext(EVE_UID).firestore();
+  const now = pastDate(3000);
+
+  // Alice records her own Reflex + Match score
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("arcadeScores").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice",
+      bestReflexMs: 215,
+      bestMatchMoves: 8,
+      bestMatchSeconds: 24,
+      updatedAt: now,
+    })
+  );
+
+  // Bob can read Alice's score, but cannot overwrite Alice's score doc
+  await assertSucceeds(
+    bob.collection("crews").doc(CREW_ID).collection("arcadeScores").get()
+  );
+  await assertFails(
+    bob.collection("crews").doc(CREW_ID).collection("arcadeScores").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice",
+      bestReflexMs: 999,
+      bestMatchMoves: 0,
+      bestMatchSeconds: 0,
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Crew member Bob can update shared Most Likely round; non-member Eve cannot
+  await assertSucceeds(
+    bob.collection("crews").doc(CREW_ID).collection("arcadeRounds").doc("mostLikely").set({
+      roundId: 1,
+      promptIndex: 3,
+      deckSeed: 12345,
+      revealed: false,
+      updatedBy: BOB_UID,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    bob.collection("crews").doc(CREW_ID).collection("arcadeRounds").doc("otherRound").set({
+      roundId: 1,
+      promptIndex: 3,
+      deckSeed: 12345,
+      revealed: false,
+      updatedBy: BOB_UID,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    eve.collection("crews").doc(CREW_ID).collection("arcadeRounds").doc("mostLikely").set({
+      roundId: 2,
+      promptIndex: 4,
+      deckSeed: 12345,
+      revealed: true,
+      updatedBy: EVE_UID,
+      updatedAt: now,
+    })
+  );
+
+  // Alice casts her own Most Likely vote; Bob cannot spoof Alice's vote; outsider Eve cannot vote
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("arcadeVotes").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      roundId: 1,
+      targetName: "Bob",
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    bob.collection("crews").doc(CREW_ID).collection("arcadeVotes").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      roundId: 1,
+      targetName: "Alice",
+      updatedAt: pastDate(500),
+    })
+  );
+  await assertFails(
+    eve.collection("crews").doc(CREW_ID).collection("arcadeVotes").doc(EVE_UID).set({
+      userId: EVE_UID,
+      roundId: 1,
+      targetName: "Alice",
+      updatedAt: now,
+    })
+  );
+});
+
+
 

@@ -99,6 +99,9 @@ data class CrewPinUiState(
     val chatMessages: List<CrewMessageEntity> = emptyList(),
     val typingStatuses: List<TypingStatusDoc> = emptyList(),
     val readReceipts: List<ReadReceiptDoc> = emptyList(),
+    val arcadeScores: List<ArcadeScoreDoc> = emptyList(),
+    val arcadeMostLikelyRound: ArcadeRoundDoc? = null,
+    val arcadeMostLikelyVotes: List<ArcadeVoteDoc> = emptyList(),
     val expenses: List<ExpenseEntity> = emptyList(),
     val snackbarMessage: String? = null,
     val errorMessage: String? = null
@@ -659,6 +662,12 @@ class CrewPinViewModel(
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), replay = 1)
     private val typingStatusesFlow = guestStore?.typingStatuses ?: crewListFlow({ requireNotNull(repository).observeTypingStatuses(it, currentUserId) }, "Failed to load typing")
     private val readReceiptsFlow = if (guestStore != null) flowOf(emptyList()) else crewListFlow({ requireNotNull(repository).observeReadReceipts(it, currentUserId) }, "Failed to load read receipts")
+    private val localArcadeScores = MutableStateFlow<List<ArcadeScoreDoc>>(emptyList())
+    private val localArcadeRound = MutableStateFlow<ArcadeRoundDoc?>(null)
+    private val localArcadeVotes = MutableStateFlow<List<ArcadeVoteDoc>>(emptyList())
+    private val arcadeScoresFlow = if (guestStore != null) localArcadeScores else crewListFlow({ requireNotNull(repository).observeArcadeScores(it, currentUserId) }, "Failed to load arcade scores")
+    private val arcadeRoundFlow = if (guestStore != null) localArcadeRound else crewListFlow({ requireNotNull(repository).observeArcadeRounds(it, currentUserId) }, "Failed to load arcade round").map { list -> list.firstOrNull { it.id == "mostLikely" } ?: list.firstOrNull() }
+    private val arcadeVotesFlow = if (guestStore != null) localArcadeVotes else crewListFlow({ requireNotNull(repository).observeArcadeVotes(it, currentUserId) }, "Failed to load arcade votes")
     private val expensesFlow = guestStore?.expenses ?: crewListFlow({ requireNotNull(repository).observeExpenses(it, currentUserId) }, "Failed to load expenses")
 
     private val localPrefsFlow = combine(
@@ -729,6 +738,14 @@ class CrewPinViewModel(
         DirectorySlice(pubs, blockedBy, setupDone, deviceOnline)
     }
 
+    private val arcadeFlow = combine(
+        arcadeScoresFlow,
+        arcadeRoundFlow,
+        arcadeVotesFlow
+    ) { scores, round, votes ->
+        ArcadeSlice(scores, round, votes)
+    }
+
     private val userEmail: String? = initialEmail
 
     val uiState: StateFlow<CrewPinUiState> = combine(
@@ -737,7 +754,8 @@ class CrewPinViewModel(
         vaultFlow,
         hangoutFlow,
         commFlow,
-        directoryFlow
+        directoryFlow,
+        arcadeFlow
     ) { values ->
         val meta = values[0] as MetaSlice
         val social = values[1] as SocialSlice
@@ -745,6 +763,7 @@ class CrewPinViewModel(
         val hangout = values[3] as HangoutSlice
         val comm = values[4] as CommSlice
         val dir = values[5] as DirectorySlice
+        val arcade = values[6] as ArcadeSlice
         val crew = meta.activeCrew
         val profile = meta.profile
         val mp = meta.musicProfile
@@ -804,7 +823,8 @@ class CrewPinViewModel(
             lastReadChatMsByCrewCsv = ax.lastReadChatMsByCrewCsv,
             lastSeenMapMsByCrewCsv = ax.lastSeenMapMsByCrewCsv,
             lastSeenBillsMsByCrewCsv = ax.lastSeenBillsMsByCrewCsv,
-            mutedCrewIdsCsv = ax.mutedCrewIdsCsv
+            mutedCrewIdsCsv = ax.mutedCrewIdsCsv,
+            chatThemeByCrewCsv = ax.chatThemeByCrewCsv
         )
         val requiresSetup = !isGuestMode && !meta.bootstrapping && !dir.setupDone &&
             (profile == null || profile.username.isBlank())
@@ -836,6 +856,9 @@ class CrewPinViewModel(
             chatMessages = comm.messages,
             typingStatuses = comm.typingStatuses,
             readReceipts = comm.readReceipts,
+            arcadeScores = arcade.scores,
+            arcadeMostLikelyRound = arcade.round,
+            arcadeMostLikelyVotes = arcade.votes,
             expenses = comm.expenses,
             snackbarMessage = comm.snackbar,
             errorMessage = comm.error
@@ -965,7 +988,7 @@ class CrewPinViewModel(
                             val label = when (ping.pingKind) {
                                 PingKind.HOME_SAFE -> "Home safe"
                                 PingKind.COME_THROUGH -> "Come through"
-                                PingKind.LIVE_OUT -> "Live out"
+                                PingKind.LIVE_OUT -> "Shared spot"
                             }
                             com.example.notifications.CrewNotificationHelper.notifyNewCheckIn(
                                 context = ctx,
@@ -1031,7 +1054,8 @@ class CrewPinViewModel(
                         lastReadChatMsByCrewCsv = prefs.lastReadChatMsByCrewCsv,
                         lastSeenMapMsByCrewCsv = prefs.lastSeenMapMsByCrewCsv,
                         lastSeenBillsMsByCrewCsv = prefs.lastSeenBillsMsByCrewCsv,
-                        mutedCrewIdsCsv = prefs.mutedCrewIdsCsv
+                        mutedCrewIdsCsv = prefs.mutedCrewIdsCsv,
+                        chatThemeByCrewCsv = prefs.chatThemeByCrewCsv
                     )
                     if (_chartHitsState.value.hits.isEmpty() && !_chartHitsState.value.isLoading) {
                         _chartHitsState.update { it.copy(regionCode = prefs.preferredHitsRegion) }
@@ -1200,6 +1224,19 @@ class CrewPinViewModel(
         appSettingsFlow.update { it.copy(chatBgPreset = clamped) }
         prefsRepo?.let { repo ->
             viewModelScope.launch { repo.setChatBgPreset(clamped) }
+        }
+    }
+
+    fun setCrewChatTheme(themeIndex: Int) {
+        val crewId = uiState.value.activeCrew?.id ?: return
+        val nextCsv = com.example.ui.screens.putCrewTheme(
+            appSettingsFlow.value.chatThemeByCrewCsv,
+            crewId,
+            themeIndex
+        )
+        appSettingsFlow.update { it.copy(chatThemeByCrewCsv = nextCsv) }
+        prefsRepo?.let { repo ->
+            viewModelScope.launch { repo.setChatThemeByCrewCsv(nextCsv) }
         }
     }
 
@@ -2995,9 +3032,10 @@ class CrewPinViewModel(
     fun startLiveOut(statusText: String, durationMinutes: Int?, lat: Double?, lng: Double?) {
         val s = uiState.value.settings
         val (x, y) = CrewShareHelper.projectToMap(lat, lng, statusText + System.currentTimeMillis())
+        val spotMsg = durationMinutes?.let { "Shared your spot for $it min" } ?: "Shared your spot until off"
         guestStore?.let {
             it.startLiveOut(s.myName, s.myEmoji, statusText, durationMinutes, x.toDouble(), y.toDouble())
-            snackbarFlow.value = "I'm Out mode is live (local preview)"
+            snackbarFlow.value = "$spotMsg (local preview)"
             return
         }
         val crewId = activeCrewIdOrWarn() ?: return
@@ -3005,7 +3043,7 @@ class CrewPinViewModel(
         viewModelScope.launch {
             reportResult(
                 repo.startLiveOut(crewId, s.myName, s.myEmoji, statusText, durationMinutes, lat, lng, x, y),
-                "I'm Out mode is live for your crew"
+                spotMsg
             )
         }
     }
@@ -3130,6 +3168,7 @@ class CrewPinViewModel(
             ?: return Result.failure(IllegalStateException("Join or create a crew first."))
         val repo = repository ?: return Result.failure(IllegalStateException("Repository unavailable."))
 
+        var usedInlineFallback = false
         if (finalPhotoUrl != null && !finalPhotoUrl.startsWith("https://")) {
             val uploaded = CrewMediaUploader.uploadCrewImage(
                 context = context,
@@ -3140,11 +3179,9 @@ class CrewPinViewModel(
             ).getOrElse { err ->
                 return Result.failure(err)
             }
+            usedInlineFallback = uploaded.usedInlineFallback
             finalPhotoUrl = uploaded.downloadUrl
             finalThumbUrl = if (uploaded.isGif) null else uploaded.thumbUrl
-            if (uploaded.usedInlineFallback) {
-                snackbarFlow.value = "Saved compact preview (set Cloudinary secrets for HD)"
-            }
         }
 
         val res = repo.addMemory(
@@ -3163,7 +3200,11 @@ class CrewPinViewModel(
             mapY = y
         )
         return res.map {
-            snackbarFlow.value = "Memory pinned to vault & map"
+            snackbarFlow.value = if (usedInlineFallback) {
+                "Cloudinary is not configured — memory saved with compact fallback."
+            } else {
+                "Memory pinned to vault & map"
+            }
         }.onFailure { err ->
             errorFlow.value = err.message
         }
@@ -3340,7 +3381,7 @@ class CrewPinViewModel(
         val res = repo.addJoke(crewId, title, finalBackstory, startedBy, finalThumbUrl)
         return res.map {
             snackbarFlow.value = if (usedInlineFallback) {
-                "Inside joke added (compact synced photo — set Cloudinary for HD)"
+                "Cloudinary is not configured — inside joke saved with compact fallback."
             } else {
                 "Inside joke added"
             }
@@ -3428,7 +3469,7 @@ class CrewPinViewModel(
         val res = repo.addCapsule(crewId, title, message, finalPhotoUrl, finalThumbUrl, s.myName, unlockAtMs)
         return res.map {
             snackbarFlow.value = if (usedInlineFallback) {
-                "Time capsule sealed! (compact synced photo — set Cloudinary for HD)"
+                "Cloudinary is not configured — capsule sealed with compact fallback."
             } else {
                 "Time capsule sealed!"
             }
@@ -3642,7 +3683,8 @@ class CrewPinViewModel(
         senderName: String,
         replyToId: String? = null,
         replyToSender: String? = null,
-        replyToPreview: String? = null
+        replyToPreview: String? = null,
+        refLabel: String = ""
     ) {
         if (content.isBlank()) return
         clearTypingStatus()
@@ -3652,6 +3694,7 @@ class CrewPinViewModel(
                 senderName = sender,
                 senderEmoji = emojiForMember(sender),
                 content = content,
+                refLabel = refLabel,
                 replyToId = replyToId,
                 replyToSender = replyToSender,
                 replyToPreview = replyToPreview
@@ -3669,6 +3712,7 @@ class CrewPinViewModel(
             replyToId = replyToId,
             replyToSender = replyToSender,
             replyToPreview = replyToPreview,
+            refLabel = refLabel,
             statusText = if (isAppOnline) "Sending..." else "Waiting for connection...",
             isFailed = false
         )
@@ -3681,6 +3725,43 @@ class CrewPinViewModel(
         dispatchPendingChatMessage(repo, queued)
     }
 
+    fun postThisOrThat(optionA: String, optionB: String, senderName: String) {
+        val cleanA = optionA.trim().take(60)
+        val cleanB = optionB.trim().take(60)
+        if (cleanA.isBlank() || cleanB.isBlank()) return
+        val sender = senderName.ifBlank { uiState.value.settings.myName }
+        val question = "$cleanA or $cleanB?"
+        guestStore?.let { store ->
+            store.addPoll(question, listOf(cleanA, cleanB), sender)
+            val createdId = store.polls.value.firstOrNull()?.id.orEmpty()
+            store.postChat(
+                senderName = sender,
+                senderEmoji = emojiForMember(sender),
+                content = question,
+                refLabel = if (createdId.isNotBlank()) "${com.example.ui.screens.TOT_REF_PREFIX}$createdId" else ""
+            )
+            return
+        }
+        val crewId = activeCrewIdOrWarn() ?: return
+        val repo = repository ?: return
+        viewModelScope.launch {
+            repo.addPoll(crewId, question, listOf(cleanA, cleanB), sender)
+                .onSuccess { pollId ->
+                    repo.postChatMessage(
+                        crewId = crewId,
+                        senderName = sender,
+                        senderEmoji = emojiForMember(sender),
+                        content = question,
+                        kind = ChatKind.TEXT,
+                        refLabel = "${com.example.ui.screens.TOT_REF_PREFIX}$pollId"
+                    )
+                }
+                .onFailure { err ->
+                    errorFlow.value = err.message ?: "Could not post This or That"
+                }
+        }
+    }
+
     private fun dispatchPendingChatMessage(repo: com.example.data.repository.CrewPinRepository, msg: PendingChatMessage) {
         viewModelScope.launch {
             val res = repo.postChatMessage(
@@ -3689,6 +3770,7 @@ class CrewPinViewModel(
                 senderEmoji = emojiForMember(msg.senderName),
                 content = msg.content,
                 kind = ChatKind.TEXT,
+                refLabel = msg.refLabel,
                 replyToId = msg.replyToId,
                 replyToSender = msg.replyToSender,
                 replyToPreview = msg.replyToPreview
@@ -3903,9 +3985,9 @@ class CrewPinViewModel(
                     _pendingChatUploads.update { list -> list.filterNot { it.id == uploadId } }
                     if (uploaded.usedInlineFallback) {
                         snackbarFlow.value = if (type == ChatMediaType.VOICE) {
-                            "Voice message sent (synced directly)"
+                            "Cloudinary is not configured — voice note sent via inline fallback."
                         } else {
-                            "Sent compact preview (set Cloudinary secrets for HD)"
+                            "Cloudinary is not configured — photo sent via compact fallback."
                         }
                     }
                 }.onFailure { err ->
@@ -4024,6 +4106,132 @@ class CrewPinViewModel(
         val displayName = uiState.value.settings.myName.ifBlank { "Member" }
         viewModelScope.launch {
             repo.setReadReceipt(crewId, displayName, messageTimestampMs)
+        }
+    }
+
+    fun recordArcadeReflexScore(reactionMs: Long) {
+        val safeMs = reactionMs.coerceIn(1L, 60_000L)
+        val uid = currentUserId.ifBlank { return }
+        val displayName = uiState.value.settings.myName.trim().ifBlank { "Member" }.take(50)
+        val existing = uiState.value.arcadeScores.firstOrNull { it.userId == uid }
+        val currentBest = existing?.bestReflexMs ?: 0L
+        if (currentBest in 1L..safeMs) return
+        val moves = existing?.bestMatchMoves ?: 0
+        val seconds = existing?.bestMatchSeconds ?: 0
+        if (guestStore != null) {
+            val next = ArcadeScoreDoc(
+                id = uid,
+                userId = uid,
+                displayName = displayName,
+                bestReflexMs = safeMs,
+                bestMatchMoves = moves,
+                bestMatchSeconds = seconds
+            )
+            localArcadeScores.value = localArcadeScores.value.filterNot { it.userId == uid } + next
+            return
+        }
+        val crewId = uiState.value.activeCrew?.id ?: return
+        val repo = repository ?: return
+        viewModelScope.launch {
+            repo.upsertArcadeScore(crewId, displayName, safeMs, moves, seconds)
+        }
+    }
+
+    fun resetMyArcadeReflexScore() {
+        val uid = currentUserId.ifBlank { return }
+        val displayName = uiState.value.settings.myName.trim().ifBlank { "Member" }.take(50)
+        val existing = uiState.value.arcadeScores.firstOrNull { it.userId == uid } ?: return
+        val moves = existing.bestMatchMoves
+        val seconds = existing.bestMatchSeconds
+        if (guestStore != null) {
+            val next = existing.copy(bestReflexMs = 0L)
+            localArcadeScores.value = localArcadeScores.value.filterNot { it.userId == uid } + next
+            return
+        }
+        val crewId = uiState.value.activeCrew?.id ?: return
+        val repo = repository ?: return
+        viewModelScope.launch {
+            repo.upsertArcadeScore(crewId, displayName, 0L, moves, seconds)
+        }
+    }
+
+    fun recordArcadeMatchScore(moves: Int, seconds: Int) {
+        val safeMoves = moves.coerceIn(1, 10_000)
+        val safeSeconds = seconds.coerceIn(0, 86_400)
+        val uid = currentUserId.ifBlank { return }
+        val displayName = uiState.value.settings.myName.trim().ifBlank { "Member" }.take(50)
+        val existing = uiState.value.arcadeScores.firstOrNull { it.userId == uid }
+        val oldMoves = existing?.bestMatchMoves ?: 0
+        val oldSeconds = existing?.bestMatchSeconds ?: 0
+        val isBetter = oldMoves == 0 ||
+            safeMoves < oldMoves ||
+            (safeMoves == oldMoves && safeSeconds < oldSeconds)
+        if (!isBetter) return
+        val reflex = existing?.bestReflexMs ?: 0L
+        if (guestStore != null) {
+            val next = ArcadeScoreDoc(
+                id = uid,
+                userId = uid,
+                displayName = displayName,
+                bestReflexMs = reflex,
+                bestMatchMoves = safeMoves,
+                bestMatchSeconds = safeSeconds
+            )
+            localArcadeScores.value = localArcadeScores.value.filterNot { it.userId == uid } + next
+            return
+        }
+        val crewId = uiState.value.activeCrew?.id ?: return
+        val repo = repository ?: return
+        viewModelScope.launch {
+            repo.upsertArcadeScore(crewId, displayName, reflex, safeMoves, safeSeconds)
+        }
+    }
+
+    fun castArcadeMostLikelyVote(roundId: Int, targetName: String) {
+        val uid = currentUserId.ifBlank { return }
+        val cleanTarget = targetName.trim().ifBlank { return }.take(50)
+        if (guestStore != null) {
+            val vote = ArcadeVoteDoc(
+                id = uid,
+                userId = uid,
+                roundId = roundId,
+                targetName = cleanTarget
+            )
+            localArcadeVotes.value = localArcadeVotes.value.filterNot { it.userId == uid } + vote
+            return
+        }
+        val crewId = uiState.value.activeCrew?.id ?: return
+        val repo = repository ?: return
+        viewModelScope.launch {
+            repo.castArcadeMostLikelyVote(crewId, roundId, cleanTarget)
+        }
+    }
+
+    fun updateArcadeMostLikelyRound(
+        roundId: Int,
+        promptIndex: Int,
+        deckSeed: Long,
+        revealed: Boolean
+    ) {
+        val uid = currentUserId.ifBlank { return }
+        val safeRound = roundId.coerceIn(0, 1_000_000)
+        val safePrompt = promptIndex.coerceIn(0, 1_000)
+        val safeSeed = deckSeed.coerceAtLeast(0L)
+        if (guestStore != null) {
+            localArcadeRound.value = ArcadeRoundDoc(
+                id = "mostLikely",
+                roundId = safeRound,
+                promptIndex = safePrompt,
+                deckSeed = safeSeed,
+                revealed = revealed,
+                updatedBy = uid
+            )
+            return
+        }
+        val crewId = uiState.value.activeCrew?.id ?: return
+        val repo = repository ?: return
+        viewModelScope.launch {
+            repo.saveArcadeMostLikelyRound(crewId, safeRound, safePrompt, safeSeed, revealed)
         }
     }
 
@@ -4576,7 +4784,8 @@ class CrewPinViewModel(
         val lastReadChatMsByCrewCsv: String = "",
         val lastSeenMapMsByCrewCsv: String = "",
         val lastSeenBillsMsByCrewCsv: String = "",
-        val mutedCrewIdsCsv: String = ""
+        val mutedCrewIdsCsv: String = "",
+        val chatThemeByCrewCsv: String = ""
     )
 
     private data class LocalPrefsSlice(
@@ -4624,5 +4833,11 @@ class CrewPinViewModel(
         val readReceipts: List<ReadReceiptDoc>,
         val snackbar: String?,
         val error: String?
+    )
+
+    private data class ArcadeSlice(
+        val scores: List<ArcadeScoreDoc>,
+        val round: ArcadeRoundDoc?,
+        val votes: List<ArcadeVoteDoc>
     )
 }

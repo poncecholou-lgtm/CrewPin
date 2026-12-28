@@ -471,7 +471,7 @@ fun WeeklyRecapDialog(
                     CrewShareHelper.shareText(context, "$crewName Recap", summary)
                 }
             ) {
-                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.Share, contentDescription = "Share recap", modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Share")
             }
@@ -704,7 +704,7 @@ fun QuickJumpDialog(
                     value = query,
                     onValueChange = { query = it },
                     placeholder = { Text("Jump to tab, station, crew, or setting") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search quick jump") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier

@@ -1412,6 +1412,17 @@ fun CrewScreen(
         CrewArcadeSheet(
             memberNames = uiState.memberNames,
             myName = uiState.settings.myName,
+            currentUserId = uiState.currentUserId,
+            arcadeScores = uiState.arcadeScores,
+            mostLikelyRound = uiState.arcadeMostLikelyRound,
+            mostLikelyVotes = uiState.arcadeMostLikelyVotes,
+            onRecordReflexScore = { ms -> viewModel.recordArcadeReflexScore(ms) },
+            onResetMyReflexScore = { viewModel.resetMyArcadeReflexScore() },
+            onRecordMatchScore = { moves, seconds -> viewModel.recordArcadeMatchScore(moves, seconds) },
+            onCastMostLikelyVote = { roundId, target -> viewModel.castArcadeMostLikelyVote(roundId, target) },
+            onUpdateMostLikelyRound = { roundId, promptIdx, seed, revealed ->
+                viewModel.updateArcadeMostLikelyRound(roundId, promptIdx, seed, revealed)
+            },
             onDismiss = { showArcadeSheet = false }
         )
     }

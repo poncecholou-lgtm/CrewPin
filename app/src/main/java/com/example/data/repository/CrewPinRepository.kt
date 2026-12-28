@@ -613,6 +613,15 @@ class CrewPinRepository(
     fun observeReadReceipts(crewId: String, uid: String): Flow<List<ReadReceiptDoc>> =
         safeSnapshotFlow("crews/$crewId/readReceipts", crewCol(crewId, "readReceipts"), ReadReceiptDoc::class.java, uid)
 
+    fun observeArcadeScores(crewId: String, uid: String): Flow<List<ArcadeScoreDoc>> =
+        safeSnapshotFlow("crews/$crewId/arcadeScores", crewCol(crewId, "arcadeScores"), ArcadeScoreDoc::class.java, uid)
+
+    fun observeArcadeRounds(crewId: String, uid: String): Flow<List<ArcadeRoundDoc>> =
+        safeSnapshotFlow("crews/$crewId/arcadeRounds", crewCol(crewId, "arcadeRounds"), ArcadeRoundDoc::class.java, uid)
+
+    fun observeArcadeVotes(crewId: String, uid: String): Flow<List<ArcadeVoteDoc>> =
+        safeSnapshotFlow("crews/$crewId/arcadeVotes", crewCol(crewId, "arcadeVotes"), ArcadeVoteDoc::class.java, uid)
+
     fun observeExpenses(crewId: String, uid: String): Flow<List<ExpenseEntity>> =
         safeSnapshotFlow("crews/$crewId/expenses", crewCol(crewId, "expenses"), ExpenseEntity::class.java, uid)
             .map { list -> list.sortedByDescending { it.createdAtMs } }
@@ -750,10 +759,11 @@ class CrewPinRepository(
             )
         )
         if (res.isSuccess) {
+            val spotText = durationMinutes?.let { "Shared your spot for $it min" } ?: "Shared your spot until off"
             postChatMessage(
                 crewId, friendName, emoji,
-                "I'm out: $cleanStatus" + (durationMinutes?.let { " (sharing for ${it / 60}h)" } ?: " (until off)"),
-                ChatKind.COME_THROUGH, "Live Location"
+                "$spotText: $cleanStatus",
+                ChatKind.COME_THROUGH, "Shared Spot"
             )
         }
         return res
@@ -1289,6 +1299,90 @@ class CrewPinRepository(
             throw e
         } catch (e: Exception) {
             // Read receipts are best-effort UX; avoid noisy snackbars if rules haven't deployed yet.
+            Result.failure(e)
+        }
+    }
+
+    // ---- Crew Arcade Live Multiplayer ----
+    suspend fun upsertArcadeScore(
+        crewId: String,
+        displayName: String,
+        bestReflexMs: Long,
+        bestMatchMoves: Int,
+        bestMatchSeconds: Int
+    ): Result<Unit> {
+        val docPath = "crews/$crewId/arcadeScores"
+        return try {
+            val uid = requireUserId()
+            crewCol(crewId, "arcadeScores").document(uid).set(
+                mapOf(
+                    "userId" to uid,
+                    "displayName" to displayName.trim().ifBlank { "Member" }.take(50),
+                    "bestReflexMs" to bestReflexMs.coerceIn(0L, 60_000L),
+                    "bestMatchMoves" to bestMatchMoves.coerceIn(0, 10_000),
+                    "bestMatchSeconds" to bestMatchSeconds.coerceIn(0, 86_400),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveArcadeMostLikelyRound(
+        crewId: String,
+        roundId: Int,
+        promptIndex: Int,
+        deckSeed: Long,
+        revealed: Boolean
+    ): Result<Unit> {
+        val docPath = "crews/$crewId/arcadeRounds/mostLikely"
+        return try {
+            val uid = requireUserId()
+            crewCol(crewId, "arcadeRounds").document("mostLikely").set(
+                mapOf(
+                    "roundId" to roundId.coerceIn(0, 1_000_000),
+                    "promptIndex" to promptIndex.coerceIn(0, 1_000),
+                    "deckSeed" to deckSeed.coerceAtLeast(0L),
+                    "revealed" to revealed,
+                    "updatedBy" to uid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun castArcadeMostLikelyVote(
+        crewId: String,
+        roundId: Int,
+        targetName: String
+    ): Result<Unit> {
+        val docPath = "crews/$crewId/arcadeVotes"
+        return try {
+            val uid = requireUserId()
+            crewCol(crewId, "arcadeVotes").document(uid).set(
+                mapOf(
+                    "userId" to uid,
+                    "roundId" to roundId.coerceIn(0, 1_000_000),
+                    "targetName" to targetName.trim().ifBlank { "Member" }.take(50),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
             Result.failure(e)
         }
     }

@@ -349,7 +349,7 @@ fun HangoutScreen(
                                             ) {
                                                 CrewIcon(
                                                     name = "search",
-                                                    contentDescription = null,
+                                                    contentDescription = "Search music",
                                                     tint = tokens.onPrimary,
                                                     size = 16.dp
                                                 )
@@ -446,7 +446,7 @@ fun HangoutScreen(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     modifier = Modifier.fillMaxSize()
                                                 ) {
-                                                    CrewIcon(name = "share", contentDescription = null, tint = tokens.text, size = 15.dp)
+                                                    CrewIcon(name = "share", contentDescription = "Share Soundtrip", tint = tokens.text, size = 15.dp)
                                                     Spacer(modifier = Modifier.width(6.dp))
                                                     Text("Share", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = tokens.text, maxLines = 1)
                                                 }
@@ -469,7 +469,7 @@ fun HangoutScreen(
                                                 .weight(1f)
                                                 .testTag("search_real_music_button")
                                         ) {
-                                            Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Default.Search, contentDescription = "Search music", modifier = Modifier.size(18.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text("Search Music", maxLines = 1, fontWeight = FontWeight.SemiBold)
                                         }
@@ -516,7 +516,7 @@ fun HangoutScreen(
                                                     .weight(1f)
                                                     .testTag("share_soundtrip_button")
                                             ) {
-                                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Icon(Icons.Default.Share, contentDescription = "Share Soundtrip", modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Text("Share Soundtrip", maxLines = 1)
                                             }
@@ -1207,7 +1207,7 @@ private fun JamTrackCard(
                             } else {
                                 CrewIcon(
                                     name = if (isPreviewPlaying) "pause" else "play",
-                                    contentDescription = null,
+                                    contentDescription = if (isPreviewPlaying) "Pause preview" else "Play preview",
                                     tint = tokens.accentText,
                                     size = 13.dp
                                 )
@@ -1333,7 +1333,7 @@ private fun JamTrackCard(
                     } else {
                         Icon(
                             imageVector = if (isPreviewPlaying) Icons.Default.Pause else Icons.Default.PlayCircle,
-                            contentDescription = null,
+                            contentDescription = if (isPreviewPlaying) "Pause preview" else "Play preview",
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -1430,7 +1430,7 @@ private fun MovieCard(
                     onClick = onWatchTrailer,
                     border = BorderStroke(1.dp, YouTubeRed.copy(alpha = 0.55f))
                 ) {
-                    Icon(Icons.Default.PlayCircle, contentDescription = null, tint = YouTubeRed, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.PlayCircle, contentDescription = "Play trailer", tint = YouTubeRed, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(5.dp))
                     Text("YouTube Trailer", color = YouTubeRed)
                 }

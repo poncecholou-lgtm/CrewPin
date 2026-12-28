@@ -127,6 +127,11 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import android.provider.Settings
+import android.widget.Toast
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import kotlin.math.roundToInt
 
 private val REGION_LABELS = mapOf(
@@ -867,7 +872,7 @@ private fun OrganizedSettingsDialog(
                         value = query,
                         onValueChange = { query = it },
                         placeholder = { Text("Search settings") },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search settings") },
                         singleLine = true,
                         shape = RoundedCornerShape(50),
                         modifier = Modifier
@@ -1119,6 +1124,44 @@ private fun OrganizedSettingsDialog(
                                                 onCloseAll()
                                                 signOut(credentialManager, scope)
                                             }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Legal
+                        val showTerms = matches("terms service legal agreement rules")
+                        val showPrivacy = matches("privacy policy data location photos voice spotify")
+                        if (showTerms || showPrivacy) {
+                            item {
+                                val uriHandler = LocalUriHandler.current
+                                val termsUrl = stringResource(R.string.terms_of_service_url)
+                                val privacyUrl = stringResource(R.string.privacy_policy_url)
+                                val legalOpenErr = stringResource(R.string.legal_link_open_error)
+                                val openLegalLink: (String) -> Unit = { url ->
+                                    runCatching { uriHandler.openUri(url) }
+                                        .onFailure {
+                                            Toast.makeText(context, legalOpenErr, Toast.LENGTH_SHORT).show()
+                                        }
+                                }
+                                SettingsSection(title = stringResource(R.string.legal_section_title)) {
+                                    if (showTerms) {
+                                        SettingsNavRow(
+                                            icon = Icons.Default.Description,
+                                            title = stringResource(R.string.terms_of_service),
+                                            subtitle = stringResource(R.string.terms_of_service_subtitle),
+                                            testTag = "settings_terms_row",
+                                            onClick = { openLegalLink(termsUrl) }
+                                        )
+                                    }
+                                    if (showPrivacy) {
+                                        SettingsNavRow(
+                                            icon = Icons.Default.Shield,
+                                            title = stringResource(R.string.privacy_policy),
+                                            subtitle = stringResource(R.string.privacy_policy_subtitle),
+                                            testTag = "settings_privacy_row",
+                                            onClick = { openLegalLink(privacyUrl) }
                                         )
                                     }
                                 }

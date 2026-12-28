@@ -12,11 +12,21 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.example.data.repository.CrewPinRepository
 import com.google.firebase.FirebaseApp
+import com.google.firebase.crashlytics.FirebaseCrashlytics
 import com.google.firebase.firestore.FirebaseFirestore
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 class CrewPinApplication : Application(), ImageLoaderFactory {
+    override fun onCreate() {
+        super.onCreate()
+        if (FirebaseApp.getApps(this).isNotEmpty()) {
+            runCatching {
+                FirebaseCrashlytics.getInstance().isCrashlyticsCollectionEnabled = true
+            }
+        }
+    }
+
     val firestore: FirebaseFirestore? by lazy {
         if (FirebaseApp.getApps(this).isNotEmpty()) {
             runCatching {

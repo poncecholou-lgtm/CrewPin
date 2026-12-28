@@ -648,7 +648,7 @@ private fun YouTubeLikedList(
                     ) {
                         Icon(
                             imageVector = Icons.Default.PlayArrow,
-                            contentDescription = null,
+                            contentDescription = "Play video",
                             tint = if (tokens.isSunny) tokens.liveCoral else MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.size(20.dp)
                         )
