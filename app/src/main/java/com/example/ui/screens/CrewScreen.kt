@@ -794,171 +794,259 @@ fun CrewScreen(
                         }
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = tokens.card,
+                        border = BorderStroke(1.dp, tokens.borderSubtle),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                text = "Members",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            TextButton(
-                                onClick = { showAddFriendDialog = true },
-                                modifier = Modifier.testTag("add_friend_button")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Add", color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            }
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // Self avatar
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clickable {
-                                        viewModel.openMemberProfile(
-                                            ProfileViewTarget(
-                                                userId = uiState.currentUserId,
-                                                fallbackName = uiState.settings.myName,
-                                                fallbackEmoji = uiState.settings.myEmoji,
-                                                fallbackAvatarChoice = uiState.resolveMemberAvatarChoice(uiState.currentUserId, uiState.settings.myName),
-                                                fallbackPhotoUrl = uiState.resolveMemberPhotoUrl(uiState.currentUserId, uiState.settings.myName),
-                                                originScreen = "crew"
-                                            )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Members",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = tokens.text
+                                    )
+                                    val selfOrAnyOnline = !uiState.isGuestMode && uiState.isDeviceOnline && onlineCount > 0
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = if (selfOrAnyOnline) tokens.softAccent else tokens.cardAlt,
+                                        border = BorderStroke(
+                                            0.75.dp,
+                                            if (selfOrAnyOnline) tokens.onlineDot.copy(alpha = 0.35f) else tokens.borderSubtle
                                         )
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (selfOrAnyOnline) tokens.onlineDot else tokens.muted)
+                                            )
+                                            Text(
+                                                text = if (uiState.isGuestMode || !uiState.isDeviceOnline) "offline" else "$onlineCount online",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (selfOrAnyOnline) tokens.accentText else tokens.muted
+                                            )
+                                        }
                                     }
-                            ) {
-                                EmojiAvatar(
-                                    emoji = uiState.settings.myEmoji,
-                                    colorIndex = 0,
-                                    size = 44.dp,
-                                    photoUri = uiState.resolveMemberPhotoUrl(uiState.currentUserId, uiState.settings.myName),
-                                    userId = uiState.currentUserId,
-                                    displayName = uiState.settings.myName,
-                                    defaultAvatarChoice = uiState.resolveMemberAvatarChoice(uiState.currentUserId, uiState.settings.myName)
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "You",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
+                                }
+                                TextButton(
+                                    onClick = { showAddFriendDialog = true },
+                                    modifier = Modifier.testTag("add_friend_button")
+                                ) {
+                                    Text("Add", color = tokens.accentText, fontWeight = FontWeight.SemiBold)
+                                }
                             }
-                            extraSyncedMembers.forEach { member ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                // Self avatar with real-time online ring/dot
+                                val selfOnline = !uiState.isGuestMode &&
+                                    uiState.isDeviceOnline &&
+                                    uiState.settings.presenceStatus != com.example.data.prefs.PresenceStatus.OFFLINE
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
-                                        .combinedClickable(
-                                            onClick = {
-                                                viewModel.openMemberProfile(
-                                                    ProfileViewTarget(
-                                                        userId = member.userId,
-                                                        fallbackName = member.displayName,
-                                                        fallbackEmoji = "😄",
-                                                        fallbackAvatarChoice = member.avatarChoice,
-                                                        fallbackPhotoUrl = if (member.avatarChoice.equals("google", ignoreCase = true)) member.photoUrl else null,
-                                                        originScreen = "crew"
-                                                    )
+                                        .clickable {
+                                            viewModel.openMemberProfile(
+                                                ProfileViewTarget(
+                                                    userId = uiState.currentUserId,
+                                                    fallbackName = uiState.settings.myName,
+                                                    fallbackEmoji = uiState.settings.myEmoji,
+                                                    fallbackAvatarChoice = uiState.resolveMemberAvatarChoice(uiState.currentUserId, uiState.settings.myName),
+                                                    fallbackPhotoUrl = uiState.resolveMemberPhotoUrl(uiState.currentUserId, uiState.settings.myName),
+                                                    originScreen = "crew"
                                                 )
-                                            },
-                                            onLongClick = if (uiState.isCrewAdmin) {
-                                                {
-                                                    heldMemberTarget = MemberProfileTarget(
-                                                        targetId = member.userId,
-                                                        displayName = member.displayName,
-                                                        emoji = "😄",
-                                                        isFriendRoster = false,
-                                                        isOwner = activeCrew?.ownerId == member.userId,
-                                                        isAdmin = activeCrew?.adminUids?.contains(member.userId) == true
-                                                    )
-                                                }
-                                            } else null
-                                        )
-                                        .testTag("crew_member_avatar_${member.displayName}")
+                                            )
+                                        }
                                 ) {
-                                    EmojiAvatar(
-                                        emoji = "😄",
-                                        colorIndex = (member.displayName.hashCode() and 0x7fffffff) % 6,
-                                        size = 44.dp,
-                                        photoUri = if (member.avatarChoice.equals("google", ignoreCase = true)) member.photoUrl else null,
-                                        userId = member.userId,
-                                        displayName = member.displayName,
-                                        defaultAvatarChoice = member.avatarChoice
-                                    )
+                                    Box {
+                                        EmojiAvatar(
+                                            emoji = uiState.settings.myEmoji,
+                                            colorIndex = 0,
+                                            size = 44.dp,
+                                            photoUri = uiState.resolveMemberPhotoUrl(uiState.currentUserId, uiState.settings.myName),
+                                            userId = uiState.currentUserId,
+                                            displayName = uiState.settings.myName,
+                                            defaultAvatarChoice = uiState.resolveMemberAvatarChoice(uiState.currentUserId, uiState.settings.myName)
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .align(Alignment.BottomEnd)
+                                                .clip(CircleShape)
+                                                .background(if (selfOnline) tokens.onlineDot else tokens.muted)
+                                                .border(2.dp, tokens.card, CircleShape)
+                                        )
+                                    }
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = member.displayName.take(8),
+                                        text = "You",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = tokens.text,
+                                        fontWeight = FontWeight.Medium,
                                         maxLines = 1
                                     )
                                 }
-                            }
-                            uiState.friends.forEach { friend ->
-                                val isFriendAdmin = activeCrew?.adminUids?.contains("LOCAL_ADMIN:${friend.id}") == true
-                                val friendPub = uiState.publicProfileFor("", friend.name)
-                                val friendUid = friendPub?.userId.orEmpty()
-                                val friendAvatarChoice = uiState.resolveMemberAvatarChoice(friendUid, friend.name)
-                                val friendPhotoUrl = uiState.resolveMemberPhotoUrl(friendUid, friend.name)
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .combinedClickable(
-                                            onClick = {
-                                                viewModel.openMemberProfile(
-                                                    ProfileViewTarget(
-                                                        userId = friendUid,
-                                                        fallbackName = friend.name,
-                                                        fallbackEmoji = friend.emoji,
-                                                        fallbackAvatarChoice = friendAvatarChoice,
-                                                        fallbackPhotoUrl = friendPhotoUrl,
-                                                        originScreen = "crew"
+                                extraSyncedMembers.forEach { member ->
+                                    val isOnline = isPresenceActuallyOnline(
+                                        isOnline = member.isOnline,
+                                        lastSeenAtMs = member.lastSeenAtMs,
+                                        nowMs = nowPresenceMs
+                                    )
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .combinedClickable(
+                                                onClick = {
+                                                    viewModel.openMemberProfile(
+                                                        ProfileViewTarget(
+                                                            userId = member.userId,
+                                                            fallbackName = member.displayName,
+                                                            fallbackEmoji = "😄",
+                                                            fallbackAvatarChoice = member.avatarChoice,
+                                                            fallbackPhotoUrl = if (member.avatarChoice.equals("google", ignoreCase = true)) member.photoUrl else null,
+                                                            originScreen = "crew"
+                                                        )
                                                     )
-                                                )
-                                            },
-                                            onLongClick = if (uiState.isCrewAdmin) {
-                                                {
-                                                    heldMemberTarget = MemberProfileTarget(
-                                                        targetId = friend.id,
-                                                        displayName = friend.name,
-                                                        emoji = friend.emoji,
-                                                        isFriendRoster = true,
-                                                        isOwner = false,
-                                                        isAdmin = isFriendAdmin
-                                                    )
-                                                }
-                                            } else null
+                                                },
+                                                onLongClick = if (uiState.isCrewAdmin) {
+                                                    {
+                                                        heldMemberTarget = MemberProfileTarget(
+                                                            targetId = member.userId,
+                                                            displayName = member.displayName,
+                                                            emoji = "😄",
+                                                            isFriendRoster = false,
+                                                            isOwner = activeCrew?.ownerId == member.userId,
+                                                            isAdmin = activeCrew?.adminUids?.contains(member.userId) == true
+                                                        )
+                                                    }
+                                                } else null
+                                            )
+                                            .testTag("crew_member_avatar_${member.displayName}")
+                                    ) {
+                                        Box {
+                                            EmojiAvatar(
+                                                emoji = "😄",
+                                                colorIndex = (member.displayName.hashCode() and 0x7fffffff) % 6,
+                                                size = 44.dp,
+                                                photoUri = if (member.avatarChoice.equals("google", ignoreCase = true)) member.photoUrl else null,
+                                                userId = member.userId,
+                                                displayName = member.displayName,
+                                                defaultAvatarChoice = member.avatarChoice
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(12.dp)
+                                                    .align(Alignment.BottomEnd)
+                                                    .clip(CircleShape)
+                                                    .background(if (isOnline) tokens.onlineDot else tokens.muted)
+                                                    .border(2.dp, tokens.card, CircleShape)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = member.displayName.take(8),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isOnline) tokens.text else tokens.muted,
+                                            maxLines = 1
                                         )
-                                        .testTag("crew_member_avatar_${friend.name}")
-                                ) {
-                                    EmojiAvatar(
-                                        emoji = friend.emoji,
-                                        colorIndex = friend.colorIndex,
-                                        size = 44.dp,
-                                        photoUri = friendPhotoUrl,
-                                        userId = friendUid,
-                                        displayName = friend.name,
-                                        defaultAvatarChoice = friendAvatarChoice
+                                    }
+                                }
+                                uiState.friends.forEach { friend ->
+                                    val isFriendAdmin = activeCrew?.adminUids?.contains("LOCAL_ADMIN:${friend.id}") == true
+                                    val friendPub = uiState.publicProfileFor("", friend.name)
+                                    val friendUid = friendPub?.userId.orEmpty()
+                                    val friendAvatarChoice = uiState.resolveMemberAvatarChoice(friendUid, friend.name)
+                                    val friendPhotoUrl = uiState.resolveMemberPhotoUrl(friendUid, friend.name)
+                                    val isOnline = friendPub != null && isPresenceActuallyOnline(
+                                        isOnline = friendPub.isOnline,
+                                        lastSeenAtMs = friendPub.lastSeenAtMs,
+                                        nowMs = nowPresenceMs
                                     )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = friend.name.take(8),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .combinedClickable(
+                                                onClick = {
+                                                    viewModel.openMemberProfile(
+                                                        ProfileViewTarget(
+                                                            userId = friendUid,
+                                                            fallbackName = friend.name,
+                                                            fallbackEmoji = friend.emoji,
+                                                            fallbackAvatarChoice = friendAvatarChoice,
+                                                            fallbackPhotoUrl = friendPhotoUrl,
+                                                            originScreen = "crew"
+                                                        )
+                                                    )
+                                                },
+                                                onLongClick = if (uiState.isCrewAdmin) {
+                                                    {
+                                                        heldMemberTarget = MemberProfileTarget(
+                                                            targetId = friend.id,
+                                                            displayName = friend.name,
+                                                            emoji = friend.emoji,
+                                                            isFriendRoster = true,
+                                                            isOwner = false,
+                                                            isAdmin = isFriendAdmin
+                                                        )
+                                                    }
+                                                } else null
+                                            )
+                                            .testTag("crew_member_avatar_${friend.name}")
+                                    ) {
+                                        Box {
+                                            EmojiAvatar(
+                                                emoji = friend.emoji,
+                                                colorIndex = friend.colorIndex,
+                                                size = 44.dp,
+                                                photoUri = friendPhotoUrl,
+                                                userId = friendUid,
+                                                displayName = friend.name,
+                                                defaultAvatarChoice = friendAvatarChoice
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(12.dp)
+                                                    .align(Alignment.BottomEnd)
+                                                    .clip(CircleShape)
+                                                    .background(if (isOnline) tokens.onlineDot else tokens.muted)
+                                                    .border(2.dp, tokens.card, CircleShape)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = friend.name.take(8),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isOnline) tokens.text else tokens.muted,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
                         }
