@@ -41,18 +41,18 @@ class ThemeSystemTest {
     @Test
     fun midnightTokensPreserveExactExistingDarkColors() {
         assertFalse(MidnightTokens.isSunny)
-        assertEquals(Color(0xFF0B0E0C), MidnightTokens.background)
-        assertEquals(Color(0xFF151A17), MidnightTokens.card)
-        assertEquals(Color(0xFF1D2420), MidnightTokens.cardAlt)
+        assertEquals(Color(0xFF080B0E), MidnightTokens.background)
+        assertEquals(Color(0xFF11171D), MidnightTokens.card)
+        assertEquals(Color(0xFF182028), MidnightTokens.cardAlt)
         assertEquals(Color(0xFF22C55E), MidnightTokens.primary)
-        assertEquals(Color(0xFF06210F), MidnightTokens.onPrimary)
-        assertEquals(Color(0xFF12301E), MidnightTokens.softAccent)
+        assertEquals(Color(0xFF041D0E), MidnightTokens.onPrimary)
+        assertEquals(Color(0xFF0E261A), MidnightTokens.softAccent)
         assertEquals(Color(0xFF4ADE80), MidnightTokens.accentText)
-        assertEquals(Color(0xFFEAF0EC), MidnightTokens.text)
-        assertEquals(Color(0xFFA3B0A7), MidnightTokens.muted)
-        assertEquals(Color(0xFF3A463F), MidnightTokens.border)
-        assertEquals(Color(0xFF2A332E), MidnightTokens.borderSubtle)
-        assertEquals(Color(0xFFF87171), MidnightTokens.liveCoral)
+        assertEquals(Color(0xFFF0F4F8), MidnightTokens.text)
+        assertEquals(Color(0xFF94A3B8), MidnightTokens.muted)
+        assertEquals(Color(0xFF31404C), MidnightTokens.border)
+        assertEquals(Color(0xFF222D36), MidnightTokens.borderSubtle)
+        assertEquals(Color(0xFFFB7185), MidnightTokens.liveCoral)
     }
 
     @Test
