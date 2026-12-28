@@ -202,8 +202,25 @@ fun formatRelativeShort(tsMs: Long, nowMs: Long = System.currentTimeMillis()): S
     }
 }
 
+const val PRESENCE_ONLINE_WINDOW_MS: Long = 180_000L
+
+/**
+ * Returns true only when the user explicitly has isOnline=true AND their heartbeat
+ * timestamp is within [windowMs] (allowing slight forward clock skew between devices).
+ */
+fun isPresenceActuallyOnline(
+    isOnline: Boolean,
+    lastSeenAtMs: Long,
+    nowMs: Long = System.currentTimeMillis(),
+    windowMs: Long = PRESENCE_ONLINE_WINDOW_MS
+): Boolean {
+    if (!isOnline || lastSeenAtMs <= 0L) return false
+    val ageMs = nowMs - lastSeenAtMs
+    return ageMs in -60_000L..windowMs
+}
+
 fun formatLastSeen(isOnline: Boolean, lastSeenAtMs: Long, nowMs: Long = System.currentTimeMillis()): String {
-    if (isOnline) return "online now"
+    if (isPresenceActuallyOnline(isOnline, lastSeenAtMs, nowMs)) return "online now"
     val rel = formatRelativeShort(lastSeenAtMs, nowMs)
     return if (rel.isBlank()) "offline" else "last seen $rel"
 }

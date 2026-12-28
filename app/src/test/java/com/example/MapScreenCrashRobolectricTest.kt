@@ -1,5 +1,6 @@
 package com.example
 
+import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -30,10 +31,22 @@ class MapScreenCrashRobolectricTest {
 
     @Test
     fun switchBetweenTabsAndOpenMapRepeatedlyWithoutCrashing() {
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("early_dev_notice_got_it_button").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("guest_mode_button").performScrollTo().assertIsDisplayed().performClick()
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val guestVm = com.example.ui.CrewPinViewModel(
+            repository = null,
+            currentUserId = "test_user",
+            initialDisplayName = "Tester",
+            initialEmail = null,
+            guestStore = com.example.data.repository.GuestCrewPinStore("$"),
+            prefsRepo = com.example.data.prefs.CrewPreferencesRepository(ctx)
+        )
+        composeRule.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                com.example.ui.theme.CrewPinTheme {
+                    com.example.ui.CrewPinApp(viewModel = guestVm)
+                }
+            }
+        }
         composeRule.waitForIdle()
 
         // Match exact navigation flow: Chat -> Vault -> Music -> Chat -> Vault -> Music -> Map

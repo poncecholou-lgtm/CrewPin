@@ -105,9 +105,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.app.Activity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.CountdownEntity
 import com.example.ui.components.CrewAsyncImage
@@ -115,7 +112,6 @@ import com.example.data.local.JamTrackEntity
 import com.example.data.local.MovieNightEntity
 import com.example.data.local.PollEntity
 import com.example.data.music.MusicSearchResult
-import com.example.data.music.YouTubeOAuthHelper
 import com.example.data.music.PreviewPlayerState
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
@@ -154,30 +150,7 @@ fun HangoutScreen(
     val youTubeAuthState by viewModel.youTubeAuthState.collectAsStateWithLifecycle()
     val youTubeEmbedState by viewModel.youTubeEmbedState.collectAsStateWithLifecycle()
 
-    val youTubeAuthLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            YouTubeOAuthHelper.handleAuthorizationResult(
-                context = context,
-                data = result.data,
-                onAuthorized = { token -> viewModel.onYouTubeAuthorized(token) },
-                onError = { msg -> viewModel.setYouTubeAuthError(msg) }
-            )
-        } else {
-            viewModel.setYouTubeAuthError("YouTube sign-in was canceled.")
-        }
-    }
-
-    val startYouTubeOAuth: () -> Unit = {
-        viewModel.beginYouTubeAuth()
-        YouTubeOAuthHelper.authorize(
-            context = context,
-            onAuthorized = { token -> viewModel.onYouTubeAuthorized(token) },
-            onNeedsResolution = { request -> youTubeAuthLauncher.launch(request) },
-            onError = { msg -> viewModel.setYouTubeAuthError(msg) }
-        )
-    }
+    val startYouTubeOAuth = rememberYouTubeAccountConnector(viewModel)
 
     var tabIndex by remember { mutableIntStateOf(0) }
     val tabs = listOf("Soundtrip", "My Library", "Movies", "Polls")
@@ -1142,17 +1115,20 @@ private fun JamTrackCard(
                         }
                     }
 
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = track.title,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = tokens.text,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = track.title,
+                            fontSize = 13.5.sp,
+                            lineHeight = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.text,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = tokens.noteYellow.background
@@ -1161,17 +1137,19 @@ private fun JamTrackCard(
                                     text = track.mood,
                                     style = BadgeTextStyle,
                                     color = tokens.badgeYellowText,
+                                    maxLines = 1,
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                 )
                             }
+                            Text(
+                                text = "${track.artist.ifBlank { "Unknown" }} · by ${track.addedBy}",
+                                fontSize = 12.sp,
+                                color = tokens.muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-                        Text(
-                            text = "${track.artist.ifBlank { "Unknown" }} · by ${track.addedBy}",
-                            fontSize = 12.sp,
-                            color = tokens.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {

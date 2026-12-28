@@ -82,8 +82,7 @@ private val authFeatures = listOf(
 
 @Composable
 fun CrewAuthScreen(
-    onAuthSuccess: () -> Unit,
-    onContinueAsGuest: () -> Unit = {}
+    onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -496,27 +495,6 @@ fun CrewAuthScreen(
                             )
                         }
                     }
-                }
-
-                OutlinedButton(
-                    onClick = onContinueAsGuest,
-                    enabled = !isLoading,
-                    shape = RoundedCornerShape(22.dp),
-                    border = BorderStroke(1.dp, tokens.border),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = tokens.card,
-                        contentColor = tokens.text
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("guest_mode_button")
-                ) {
-                    Text(
-                        text = "Explore as guest",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
                 }
             }
 

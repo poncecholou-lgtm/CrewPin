@@ -69,6 +69,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -90,14 +91,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.app.Activity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.FriendEntity
 import com.example.data.local.MemberProfileTarget as ProfileViewTarget
-import com.example.data.music.YouTubeOAuthHelper
+import com.example.data.local.isPresenceActuallyOnline
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
@@ -115,6 +113,7 @@ fun CrewScreen(
     uiState: CrewPinUiState,
     viewModel: CrewPinViewModel,
     onExitGuestMode: () -> Unit = {},
+    onOpenVault: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -149,9 +148,24 @@ fun CrewScreen(
     val checkedTiles = remember(uiState.settings.bingoCheckedCsv) {
         parseCheckedBingo(uiState.settings.bingoCheckedCsv)
     }
-    val onlineCount = remember(uiState.memberPresences, uiState.settings.presenceStatus) {
-        uiState.memberPresences.count { it.status != com.example.data.prefs.PresenceStatus.OFFLINE }
-            .coerceAtLeast(if (uiState.settings.presenceStatus != com.example.data.prefs.PresenceStatus.OFFLINE) 1 else 0)
+    var nowPresenceMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(30_000L)
+            nowPresenceMs = System.currentTimeMillis()
+        }
+    }
+    val onlineCount = remember(
+        uiState.publicProfiles,
+        uiState.settings.presenceStatus,
+        uiState.isDeviceOnline,
+        uiState.isGuestMode,
+        uiState.crews,
+        uiState.activeCrew,
+        uiState.friends,
+        nowPresenceMs
+    ) {
+        uiState.onlineMemberCount(nowPresenceMs)
     }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -201,7 +215,7 @@ fun CrewScreen(
                         )
                         val totalMembers = uiState.memberNames.size
                         Text(
-                            text = if (uiState.isGuestMode) {
+                            text = if (uiState.isGuestMode || !uiState.isDeviceOnline) {
                                 "$totalMembers members · offline"
                             } else {
                                 "$totalMembers members · $onlineCount online"
@@ -639,7 +653,10 @@ fun CrewScreen(
                                         displayName = uiState.settings.myName,
                                         defaultAvatarChoice = uiState.resolveMemberAvatarChoice(uiState.currentUserId, uiState.settings.myName)
                                     )
-                                    if (uiState.settings.presenceStatus != com.example.data.prefs.PresenceStatus.OFFLINE) {
+                                    val selfOnline = !uiState.isGuestMode &&
+                                        uiState.isDeviceOnline &&
+                                        uiState.settings.presenceStatus != com.example.data.prefs.PresenceStatus.OFFLINE
+                                    if (selfOnline) {
                                         Box(
                                             modifier = Modifier
                                                 .size(10.dp)
@@ -658,7 +675,11 @@ fun CrewScreen(
                                 )
                             }
                             extraSyncedMembers.forEach { member ->
-                                val isOnline = member.isOnline
+                                val isOnline = isPresenceActuallyOnline(
+                                    isOnline = member.isOnline,
+                                    lastSeenAtMs = member.lastSeenAtMs,
+                                    nowMs = nowPresenceMs
+                                )
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
@@ -726,10 +747,11 @@ fun CrewScreen(
                                 val friendUid = friendPub?.userId.orEmpty()
                                 val friendAvatarChoice = uiState.resolveMemberAvatarChoice(friendUid, friend.name)
                                 val friendPhotoUrl = uiState.resolveMemberPhotoUrl(friendUid, friend.name)
-                                val isOnline = uiState.memberPresences.any {
-                                    (friendUid.isNotBlank() && it.userId == friendUid || it.name.equals(friend.name, ignoreCase = true)) &&
-                                        it.status != com.example.data.prefs.PresenceStatus.OFFLINE
-                                }
+                                val isOnline = friendPub != null && isPresenceActuallyOnline(
+                                    isOnline = friendPub.isOnline,
+                                    lastSeenAtMs = friendPub.lastSeenAtMs,
+                                    nowMs = nowPresenceMs
+                                )
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
@@ -792,7 +814,7 @@ fun CrewScreen(
                                 }
                             }
                             Text(
-                                text = "$onlineCount online",
+                                text = if (uiState.isGuestMode || !uiState.isDeviceOnline) "offline" else "$onlineCount online",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = tokens.muted,
@@ -1038,6 +1060,93 @@ fun CrewScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
                             )
+                        }
+                    }
+                }
+            }
+
+            // Daily prompt photo gallery powered by crew memory photos
+            item {
+                val galleryTokens = CrewTheme.tokens
+                val photoMemories = remember(uiState.memories) {
+                    uiState.memories
+                        .filter { !it.photoUri.isNullOrBlank() || !it.thumbUri.isNullOrBlank() }
+                        .take(10)
+                }
+                if (photoMemories.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("prompt_photo_gallery"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Crew photo gallery",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = galleryTokens.text
+                            )
+                            TextButton(
+                                onClick = onOpenVault,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Text(
+                                    text = "See Vault",
+                                    fontSize = 12.sp,
+                                    color = galleryTokens.primary
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            photoMemories.forEach { memory ->
+                                val modelUri = memory.photoUri?.takeIf { it.isNotBlank() } ?: memory.thumbUri
+                                Surface(
+                                    onClick = onOpenVault,
+                                    shape = RoundedCornerShape(galleryTokens.tileRadius),
+                                    color = galleryTokens.card,
+                                    modifier = Modifier
+                                        .width(116.dp)
+                                        .crewCardShadow(RoundedCornerShape(galleryTokens.tileRadius), galleryTokens)
+                                        .testTag("prompt_gallery_item_${memory.id}")
+                                ) {
+                                    Column {
+                                        com.example.ui.components.CrewAsyncImage(
+                                            model = modelUri,
+                                            thumbnailModel = memory.thumbUri,
+                                            useThumbnailForDisplay = true,
+                                            contentDescription = memory.title,
+                                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                            aspectRatio = 1f,
+                                            shape = RoundedCornerShape(
+                                                topStart = galleryTokens.tileRadius,
+                                                topEnd = galleryTokens.tileRadius
+                                            ),
+                                            showRetryText = false,
+                                            compactFallback = true,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Text(
+                                            text = memory.title,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = galleryTokens.text,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1523,20 +1632,7 @@ fun CrewScreen(
     if (showMusicConnectDialog) {
         val crewSpotifyState by viewModel.spotifyAuthState.collectAsStateWithLifecycle()
         val crewYouTubeState by viewModel.youTubeAuthState.collectAsStateWithLifecycle()
-        val crewYouTubeLauncher = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.StartIntentSenderForResult()
-        ) { result ->
-            if (result.resultCode == Activity.RESULT_OK) {
-                YouTubeOAuthHelper.handleAuthorizationResult(
-                    context = context,
-                    data = result.data,
-                    onAuthorized = { token -> viewModel.onYouTubeAuthorized(token) },
-                    onError = { msg -> viewModel.setYouTubeAuthError(msg) }
-                )
-            } else {
-                viewModel.setYouTubeAuthError("YouTube sign-in was canceled.")
-            }
-        }
+        val startCrewYouTubeOAuth = rememberYouTubeAccountConnector(viewModel)
         ConnectMusicAccountsDialog(
             currentSettings = uiState.settings,
             currentUserEmail = uiState.currentUserEmail,
@@ -1545,15 +1641,7 @@ fun CrewScreen(
             onConnectSpotifyOAuth = { viewModel.connectSpotifyWithAuth(context) },
             onDisconnectSpotify = { viewModel.disconnectSpotifyAuth() },
             onToggleAutoStreamSync = { viewModel.setSpotifyAutoStreamSync(it) },
-            onConnectYouTubeOAuth = {
-                viewModel.beginYouTubeAuth()
-                YouTubeOAuthHelper.authorize(
-                    context = context,
-                    onAuthorized = { token -> viewModel.onYouTubeAuthorized(token) },
-                    onNeedsResolution = { request -> crewYouTubeLauncher.launch(request) },
-                    onError = { msg -> viewModel.setYouTubeAuthError(msg) }
-                )
-            },
+            onConnectYouTubeOAuth = startCrewYouTubeOAuth,
             onDisconnectYouTube = { viewModel.disconnectYouTube() },
             onDismiss = { showMusicConnectDialog = false },
             onSave = { spotify, youtube, genres, artists, anthem ->

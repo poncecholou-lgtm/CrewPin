@@ -460,7 +460,9 @@ object CrewMediaUploader {
                 if (cloudinaryRes.isSuccess) return cloudinaryRes
                 Log.w(TAG, "Cloudinary audio upload failed, trying inline fallback", cloudinaryRes.exceptionOrNull())
             }
-            return prepareInlineAudioFallback(bytes, safeMime)
+            val inlineRes = prepareInlineAudioFallback(bytes, safeMime)
+            if (inlineRes.isSuccess) return inlineRes
+            Log.w(TAG, "Audio exceeds inline size (${bytes.size}B); attempting Firebase Storage fallback.")
         }
 
         return try {

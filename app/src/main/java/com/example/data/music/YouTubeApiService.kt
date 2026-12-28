@@ -1,5 +1,7 @@
 package com.example.data.music
 
+import android.accounts.Account
+import android.accounts.AccountManager
 import android.content.Context
 import android.content.Intent
 import androidx.activity.result.IntentSenderRequest
@@ -140,17 +142,50 @@ data class YouTubeSubscriptionItem(
  * real OAuth 2.0 access tokens scoped to YouTube read-only data.
  */
 object YouTubeOAuthHelper {
+    const val GOOGLE_ACCOUNT_TYPE = "com.google"
     private val youTubeScope = Scope(YOUTUBE_READONLY_SCOPE)
+
+    /**
+     * Builds Android's zero-permission Google account chooser intent so users can
+     * explicitly pick which Google account to connect (or add a new one) instead of
+     * silently reusing the app's primary/cached account.
+     */
+    fun createGoogleAccountPickerIntent(selectedAccountEmail: String? = null): Intent {
+        val selectedAccount = selectedAccountEmail
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { Account(it, GOOGLE_ACCOUNT_TYPE) }
+        return AccountManager.newChooseAccountIntent(
+            selectedAccount,
+            null,
+            arrayOf(GOOGLE_ACCOUNT_TYPE),
+            null,
+            null,
+            null,
+            null
+        )
+    }
+
+    fun extractPickedGoogleAccountEmail(data: Intent?): String? {
+        return data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+    }
 
     fun authorize(
         context: Context,
+        accountEmail: String? = null,
         onAuthorized: (accessToken: String) -> Unit,
         onNeedsResolution: (IntentSenderRequest) -> Unit,
         onError: (String) -> Unit
     ) {
-        val request = AuthorizationRequest.builder()
+        val requestBuilder = AuthorizationRequest.builder()
             .setRequestedScopes(listOf(youTubeScope))
-            .build()
+        val cleanEmail = accountEmail?.trim()?.takeIf { it.isNotBlank() }
+        if (cleanEmail != null) {
+            requestBuilder.setAccount(Account(cleanEmail, GOOGLE_ACCOUNT_TYPE))
+        }
+        val request = requestBuilder.build()
         Identity.getAuthorizationClient(context)
             .authorize(request)
             .addOnSuccessListener { result ->

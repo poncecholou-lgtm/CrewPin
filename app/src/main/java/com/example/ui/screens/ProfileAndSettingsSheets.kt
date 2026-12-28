@@ -108,11 +108,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.credentials.CredentialManager
 import com.example.data.firebase.signOut
 import com.example.data.prefs.PresenceStatus
-import android.app.Activity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.music.YouTubeOAuthHelper
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
@@ -152,14 +148,16 @@ private val CHAT_TINT_SWATCHES = listOf(
 )
 
 @Composable
-private fun presenceDotColor(status: PresenceStatus): Color {
+private fun presenceDotColor(
+    status: PresenceStatus,
+    isOnline: Boolean = true
+): Color {
     val tokens = CrewTheme.tokens
+    if (!isOnline || status == PresenceStatus.OFFLINE) return tokens.muted
     return when (status) {
-        PresenceStatus.ONLINE -> tokens.onlineDot
         PresenceStatus.BUSY -> tokens.liveCoral
-        PresenceStatus.OFFLINE -> tokens.muted
         PresenceStatus.SLEEPING -> tokens.accentText
-        else -> tokens.statusWarning
+        else -> tokens.onlineDot
     }
 }
 
@@ -192,7 +190,12 @@ fun ProfileAvatarTrigger(
                     .size(10.dp)
                     .align(Alignment.BottomEnd)
                     .clip(CircleShape)
-                    .background(presenceDotColor(uiState.settings.presenceStatus))
+                    .background(
+                        presenceDotColor(
+                            status = uiState.settings.presenceStatus,
+                            isOnline = !uiState.isGuestMode && uiState.isDeviceOnline
+                        )
+                    )
                     .border(2.dp, CrewTheme.tokens.background, CircleShape)
             )
         }
@@ -327,20 +330,7 @@ fun ProfileAndSettingsOverlay(
         val dlgContext = LocalContext.current
         val dlgSpotifyState by viewModel.spotifyAuthState.collectAsStateWithLifecycle()
         val dlgYouTubeState by viewModel.youTubeAuthState.collectAsStateWithLifecycle()
-        val dlgYouTubeLauncher = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.StartIntentSenderForResult()
-        ) { result ->
-            if (result.resultCode == Activity.RESULT_OK) {
-                YouTubeOAuthHelper.handleAuthorizationResult(
-                    context = dlgContext,
-                    data = result.data,
-                    onAuthorized = { token -> viewModel.onYouTubeAuthorized(token) },
-                    onError = { msg -> viewModel.setYouTubeAuthError(msg) }
-                )
-            } else {
-                viewModel.setYouTubeAuthError("YouTube sign-in was canceled.")
-            }
-        }
+        val startDialogYouTubeOAuth = rememberYouTubeAccountConnector(viewModel)
         ConnectMusicAccountsDialog(
             currentSettings = uiState.settings,
             currentUserEmail = uiState.currentUserEmail,
@@ -349,15 +339,7 @@ fun ProfileAndSettingsOverlay(
             onConnectSpotifyOAuth = { viewModel.connectSpotifyWithAuth(dlgContext) },
             onDisconnectSpotify = { viewModel.disconnectSpotifyAuth() },
             onToggleAutoStreamSync = { viewModel.setSpotifyAutoStreamSync(it) },
-            onConnectYouTubeOAuth = {
-                viewModel.beginYouTubeAuth()
-                YouTubeOAuthHelper.authorize(
-                    context = dlgContext,
-                    onAuthorized = { token -> viewModel.onYouTubeAuthorized(token) },
-                    onNeedsResolution = { request -> dlgYouTubeLauncher.launch(request) },
-                    onError = { msg -> viewModel.setYouTubeAuthError(msg) }
-                )
-            },
+            onConnectYouTubeOAuth = startDialogYouTubeOAuth,
             onDisconnectYouTube = { viewModel.disconnectYouTube() },
             onDismiss = { showMusicDialog = false },
             onSave = { spotify, youtube, genres, artists, anthem ->
@@ -507,7 +489,12 @@ private fun ProfileHubDialog(
                                     .align(Alignment.BottomEnd)
                                     .offset(x = (-2).dp, y = (-2).dp)
                                     .clip(CircleShape)
-                                    .background(presenceDotColor(settings.presenceStatus))
+                                    .background(
+                                        presenceDotColor(
+                                            status = settings.presenceStatus,
+                                            isOnline = !uiState.isGuestMode && uiState.isDeviceOnline
+                                        )
+                                    )
                                     .border(3.dp, MaterialTheme.colorScheme.background, CircleShape)
                             )
                         }

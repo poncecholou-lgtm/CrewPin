@@ -252,16 +252,16 @@ fun ActiveStatusRowBar(
                 ordered.forEachIndexed { idx, presence ->
                     val isMe = presence.name == myName
                     val isLastPlayed = presence.isLastPlayed || presence.thoughtBubble.startsWith("Last played:", ignoreCase = true)
+                    val isActuallyOnline = presence.isActuallyOnline
                     val hasMusic = presence.thoughtBubble.contains("🎵") ||
                         presence.thoughtBubble.startsWith("Listening now:", ignoreCase = true) ||
                         isLastPlayed ||
                         presence.status == PresenceStatus.LISTENING
-                    val accent = if (hasMusic && !isLastPlayed) {
-                        tokens.primary
-                    } else if (hasMusic && isLastPlayed) {
-                        tokens.border
-                    } else {
-                        statusAccentColor(presence.status)
+                    val accent = when {
+                        !isActuallyOnline -> tokens.muted
+                        hasMusic && !isLastPlayed -> tokens.primary
+                        hasMusic && isLastPlayed -> tokens.border
+                        else -> statusAccentColor(presence.status)
                     }
                     val bubbleText = when {
                         presence.thoughtBubble.isNotBlank() -> presence.thoughtBubble
@@ -417,7 +417,7 @@ fun ActiveStatusRowBar(
                                     defaultAvatarChoice = resolveAvatarChoice?.invoke(presence).orEmpty()
                                 )
                                 when {
-                                    isMe && !hasMusic -> Box(
+                                    isMe && !hasMusic && isActuallyOnline -> Box(
                                         modifier = Modifier
                                             .size(16.dp)
                                             .clip(CircleShape)
@@ -432,7 +432,7 @@ fun ActiveStatusRowBar(
                                             size = 10.dp
                                         )
                                     }
-                                    hasMusic -> Box(
+                                    hasMusic && isActuallyOnline -> Box(
                                         modifier = Modifier
                                             .size(16.dp)
                                             .clip(CircleShape)
@@ -451,7 +451,7 @@ fun ActiveStatusRowBar(
                                         modifier = Modifier
                                             .size(13.dp)
                                             .clip(CircleShape)
-                                            .background(accent)
+                                            .background(if (isActuallyOnline) accent else tokens.muted)
                                             .border(2.dp, tokens.background, CircleShape)
                                     )
                                 }

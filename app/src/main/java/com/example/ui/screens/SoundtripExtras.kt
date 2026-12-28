@@ -1717,6 +1717,15 @@ fun ConnectMusicAccountsDialog(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                if (youtubeState.connectedAccountEmail.isNotBlank()) {
+                                    Text(
+                                        text = youtubeState.connectedAccountEmail,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                             if (onDisconnectYouTube != null) {
                                 OutlinedButton(
@@ -1783,10 +1792,11 @@ fun ConnectMusicAccountsDialog(
                         Text(
                             text = when {
                                 youtubeState.isAuthorizing -> "Opening Google sign-in…"
-                                youtubeState.isConnected -> "Reconnect YouTube"
-                                else -> "Connect YouTube with Google"
+                                youtubeState.isConnected -> "Switch Google account"
+                                else -> "Connect YouTube · Choose account"
                             },
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     if (!youtubeState.errorMessage.isNullOrBlank()) {

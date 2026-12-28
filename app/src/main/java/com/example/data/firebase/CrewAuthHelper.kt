@@ -116,7 +116,7 @@ fun attemptAutoSignIn(
     val googleIdOption = GetGoogleIdOption.Builder()
         .setFilterByAuthorizedAccounts(true)
         .setServerClientId(clientId)
-        .setAutoSelectEnabled(true)
+        .setAutoSelectEnabled(false)
         .build()
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(googleIdOption)
@@ -159,11 +159,11 @@ fun onGoogleSignInClicked(
         return
     }
     if (!isFirebaseConfigured(context)) {
-        onAuthError("Firebase isn't initialized in this build yet. Try Explore as Guest for now.")
+        onAuthError("Firebase isn't initialized in this build yet. Check your app configuration and try again.")
         return
     }
     val clientId = resolveWebClientId(context) ?: run {
-        onAuthError("Missing Google OAuth client ID (default_web_client_id). Try Explore as Guest for now.")
+        onAuthError("Missing Google OAuth client ID (default_web_client_id). Check Firebase configuration.")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()

@@ -279,43 +279,96 @@ class VoiceMessageRecorder(private val context: Context) {
     private var recorder: MediaRecorder? = null
     private var outputFile: File? = null
     private var startedAtMs: Long = 0L
+    private var currentExt: String = "m4a"
+    private var currentMime: String = "audio/mp4"
 
     private val _isRecording = MutableStateFlow(false)
     val isRecording: StateFlow<Boolean> = _isRecording.asStateFlow()
 
+    fun lastOutputExtension(): String = currentExt
+    fun lastOutputMimeType(): String = currentMime
+
+    private data class RecordingProfile(
+        val ext: String,
+        val mime: String,
+        val outputFormat: Int,
+        val encoder: Int,
+        val sampleRate: Int,
+        val bitRate: Int
+    )
+
     @Suppress("DEPRECATION")
-    fun startRecording(): Result<File> = runCatching {
+    fun startRecording(): Result<File> {
         stopSilently()
-        val file = File(
-            ChatMediaHelper.mediaDir(context),
-            "voice_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.m4a"
+        val profiles = listOf(
+            RecordingProfile(
+                ext = "m4a",
+                mime = "audio/mp4",
+                outputFormat = MediaRecorder.OutputFormat.MPEG_4,
+                encoder = MediaRecorder.AudioEncoder.AAC,
+                sampleRate = SPEECH_SAMPLE_RATE_HZ,
+                bitRate = SPEECH_BITRATE_BPS
+            ),
+            RecordingProfile(
+                ext = "m4a",
+                mime = "audio/mp4",
+                outputFormat = MediaRecorder.OutputFormat.MPEG_4,
+                encoder = MediaRecorder.AudioEncoder.AAC,
+                sampleRate = 16_000,
+                bitRate = 24_000
+            ),
+            RecordingProfile(
+                ext = "3gp",
+                mime = "audio/3gpp",
+                outputFormat = MediaRecorder.OutputFormat.THREE_GPP,
+                encoder = MediaRecorder.AudioEncoder.AMR_NB,
+                sampleRate = 8_000,
+                bitRate = 12_200
+            )
         )
-        val mediaRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            MediaRecorder(context)
-        } else {
-            MediaRecorder()
+        var lastError: Throwable? = null
+        for (profile in profiles) {
+            val file = File(
+                ChatMediaHelper.mediaDir(context),
+                "voice_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.${profile.ext}"
+            )
+            val attempt = runCatching {
+                val mediaRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    MediaRecorder(context)
+                } else {
+                    MediaRecorder()
+                }
+                mediaRecorder.apply {
+                    setAudioSource(MediaRecorder.AudioSource.MIC)
+                    setOutputFormat(profile.outputFormat)
+                    setAudioEncoder(profile.encoder)
+                    setAudioChannels(1)
+                    setAudioEncodingBitRate(profile.bitRate)
+                    setAudioSamplingRate(profile.sampleRate)
+                    setMaxDuration(MAX_DURATION_MS)
+                    setOutputFile(file.absolutePath)
+                    prepare()
+                    start()
+                }
+                recorder = mediaRecorder
+                outputFile = file
+                currentExt = profile.ext
+                currentMime = profile.mime
+                startedAtMs = System.currentTimeMillis()
+                _isRecording.value = true
+                file
+            }
+            if (attempt.isSuccess) return attempt
+            lastError = attempt.exceptionOrNull()
+            android.util.Log.w(
+                "CrewMedia",
+                "Voice profile ${profile.ext}/${profile.sampleRate}Hz failed: ${lastError?.message}"
+            )
+            stopSilently()
+            runCatching { file.delete() }
+            outputFile = null
         }
-        mediaRecorder.apply {
-            setAudioSource(MediaRecorder.AudioSource.MIC)
-            setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            setAudioChannels(1)
-            setAudioEncodingBitRate(SPEECH_BITRATE_BPS)
-            setAudioSamplingRate(SPEECH_SAMPLE_RATE_HZ)
-            setMaxDuration(MAX_DURATION_MS)
-            setOutputFile(file.absolutePath)
-            prepare()
-            start()
-        }
-        recorder = mediaRecorder
-        outputFile = file
-        startedAtMs = System.currentTimeMillis()
-        _isRecording.value = true
-        file
-    }.onFailure {
-        stopSilently()
-        outputFile?.delete()
-        outputFile = null
+        return Result.failure(lastError ?: IllegalStateException("Microphone recorder unavailable on this device."))
     }
 
     companion object {
@@ -333,7 +386,7 @@ class VoiceMessageRecorder(private val context: Context) {
         recorder = null
         outputFile = null
         _isRecording.value = false
-        if (!stoppedOk || !file.exists() || file.length() < 256L) {
+        if (!stoppedOk || !file.exists() || file.length() < 128L) {
             runCatching { file.delete() }
             return null
         }
@@ -380,6 +433,42 @@ class VoiceMessagePlayer {
 
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+
+    private val _playbackSpeed = MutableStateFlow(1.0f)
+    val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
+
+    fun cycleSpeed(): Float {
+        val next = when (_playbackSpeed.value) {
+            1.0f -> 1.5f
+            1.5f -> 2.0f
+            else -> 1.0f
+        }
+        _playbackSpeed.value = next
+        mediaPlayer?.let { applyPlaybackSpeed(it, next) }
+        return next
+    }
+
+    fun seekTo(fraction: Float) {
+        val player = mediaPlayer ?: return
+        val safeFraction = fraction.coerceIn(0f, 1f)
+        runCatching {
+            val dur = player.duration.coerceAtLeast(1)
+            val targetMs = (dur * safeFraction).toInt()
+            player.seekTo(targetMs)
+            _progress.value = safeFraction
+            _positionSec.value = targetMs / 1000
+        }
+    }
+
+    private fun applyPlaybackSpeed(player: MediaPlayer, speed: Float) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            runCatching {
+                val params = player.playbackParams
+                params.speed = speed
+                player.playbackParams = params
+            }
+        }
+    }
 
     fun toggle(context: Context, uriString: String, scope: CoroutineScope) {
         val cleanUri = uriString.trim()
@@ -456,6 +545,7 @@ class VoiceMessagePlayer {
             _isPlaying.value = true
             _errorUri.value = null
             _errorMessage.value = null
+            applyPlaybackSpeed(player, _playbackSpeed.value)
             runCatching { player.start() }.onFailure { err ->
                 android.util.Log.e("CrewMedia", "Voice start failed uri='$logUri'", err)
                 stop()

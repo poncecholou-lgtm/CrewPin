@@ -276,6 +276,14 @@ fun InstagramNoteComposerDialog(
                             Switch(
                                 checked = spotifyState.autoStreamSync,
                                 onCheckedChange = { onToggleSpotifyAutoSync(it) },
+                                colors = androidx.compose.material3.SwitchDefaults.colors(
+                                    checkedThumbColor = com.example.ui.theme.CrewTheme.tokens.onPrimary,
+                                    checkedTrackColor = com.example.ui.theme.CrewTheme.tokens.primary,
+                                    checkedBorderColor = com.example.ui.theme.CrewTheme.tokens.primary,
+                                    uncheckedThumbColor = com.example.ui.theme.CrewTheme.tokens.muted,
+                                    uncheckedTrackColor = com.example.ui.theme.CrewTheme.tokens.cardAlt,
+                                    uncheckedBorderColor = com.example.ui.theme.CrewTheme.tokens.border
+                                ),
                                 modifier = Modifier.testTag("spotify_top_off_switch")
                             )
                         }
@@ -666,6 +674,14 @@ fun InstagramNoteComposerDialog(
                                             Switch(
                                                 checked = spotifyState.autoStreamSync,
                                                 onCheckedChange = { onToggleSpotifyAutoSync(it) },
+                                                colors = androidx.compose.material3.SwitchDefaults.colors(
+                                                    checkedThumbColor = com.example.ui.theme.CrewTheme.tokens.onPrimary,
+                                                    checkedTrackColor = com.example.ui.theme.CrewTheme.tokens.primary,
+                                                    checkedBorderColor = com.example.ui.theme.CrewTheme.tokens.primary,
+                                                    uncheckedThumbColor = com.example.ui.theme.CrewTheme.tokens.muted,
+                                                    uncheckedTrackColor = com.example.ui.theme.CrewTheme.tokens.cardAlt,
+                                                    uncheckedBorderColor = com.example.ui.theme.CrewTheme.tokens.border
+                                                ),
                                                 modifier = Modifier.testTag("spotify_auto_stream_toggle")
                                             )
                                         }

@@ -610,6 +610,9 @@ class CrewPinRepository(
     fun observeTypingStatuses(crewId: String, uid: String): Flow<List<TypingStatusDoc>> =
         safeSnapshotFlow("crews/$crewId/typing", crewCol(crewId, "typing"), TypingStatusDoc::class.java, uid)
 
+    fun observeReadReceipts(crewId: String, uid: String): Flow<List<ReadReceiptDoc>> =
+        safeSnapshotFlow("crews/$crewId/readReceipts", crewCol(crewId, "readReceipts"), ReadReceiptDoc::class.java, uid)
+
     fun observeExpenses(crewId: String, uid: String): Flow<List<ExpenseEntity>> =
         safeSnapshotFlow("crews/$crewId/expenses", crewCol(crewId, "expenses"), ExpenseEntity::class.java, uid)
             .map { list -> list.sortedByDescending { it.createdAtMs } }
@@ -1265,6 +1268,31 @@ class CrewPinRepository(
         }
     }
 
+    suspend fun setReadReceipt(
+        crewId: String,
+        displayName: String,
+        lastReadAtMs: Long
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.success(Unit)
+        val safeTs = lastReadAtMs.coerceAtLeast(0L)
+        return try {
+            crewCol(crewId, "readReceipts").document(uid).set(
+                mapOf(
+                    "userId" to uid,
+                    "displayName" to displayName.trim().ifBlank { "Member" }.take(50),
+                    "lastReadAtMs" to safeTs,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Read receipts are best-effort UX; avoid noisy snackbars if rules haven't deployed yet.
+            Result.failure(e)
+        }
+    }
+
     suspend fun deleteChatMessage(crewId: String, id: String): Result<Unit> = deleteDoc(crewId, "messages", id)
 
     // ---- Expenses ----
@@ -1678,6 +1706,32 @@ class CrewPinRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updatePublicProfilePresenceHeartbeat(
+        isOnline: Boolean,
+        statusText: String
+    ): Result<Unit> {
+        var docPath = "publicProfiles/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val ref = db.collection("publicProfiles").document(uid)
+            docPath = ref.path
+            ref.update(
+                mapOf(
+                    "isOnline" to isOnline,
+                    "statusText" to statusText.take(120),
+                    "lastSeenAtMs" to System.currentTimeMillis(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }

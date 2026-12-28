@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -333,8 +334,10 @@ fun MemeCard(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(170.dp)
+                                .heightIn(min = 140.dp, max = 320.dp)
                                 .clip(RoundedCornerShape(tokens.imageRadius))
+                                .background(tokens.cardAlt),
+                            contentAlignment = Alignment.Center
                         ) {
                             MemeMediaImage(
                                 uriString = parsed.mediaValue,
@@ -344,9 +347,12 @@ fun MemeCard(
                                 contentDescription = meme.title,
                                 aspectRatio = null,
                                 shape = RoundedCornerShape(tokens.imageRadius),
+                                contentScale = ContentScale.Fit,
                                 onClickLoaded = { previewMediaUri = parsed.mediaValue },
                                 errorTag = "meme_media_error_${meme.id}",
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 140.dp, max = 320.dp)
                             )
                             if (parsed.kind == MemeMediaKind.GIF) {
                                 Surface(
@@ -531,8 +537,10 @@ fun MemeCard(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .aspectRatio(4f / 3f)
+                                .heightIn(min = 140.dp, max = 320.dp)
                                 .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                            contentAlignment = Alignment.Center
                         ) {
                             MemeMediaImage(
                                 uriString = parsed.mediaValue,
@@ -540,11 +548,14 @@ fun MemeCard(
                                 useThumbnailForDisplay = true,
                                 isGif = isGif,
                                 contentDescription = meme.title,
-                                aspectRatio = 4f / 3f,
+                                aspectRatio = null,
                                 shape = RoundedCornerShape(14.dp),
+                                contentScale = ContentScale.Fit,
                                 onClickLoaded = { previewMediaUri = parsed.mediaValue },
                                 errorTag = "meme_media_error_${meme.id}",
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 140.dp, max = 320.dp)
                             )
                             if (parsed.kind == MemeMediaKind.GIF) {
                                 Surface(

@@ -85,6 +85,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -196,12 +197,13 @@ fun CrewPinApp(
     val appScope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val lifecycleOwner = LocalLifecycleOwner.current
+    val latestIsOnline by rememberUpdatedState(isOnline)
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
                     viewModel.setAppForeground(true)
-                    viewModel.syncPublicProfileSnapshot(isOnline = true)
+                    viewModel.syncPublicProfileSnapshot(isOnline = latestIsOnline)
                 }
                 Lifecycle.Event.ON_STOP -> {
                     viewModel.setAppForeground(false)
@@ -330,22 +332,22 @@ fun CrewPinApp(
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
-                if (!useRail) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        AnimatedVisibility(visible = showMiniPlayer) {
-                            PersistentMiniPlayerBar(
-                                title = miniTitle,
-                                artist = miniArtist,
-                                artworkUrl = miniArtwork,
-                                audioState = audioState,
-                                onTogglePlayPause = { viewModel.stopAudioPreview() },
-                                onNext = if (uiState.jamTracks.size > 1) {
-                                    { viewModel.playNextLiveTrack(context) }
-                                } else null,
-                                onClose = { viewModel.stopAudioPreview() },
-                                onOpenSoundtrip = { goToTab(ROUTE_HANGOUT) }
-                            )
-                        }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    AnimatedVisibility(visible = showMiniPlayer) {
+                        PersistentMiniPlayerBar(
+                            title = miniTitle,
+                            artist = miniArtist,
+                            artworkUrl = miniArtwork,
+                            audioState = audioState,
+                            onTogglePlayPause = { viewModel.stopAudioPreview() },
+                            onNext = if (uiState.jamTracks.size > 1) {
+                                { viewModel.playNextLiveTrack(context) }
+                            } else null,
+                            onClose = { viewModel.stopAudioPreview() },
+                            onOpenSoundtrip = { goToTab(ROUTE_HANGOUT) }
+                        )
+                    }
+                    if (!useRail) {
                         CrewAnimatedBottomNav(
                             tabs = activeTabs,
                             activeRoute = activeRoute,
@@ -641,13 +643,18 @@ fun CrewPinApp(
                             HangoutScreen(uiState = uiState, viewModel = viewModel)
                         }
                         composable(ROUTE_CHAT) {
-                            CrewChatScreen(uiState = uiState, viewModel = viewModel)
+                            CrewChatScreen(
+                                uiState = uiState,
+                                viewModel = viewModel,
+                                onOpenMap = { goToTab(ROUTE_MAP) }
+                            )
                         }
                         composable(ROUTE_CREW) {
                             CrewScreen(
                                 uiState = uiState,
                                 viewModel = viewModel,
-                                onExitGuestMode = onExitGuestMode
+                                onExitGuestMode = onExitGuestMode,
+                                onOpenVault = { goToTab(ROUTE_VAULT) }
                             )
                         }
                     }

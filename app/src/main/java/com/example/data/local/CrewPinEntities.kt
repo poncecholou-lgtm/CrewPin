@@ -371,6 +371,20 @@ data class TypingStatusDoc(
 
 @Keep
 @IgnoreExtraProperties
+data class ReadReceiptDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val displayName: String = "",
+    val lastReadAtMs: Long = 0L,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    @get:Exclude
+    val updatedAtMs: Long
+        get() = updatedAt?.toDate()?.time ?: 0L
+}
+
+@Keep
+@IgnoreExtraProperties
 data class ExpenseEntity(
     @DocumentId val id: String = "",
     val userId: String = "",

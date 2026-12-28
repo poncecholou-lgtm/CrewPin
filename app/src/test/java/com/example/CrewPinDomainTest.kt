@@ -172,13 +172,31 @@ class CrewPinDomainTest {
             CrewMessageEntity(id = "n1", senderName = "Maya", content = "Traffic was wild today", kind = "TEXT", refLabel = "NOTE:Rant", createdAt = com.google.firebase.Timestamp(nowSec - 60L, 0)),
             CrewMessageEntity(id = "n_old", senderName = "Maya", content = "Old expired note", kind = "TEXT", refLabel = "NOTE:Life", createdAt = com.google.firebase.Timestamp(nowSec - 90_000L, 0))
         )
+        val nowMs = nowSec * 1000L
         val uiState = com.example.ui.CrewPinUiState(
             settings = com.example.data.prefs.CrewSettings(
                 myName = "Guest",
                 presenceStatus = com.example.data.prefs.PresenceStatus.SLEEPING,
                 noteBubble = "Nap time"
             ),
-            friends = listOf(FriendEntity(id = "f1", name = "Maya", emoji = "🎧")),
+            publicProfiles = listOf(
+                PublicProfileDoc(
+                    userId = "f1",
+                    displayName = "Maya",
+                    isOnline = true,
+                    lastSeenAtMs = nowMs - 15_000L
+                ),
+                PublicProfileDoc(
+                    userId = "f2",
+                    displayName = "Aran",
+                    isOnline = true,
+                    lastSeenAtMs = nowMs - 600_000L // stale heartbeat -> must be offline
+                )
+            ),
+            friends = listOf(
+                FriendEntity(id = "f1", name = "Maya", emoji = "🎧"),
+                FriendEntity(id = "f2", name = "Aran", emoji = "😄")
+            ),
             chatMessages = msgs
         )
 
@@ -187,11 +205,18 @@ class CrewPinDomainTest {
         assertEquals(3, uiState.visibleChatMessages.size)
         assertTrue(uiState.visibleChatMessages.none { it.refLabel.startsWith("STATUS:") })
 
-        val presences = uiState.memberPresences.associateBy { it.name }
+        val presences = uiState.memberPresencesAt(nowMs).associateBy { it.name }
         assertEquals(com.example.data.prefs.PresenceStatus.SLEEPING, presences["Guest"]?.status)
         assertEquals("Nap time", presences["Guest"]?.thoughtBubble)
+        assertTrue(presences["Guest"]?.isActuallyOnline == true)
         assertEquals(com.example.data.prefs.PresenceStatus.STUDYING, presences["Maya"]?.status)
         assertEquals("Finals week", presences["Maya"]?.thoughtBubble)
+        assertTrue(presences["Maya"]?.isActuallyOnline == true)
+        assertEquals(com.example.data.prefs.PresenceStatus.OFFLINE, presences["Aran"]?.status)
+        assertTrue(presences["Aran"]?.isActuallyOnline == false)
+        assertEquals(2, uiState.onlineMemberCount(nowMs))
+        assertEquals("online now", formatLastSeen(true, nowMs - 15_000L, nowMs))
+        assertEquals("last seen 10m ago", formatLastSeen(true, nowMs - 600_000L, nowMs))
     }
 
     @Test
@@ -303,8 +328,15 @@ class CrewPinDomainTest {
                 createdAt = com.google.firebase.Timestamp(nowSec - 10L, 0)
             )
         )
+        val nowMs = nowSec * 1000L
         val uiState = com.example.ui.CrewPinUiState(
             settings = com.example.data.prefs.CrewSettings(myName = "Guest"),
+            publicProfiles = listOf(
+                PublicProfileDoc(userId = "f1", displayName = "Maya", isOnline = true, lastSeenAtMs = nowMs),
+                PublicProfileDoc(userId = "f2", displayName = "Leo", isOnline = true, lastSeenAtMs = nowMs),
+                PublicProfileDoc(userId = "f3", displayName = "Kai", isOnline = true, lastSeenAtMs = nowMs),
+                PublicProfileDoc(userId = "f4", displayName = "Zoe", isOnline = true, lastSeenAtMs = nowMs)
+            ),
             friends = listOf(
                 FriendEntity(id = "f1", name = "Maya", emoji = "🎧"),
                 FriendEntity(id = "f2", name = "Leo", emoji = "🎶"),
@@ -514,7 +546,12 @@ class CrewPinDomainTest {
                 memberUids = listOf("uid_me", "uid_sam", "uid_kai")
             ),
             publicProfiles = listOf(
-                PublicProfileDoc(userId = "uid_sam", displayName = "Sam", isOnline = true),
+                PublicProfileDoc(
+                    userId = "uid_sam",
+                    displayName = "Sam",
+                    isOnline = true,
+                    lastSeenAtMs = System.currentTimeMillis()
+                ),
                 PublicProfileDoc(userId = "uid_kai", displayName = "Kai", isOnline = false)
             ),
             friends = listOf(FriendEntity(id = "f1", name = "Maya", emoji = "🎧"))

@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,6 +28,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.Subscriptions
+import androidx.compose.material.icons.filled.SwitchAccount
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,18 +49,94 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.music.YouTubeOAuthHelper
 import com.example.data.music.YouTubePlaylistItem
 import com.example.data.music.YouTubeSubscriptionItem
 import com.example.data.music.YouTubeVideoItem
+import com.example.ui.CrewPinViewModel
 import com.example.ui.YouTubeAuthUiState
 import com.example.ui.components.CrewAsyncImage
 import com.example.ui.theme.CrewTheme
 import com.example.ui.theme.crewCardShadow
+
+/**
+ * Remembers a click handler that opens Android's Google account chooser first,
+ * then authorizes YouTube read-only access for that exact chosen account.
+ */
+@Composable
+fun rememberYouTubeAccountConnector(viewModel: CrewPinViewModel): () -> Unit {
+    val context = LocalContext.current
+    var pendingAccountEmail by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val authIntentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val selectedEmail = pendingAccountEmail
+        pendingAccountEmail = null
+        if (result.resultCode == Activity.RESULT_OK) {
+            YouTubeOAuthHelper.handleAuthorizationResult(
+                context = context,
+                data = result.data,
+                onAuthorized = { token -> viewModel.onYouTubeAuthorized(token, selectedEmail) },
+                onError = { msg -> viewModel.setYouTubeAuthError(msg) }
+            )
+        } else {
+            viewModel.cancelYouTubeAuth()
+        }
+    }
+
+    val launchAuthorization: (String?) -> Unit = { email ->
+        pendingAccountEmail = email
+        viewModel.beginYouTubeAuth()
+        YouTubeOAuthHelper.authorize(
+            context = context,
+            accountEmail = email,
+            onAuthorized = { token ->
+                pendingAccountEmail = null
+                viewModel.onYouTubeAuthorized(token, email)
+            },
+            onNeedsResolution = { request -> authIntentLauncher.launch(request) },
+            onError = { msg ->
+                pendingAccountEmail = null
+                viewModel.setYouTubeAuthError(msg)
+            }
+        )
+    }
+
+    val accountPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val pickedEmail = YouTubeOAuthHelper.extractPickedGoogleAccountEmail(result.data)
+            if (pickedEmail != null) {
+                launchAuthorization(pickedEmail)
+            } else {
+                viewModel.setYouTubeAuthError("No Google account was selected.")
+            }
+        } else {
+            pendingAccountEmail = null
+            viewModel.cancelYouTubeAuth()
+        }
+    }
+
+    return {
+        val currentEmail = viewModel.youTubeAuthState.value.connectedAccountEmail.ifBlank { null }
+        val pickerLaunched = runCatching {
+            accountPickerLauncher.launch(
+                YouTubeOAuthHelper.createGoogleAccountPickerIntent(currentEmail)
+            )
+        }.isSuccess
+        if (!pickerLaunched) {
+            launchAuthorization(null)
+        }
+    }
+}
 
 private enum class YouTubeLibraryTab(val label: String) {
     PLAYLISTS("Playlists"),
@@ -96,36 +176,63 @@ fun YouTubeLibrarySection(
                     fontWeight = FontWeight.Bold,
                     color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
                 )
-                if (youtubeState.isConnected && youtubeState.channelTitle.isNotBlank()) {
-                    val sub = if (youtubeState.channelHandle.isNotBlank()) {
-                        "${youtubeState.channelTitle} · ${youtubeState.channelHandle}"
-                    } else youtubeState.channelTitle
-                    Text(
-                        text = sub,
-                        fontSize = 12.sp,
-                        color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                if (youtubeState.isConnected) {
+                    val titlePart = youtubeState.channelTitle
+                    val sub = buildList {
+                        if (titlePart.isNotBlank()) add(titlePart)
+                        if (youtubeState.channelHandle.isNotBlank()) add(youtubeState.channelHandle)
+                        else if (youtubeState.connectedAccountEmail.isNotBlank()) add(youtubeState.connectedAccountEmail)
+                    }.joinToString(" · ")
+                    if (sub.isNotBlank()) {
+                        Text(
+                            text = sub,
+                            fontSize = 12.sp,
+                            color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (youtubeState.channelHandle.isNotBlank() && youtubeState.connectedAccountEmail.isNotBlank()) {
+                        Text(
+                            text = youtubeState.connectedAccountEmail,
+                            fontSize = 11.sp,
+                            color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
             if (youtubeState.isConnected) {
-                IconButton(
-                    onClick = onRefresh,
-                    modifier = Modifier.testTag("refresh_youtube_library_button")
-                ) {
-                    if (youtubeState.isLoadingLibrary) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = if (tokens.isSunny) tokens.liveCoral else MaterialTheme.colorScheme.error
-                        )
-                    } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onConnectYouTube,
+                        enabled = !youtubeState.isAuthorizing,
+                        modifier = Modifier.testTag("switch_youtube_account_button")
+                    ) {
                         Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Refresh YouTube library",
+                            imageVector = Icons.Default.SwitchAccount,
+                            contentDescription = "Switch Google account",
                             tint = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                    IconButton(
+                        onClick = onRefresh,
+                        modifier = Modifier.testTag("refresh_youtube_library_button")
+                    ) {
+                        if (youtubeState.isLoadingLibrary) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = if (tokens.isSunny) tokens.liveCoral else MaterialTheme.colorScheme.error
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Refresh YouTube library",
+                                tint = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -177,7 +284,7 @@ fun YouTubeLibrarySection(
                                 color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Sign in with Google to view your playlists, liked videos, and subscriptions right here.",
+                                text = "Choose a Google account to view your playlists, liked videos, and subscriptions right here.",
                                 fontSize = 12.sp,
                                 color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -215,7 +322,7 @@ fun YouTubeLibrarySection(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Signing in…", fontWeight = FontWeight.Bold)
                         } else {
-                            Text("Connect YouTube with Google", fontWeight = FontWeight.Bold)
+                            Text("Choose Google account", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -348,10 +455,12 @@ fun YouTubeLibrarySection(
                             }
                             TextButton(
                                 onClick = onConnectYouTube,
-                                modifier = Modifier.minimumInteractiveComponentSize()
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("switch_youtube_account_error_button")
                             ) {
                                 Text(
-                                    text = "Reconnect",
+                                    text = "Switch account",
                                     color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontWeight = FontWeight.Medium
                                 )

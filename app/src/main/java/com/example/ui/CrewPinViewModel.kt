@@ -74,6 +74,7 @@ const val NOTES_TTL_MS = 24L * 60L * 60L * 1000L
 data class CrewPinUiState(
     val isLoading: Boolean = true,
     val isGuestMode: Boolean = false,
+    val isDeviceOnline: Boolean = true,
     val currentUserId: String = "",
     val currentUserEmail: String? = null,
     val googlePhotoUrl: String? = null,
@@ -97,6 +98,7 @@ data class CrewPinUiState(
     val countdowns: List<CountdownEntity> = emptyList(),
     val chatMessages: List<CrewMessageEntity> = emptyList(),
     val typingStatuses: List<TypingStatusDoc> = emptyList(),
+    val readReceipts: List<ReadReceiptDoc> = emptyList(),
     val expenses: List<ExpenseEntity> = emptyList(),
     val snackbarMessage: String? = null,
     val errorMessage: String? = null
@@ -249,76 +251,94 @@ data class CrewPinUiState(
         get() = chatMessages.filterNot { it.refLabel.startsWith("STATUS:") }
 
     val memberPresences: List<CrewMemberPresence>
-        get() {
-            val cutoff = System.currentTimeMillis() - NOTES_TTL_MS
-            val latestByMember = chatMessages
-                .filter { it.refLabel.startsWith("STATUS:") && it.createdAtMs >= cutoff }
-                .groupBy { it.senderName }
-                .mapValues { (_, msgs) -> msgs.maxByOrNull { it.createdAtMs } }
+        get() = memberPresencesAt(System.currentTimeMillis())
 
-            return memberNames.mapNotNull { name ->
-                val isMe = name == settings.myName
-                val latestStatusMsg = latestByMember[name]
-                val rawStatusKey = latestStatusMsg?.refLabel
-                    ?.removePrefix("STATUS:")
-                    ?.substringBefore("|")
-                val rawArtwork = latestStatusMsg?.refLabel
-                    ?.takeIf { it.startsWith("STATUS:") && it.contains("|") }
-                    ?.substringAfter("|")
-                    ?.trim()
-                    ?.takeIf { it.startsWith("https://", ignoreCase = true) }
-                val isLastPlayedStatus = rawStatusKey == "LAST_PLAYED"
-                val parsedFromMsg = when (rawStatusKey) {
-                    "LAST_PLAYED" -> PresenceStatus.LISTENING
-                    else -> rawStatusKey?.let { key -> PresenceStatus.entries.firstOrNull { it.name == key } }
+    fun onlineMemberCount(nowMs: Long = System.currentTimeMillis()): Int =
+        memberPresencesAt(nowMs).count { it.isActuallyOnline }
+
+    fun memberPresencesAt(nowMs: Long = System.currentTimeMillis()): List<CrewMemberPresence> {
+        val cutoff = nowMs - NOTES_TTL_MS
+        val latestByMember = chatMessages
+            .filter { it.refLabel.startsWith("STATUS:") && it.createdAtMs >= cutoff }
+            .groupBy { it.senderName }
+            .mapValues { (_, msgs) -> msgs.maxByOrNull { it.createdAtMs } }
+
+        return memberNames.mapNotNull { name ->
+            val isMe = name == settings.myName
+            val latestStatusMsg = latestByMember[name]
+            val rawStatusKey = latestStatusMsg?.refLabel
+                ?.removePrefix("STATUS:")
+                ?.substringBefore("|")
+            val rawArtwork = latestStatusMsg?.refLabel
+                ?.takeIf { it.startsWith("STATUS:") && it.contains("|") }
+                ?.substringAfter("|")
+                ?.trim()
+                ?.takeIf { it.startsWith("https://", ignoreCase = true) }
+            val isLastPlayedStatus = rawStatusKey == "LAST_PLAYED"
+            val parsedFromMsg = when (rawStatusKey) {
+                "LAST_PLAYED" -> PresenceStatus.LISTENING
+                else -> rawStatusKey?.let { key -> PresenceStatus.entries.firstOrNull { it.name == key } }
+            }
+            val friend = friends.firstOrNull { it.name == name }
+
+            if (isMe) {
+                val myBubble = settings.noteBubble.ifBlank {
+                    latestStatusMsg?.content ?: settings.presenceStatus.hint
                 }
-                val friend = friends.firstOrNull { it.name == name }
-
-                if (isMe) {
-                    val myBubble = settings.noteBubble.ifBlank {
-                        latestStatusMsg?.content ?: settings.presenceStatus.hint
-                    }
-                    val myIsLastPlayed = myBubble.startsWith("Last played:", ignoreCase = true) || isLastPlayedStatus
-                    CrewMemberPresence(
-                        userId = currentUserId,
-                        name = name,
-                        emoji = settings.myEmoji,
-                        photoUri = resolveMemberPhotoUrl(currentUserId, name),
-                        status = settings.presenceStatus,
-                        thoughtBubble = myBubble,
-                        updatedAtMs = latestStatusMsg?.createdAtMs ?: 0L,
-                        artworkUrl = if (settings.presenceStatus == PresenceStatus.LISTENING || myIsLastPlayed) rawArtwork else null,
-                        isLastPlayed = myIsLastPlayed
-                    )
+                val myIsLastPlayed = myBubble.startsWith("Last played:", ignoreCase = true) || isLastPlayedStatus
+                val selfOnline = !isGuestMode && isDeviceOnline && settings.presenceStatus != PresenceStatus.OFFLINE
+                CrewMemberPresence(
+                    userId = currentUserId,
+                    name = name,
+                    emoji = settings.myEmoji,
+                    photoUri = resolveMemberPhotoUrl(currentUserId, name),
+                    status = if (selfOnline) settings.presenceStatus else PresenceStatus.OFFLINE,
+                    thoughtBubble = myBubble,
+                    updatedAtMs = latestStatusMsg?.createdAtMs ?: 0L,
+                    artworkUrl = if (settings.presenceStatus == PresenceStatus.LISTENING || myIsLastPlayed) rawArtwork else null,
+                    isLastPlayed = myIsLastPlayed,
+                    isActuallyOnline = selfOnline,
+                    lastSeenAtMs = if (selfOnline) nowMs else 0L
+                )
+            } else {
+                val pub = publicProfileFor("", name)
+                val resolvedUid = latestStatusMsg?.userId?.takeIf { it.isNotBlank() }
+                    ?: chatMessages.lastOrNull { it.senderName == name && it.userId.isNotBlank() }?.userId
+                    ?: pub?.userId?.takeIf { it.isNotBlank() }
+                    ?: friend?.id
+                    ?: ""
+                if (isHiddenMember(resolvedUid)) return@mapNotNull null
+                val resolvedPub = pub ?: publicProfileFor(resolvedUid, name)
+                val realOnline = resolvedPub != null && isPresenceActuallyOnline(
+                    isOnline = resolvedPub.isOnline,
+                    lastSeenAtMs = resolvedPub.lastSeenAtMs,
+                    nowMs = nowMs
+                )
+                val resolvedStatus = if (!realOnline) {
+                    PresenceStatus.OFFLINE
                 } else {
-                    val pub = publicProfileFor("", name)
-                    val resolvedUid = latestStatusMsg?.userId?.takeIf { it.isNotBlank() }
-                        ?: chatMessages.lastOrNull { it.senderName == name && it.userId.isNotBlank() }?.userId
-                        ?: pub?.userId?.takeIf { it.isNotBlank() }
-                        ?: friend?.id
-                        ?: ""
-                    if (isHiddenMember(resolvedUid)) return@mapNotNull null
-                    val resolvedPub = pub ?: publicProfileFor(resolvedUid, name)
-                    val resolvedStatus = parsedFromMsg
-                        ?: if (resolvedPub != null && !resolvedPub.isOnline) PresenceStatus.OFFLINE else PresenceStatus.ONLINE
-                    val resolvedBubble = latestStatusMsg?.content?.takeIf { it.isNotBlank() }
-                        ?: friend?.roleTag?.takeIf { it.isNotBlank() }
-                        ?: resolvedStatus.hint
-                    val otherIsLastPlayed = isLastPlayedStatus || resolvedBubble.startsWith("Last played:", ignoreCase = true)
-                    CrewMemberPresence(
-                        userId = resolvedUid,
-                        name = name,
-                        emoji = friend?.emoji ?: latestStatusMsg?.senderEmoji ?: "😄",
-                        photoUri = resolveMemberPhotoUrl(resolvedUid, name),
-                        status = resolvedStatus,
-                        thoughtBubble = resolvedBubble,
-                        updatedAtMs = latestStatusMsg?.createdAtMs ?: 0L,
-                        artworkUrl = rawArtwork,
-                        isLastPlayed = otherIsLastPlayed
-                    )
+                    parsedFromMsg ?: PresenceStatus.ONLINE
                 }
+                val resolvedBubble = latestStatusMsg?.content?.takeIf { it.isNotBlank() }
+                    ?: friend?.roleTag?.takeIf { it.isNotBlank() }
+                    ?: resolvedStatus.hint
+                val otherIsLastPlayed = isLastPlayedStatus || resolvedBubble.startsWith("Last played:", ignoreCase = true)
+                CrewMemberPresence(
+                    userId = resolvedUid,
+                    name = name,
+                    emoji = friend?.emoji ?: latestStatusMsg?.senderEmoji ?: "😄",
+                    photoUri = resolveMemberPhotoUrl(resolvedUid, name),
+                    status = resolvedStatus,
+                    thoughtBubble = resolvedBubble,
+                    updatedAtMs = latestStatusMsg?.createdAtMs ?: 0L,
+                    artworkUrl = rawArtwork,
+                    isLastPlayed = otherIsLastPlayed,
+                    isActuallyOnline = realOnline,
+                    lastSeenAtMs = resolvedPub?.lastSeenAtMs ?: 0L
+                )
             }
         }
+    }
 }
 
 data class CrewMemberPresence(
@@ -330,7 +350,9 @@ data class CrewMemberPresence(
     val thoughtBubble: String,
     val updatedAtMs: Long,
     val artworkUrl: String? = null,
-    val isLastPlayed: Boolean = false
+    val isLastPlayed: Boolean = false,
+    val isActuallyOnline: Boolean = false,
+    val lastSeenAtMs: Long = 0L
 )
 
 data class MusicSearchUiState(
@@ -404,6 +426,7 @@ data class YouTubeAuthUiState(
     val isConnected: Boolean = false,
     val isAuthorizing: Boolean = false,
     val isLoadingLibrary: Boolean = false,
+    val connectedAccountEmail: String = "",
     val channelTitle: String = "",
     val channelHandle: String = "",
     val channelUrl: String = "",
@@ -503,6 +526,7 @@ class CrewPinViewModel(
     private val _pendingChatMessages = MutableStateFlow<List<PendingChatMessage>>(emptyList())
     val pendingChatMessages: StateFlow<List<PendingChatMessage>> = _pendingChatMessages.asStateFlow()
 
+    private val _isDeviceOnline = MutableStateFlow(true)
     private var isAppOnline: Boolean = true
     private var wasPreviouslyOffline: Boolean = false
 
@@ -519,6 +543,7 @@ class CrewPinViewModel(
     private var isAppForeground: Boolean = true
     private var activeRoute: String = "crew_chat"
     private var spotifyPollJob: Job? = null
+    private var presenceHeartbeatJob: Job? = null
 
     private var appContext: Context? = null
     private val seenMessageIds = LinkedHashSet<String>()
@@ -633,6 +658,7 @@ class CrewPinViewModel(
     private val messagesFlow = (guestStore?.messages ?: crewListFlow({ requireNotNull(repository).observeMessages(it, currentUserId) }, "Failed to load chat"))
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), replay = 1)
     private val typingStatusesFlow = guestStore?.typingStatuses ?: crewListFlow({ requireNotNull(repository).observeTypingStatuses(it, currentUserId) }, "Failed to load typing")
+    private val readReceiptsFlow = if (guestStore != null) flowOf(emptyList()) else crewListFlow({ requireNotNull(repository).observeReadReceipts(it, currentUserId) }, "Failed to load read receipts")
     private val expensesFlow = guestStore?.expenses ?: crewListFlow({ requireNotNull(repository).observeExpenses(it, currentUserId) }, "Failed to load expenses")
 
     private val localPrefsFlow = combine(
@@ -675,12 +701,32 @@ class CrewPinViewModel(
         HangoutSlice(t, m, p, c)
     }
 
-    private val commFlow = combine(messagesFlow, expensesFlow, typingStatusesFlow, snackbarFlow, errorFlow) { msg, exp, typing, snack, err ->
-        CommSlice(msg, exp, typing, snack, err)
+    private val commFlow = combine(
+        messagesFlow,
+        expensesFlow,
+        typingStatusesFlow,
+        readReceiptsFlow,
+        snackbarFlow,
+        errorFlow
+    ) { args ->
+        @Suppress("UNCHECKED_CAST")
+        CommSlice(
+            messages = args[0] as List<CrewMessageEntity>,
+            expenses = args[1] as List<ExpenseEntity>,
+            typingStatuses = args[2] as List<TypingStatusDoc>,
+            readReceipts = args[3] as List<ReadReceiptDoc>,
+            snackbar = args[4] as String?,
+            error = args[5] as String?
+        )
     }
 
-    private val directoryFlow = combine(publicProfilesFlow, blockedByUidsFlow, _profileSetupCompletedOnce) { pubs, blockedBy, setupDone ->
-        DirectorySlice(pubs, blockedBy, setupDone)
+    private val directoryFlow = combine(
+        publicProfilesFlow,
+        blockedByUidsFlow,
+        _profileSetupCompletedOnce,
+        _isDeviceOnline
+    ) { pubs, blockedBy, setupDone, deviceOnline ->
+        DirectorySlice(pubs, blockedBy, setupDone, deviceOnline)
     }
 
     private val userEmail: String? = initialEmail
@@ -765,6 +811,7 @@ class CrewPinViewModel(
         CrewPinUiState(
             isLoading = meta.bootstrapping,
             isGuestMode = isGuestMode,
+            isDeviceOnline = dir.isDeviceOnline,
             currentUserId = currentUserId,
             currentUserEmail = userEmail ?: profile?.email?.takeIf { it.isNotBlank() },
             googlePhotoUrl = initialGooglePhotoUrl ?: profile?.photoUrl,
@@ -788,6 +835,7 @@ class CrewPinViewModel(
             countdowns = hangout.countdowns,
             chatMessages = comm.messages,
             typingStatuses = comm.typingStatuses,
+            readReceipts = comm.readReceipts,
             expenses = comm.expenses,
             snackbarMessage = comm.snackbar,
             errorMessage = comm.error
@@ -837,7 +885,8 @@ class CrewPinViewModel(
                     .distinctUntilChanged()
                     .collect { (username, _, _) ->
                         if (username.isNotBlank()) {
-                            syncPublicProfileSnapshot(isOnline = isAppForeground)
+                            syncPublicProfileSnapshot(isOnline = isAppForeground && isAppOnline)
+                            restartPresenceHeartbeat()
                         }
                     }
             }
@@ -1331,6 +1380,8 @@ class CrewPinViewModel(
             viewModelScope.launch {
                 repo.postChatMessage(crewId, s.myName, s.myEmoji, broadcastText, ChatKind.TEXT, statusRef)
             }
+            syncPublicProfileSnapshot(isOnline = isAppForeground && isAppOnline)
+            restartPresenceHeartbeat()
         }
         if (!silent) {
             snackbarFlow.value = "Status updated to ${status.label}"
@@ -1367,9 +1418,12 @@ class CrewPinViewModel(
         isAppForeground = foreground
         if (foreground) {
             restartSpotifySyncLoop()
+            restartPresenceHeartbeat()
         } else {
             spotifyPollJob?.cancel()
             spotifyPollJob = null
+            presenceHeartbeatJob?.cancel()
+            presenceHeartbeatJob = null
             clearTypingStatus()
         }
     }
@@ -2186,6 +2240,10 @@ class CrewPinViewModel(
         _youTubeAuthState.update { it.copy(isAuthorizing = true, errorMessage = null) }
     }
 
+    fun cancelYouTubeAuth() {
+        _youTubeAuthState.update { it.copy(isAuthorizing = false) }
+    }
+
     fun setYouTubeAuthError(message: String) {
         _youTubeAuthState.update {
             it.copy(isAuthorizing = false, isLoadingLibrary = false, errorMessage = message)
@@ -2193,14 +2251,27 @@ class CrewPinViewModel(
         snackbarFlow.value = message
     }
 
-    fun onYouTubeAuthorized(accessToken: String) {
+    fun onYouTubeAuthorized(accessToken: String, accountEmail: String? = null) {
         youTubeAccessToken = accessToken
+        val nextEmail = accountEmail?.trim()?.takeIf { it.isNotBlank() }
+        val switchingAccount = nextEmail != null &&
+            _youTubeAuthState.value.connectedAccountEmail.isNotBlank() &&
+            !_youTubeAuthState.value.connectedAccountEmail.equals(nextEmail, ignoreCase = true)
         _youTubeAuthState.update {
-            it.copy(
-                isConnected = true,
-                isAuthorizing = false,
-                errorMessage = null
-            )
+            if (switchingAccount) {
+                YouTubeAuthUiState(
+                    isConnected = true,
+                    isAuthorizing = false,
+                    connectedAccountEmail = nextEmail
+                )
+            } else {
+                it.copy(
+                    isConnected = true,
+                    isAuthorizing = false,
+                    connectedAccountEmail = nextEmail ?: it.connectedAccountEmail,
+                    errorMessage = null
+                )
+            }
         }
         refreshYouTubeLibrary(accessToken = accessToken, force = true)
     }
@@ -3545,9 +3616,16 @@ class CrewPinViewModel(
     // ---- Chat & Expenses ----
     fun setAppOnline(online: Boolean, context: Context) {
         isAppOnline = online
+        _isDeviceOnline.value = online
         if (!online) {
             wasPreviouslyOffline = true
+            presenceHeartbeatJob?.cancel()
+            presenceHeartbeatJob = null
             return
+        }
+        restartPresenceHeartbeat()
+        if (isAppForeground) {
+            syncPublicProfileSnapshot(isOnline = true)
         }
         if (wasPreviouslyOffline) {
             wasPreviouslyOffline = false
@@ -3933,6 +4011,22 @@ class CrewPinViewModel(
         }
     }
 
+    private var lastReceiptCrewId: String? = null
+    private var lastReceiptAtMs: Long = 0L
+
+    fun markChatReadReceipt(messageTimestampMs: Long) {
+        val repo = repository ?: return
+        val crewId = uiState.value.activeCrew?.id ?: return
+        if (messageTimestampMs <= 0L) return
+        if (lastReceiptCrewId == crewId && messageTimestampMs <= lastReceiptAtMs) return
+        lastReceiptCrewId = crewId
+        lastReceiptAtMs = messageTimestampMs
+        val displayName = uiState.value.settings.myName.ifBlank { "Member" }
+        viewModelScope.launch {
+            repo.setReadReceipt(crewId, displayName, messageTimestampMs)
+        }
+    }
+
     fun editChatMessage(id: String, newContent: String) {
         val clean = newContent.trim()
         if (clean.isBlank()) return
@@ -4283,11 +4377,32 @@ class CrewPinViewModel(
         }
     }
 
+    private fun restartPresenceHeartbeat() {
+        presenceHeartbeatJob?.cancel()
+        presenceHeartbeatJob = null
+        val repo = repository ?: return
+        if (!isAppForeground || !isAppOnline) return
+        presenceHeartbeatJob = viewModelScope.launch {
+            while (isActive && isAppForeground && isAppOnline) {
+                delay(60_000L)
+                val state = uiState.value
+                val profile = state.profile ?: continue
+                if (profile.username.isBlank()) continue
+                val effectiveOnline = state.settings.presenceStatus != PresenceStatus.OFFLINE
+                repo.updatePublicProfilePresenceHeartbeat(
+                    isOnline = effectiveOnline,
+                    statusText = if (effectiveOnline) "online now" else "offline"
+                )
+            }
+        }
+    }
+
     fun syncPublicProfileSnapshot(isOnline: Boolean = true) {
         val repo = repository ?: return
         val state = uiState.value
         val profile = state.profile ?: return
         if (profile.username.isBlank()) return
+        val effectiveOnline = isOnline && isAppOnline && state.settings.presenceStatus != PresenceStatus.OFFLINE
         val visiblePeers = state.crews.flatMap { it.memberUids }.filter { it != currentUserId }.distinct()
         val crewIds = state.crews.map { it.id }.distinct()
         val livePin = state.activeLiveOut
@@ -4298,8 +4413,8 @@ class CrewPinViewModel(
                 profile = profile,
                 visibleToUids = visiblePeers,
                 crewIds = crewIds,
-                isOnline = isOnline,
-                statusText = if (isOnline) "online now" else "offline",
+                isOnline = effectiveOnline,
+                statusText = if (effectiveOnline) "online now" else "offline",
                 streakCount = state.settings.streakCount.toLong(),
                 listeningTrack = activeTrack?.title,
                 listeningArtist = activeTrack?.artist,
@@ -4425,7 +4540,8 @@ class CrewPinViewModel(
     private data class DirectorySlice(
         val publicProfiles: List<PublicProfileDoc> = emptyList(),
         val blockedByUids: Set<String> = emptySet(),
-        val setupDone: Boolean = false
+        val setupDone: Boolean = false,
+        val isDeviceOnline: Boolean = true
     )
 
     private data class AppSettingsSlice(
@@ -4505,6 +4621,7 @@ class CrewPinViewModel(
         val messages: List<CrewMessageEntity>,
         val expenses: List<ExpenseEntity>,
         val typingStatuses: List<TypingStatusDoc>,
+        val readReceipts: List<ReadReceiptDoc>,
         val snackbar: String?,
         val error: String?
     )

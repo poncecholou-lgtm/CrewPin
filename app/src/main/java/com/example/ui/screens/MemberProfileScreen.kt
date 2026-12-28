@@ -65,6 +65,7 @@ import com.example.data.local.UserGender
 import com.example.data.local.canViewMemberGender
 import com.example.data.local.formatLastSeen
 import com.example.data.local.formatRelativeShort
+import com.example.data.local.isPresenceActuallyOnline
 import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
@@ -156,10 +157,30 @@ fun MemberProfileScreen(
         crew.ownerId == resolvedUid || resolvedUid in crew.adminUids || (isSelf && uiState.isCrewAdmin)
     }
 
-    val isOnline = if (isSelf) true else (publicDoc?.isOnline == true)
-    val lastSeenLabel = remember(isSelf, isOnline, publicDoc?.lastSeenAtMs) {
-        if (isSelf) "online now"
-        else formatLastSeen(isOnline, publicDoc?.lastSeenAtMs ?: 0L)
+    var nowPresenceMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(30_000L)
+            nowPresenceMs = System.currentTimeMillis()
+        }
+    }
+    val isOnline = if (isSelf) {
+        !uiState.isGuestMode &&
+            uiState.isDeviceOnline &&
+            uiState.settings.presenceStatus != com.example.data.prefs.PresenceStatus.OFFLINE
+    } else {
+        publicDoc != null && isPresenceActuallyOnline(
+            isOnline = publicDoc.isOnline,
+            lastSeenAtMs = publicDoc.lastSeenAtMs,
+            nowMs = nowPresenceMs
+        )
+    }
+    val lastSeenLabel = remember(isSelf, isOnline, publicDoc?.lastSeenAtMs, nowPresenceMs) {
+        if (isSelf) {
+            if (isOnline) "online now" else "offline"
+        } else {
+            formatLastSeen(isOnline, publicDoc?.lastSeenAtMs ?: 0L, nowPresenceMs)
+        }
     }
 
     val joinedMs = remember(isSelf, uiState.profile?.createdAt, publicDoc?.joinedAtMs) {

@@ -19,6 +19,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -165,6 +167,7 @@ private fun chatBackgroundTint(preset: Int): Color =
 fun CrewChatScreen(
     uiState: CrewPinUiState,
     viewModel: CrewPinViewModel,
+    onOpenMap: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -199,6 +202,7 @@ fun CrewChatScreen(
     val voicePositionSec by voicePlayer.positionSec.collectAsStateWithLifecycle()
     val voiceErrorUri by voicePlayer.errorUri.collectAsStateWithLifecycle()
     val voiceErrorMessage by voicePlayer.errorMessage.collectAsStateWithLifecycle()
+    val voicePlaybackSpeed by voicePlayer.playbackSpeed.collectAsStateWithLifecycle()
     val spotifyAuthState by viewModel.spotifyAuthState.collectAsStateWithLifecycle()
     val noteMusicPickerState by viewModel.noteMusicPickerState.collectAsStateWithLifecycle()
     val noteAudioState by viewModel.audioPlayerState.collectAsStateWithLifecycle()
@@ -224,6 +228,44 @@ fun CrewChatScreen(
     val pinnedMessages = uiState.pinnedMessages
     var pinnedBannerIndex by remember { mutableStateOf(0) }
     var nowTypingMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    var nowPresenceMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            nowPresenceMs = System.currentTimeMillis()
+        }
+    }
+    val livePresences = remember(
+        uiState.publicProfiles,
+        uiState.chatMessages,
+        uiState.friends,
+        uiState.crews,
+        uiState.activeCrew,
+        uiState.settings.myName,
+        uiState.settings.presenceStatus,
+        uiState.settings.noteBubble,
+        uiState.isDeviceOnline,
+        uiState.isGuestMode,
+        nowPresenceMs
+    ) {
+        uiState.memberPresencesAt(nowPresenceMs)
+    }
+    val onlineCount = remember(livePresences) {
+        livePresences.count { it.isActuallyOnline }
+    }
+
+    val latestVisibleMessageMs = shownMessages.lastOrNull()?.createdAtMs ?: 0L
+    LaunchedEffect(uiState.activeCrew?.id, latestVisibleMessageMs) {
+        if (latestVisibleMessageMs > 0L) {
+            viewModel.markChatReadReceipt(latestVisibleMessageMs)
+        }
+    }
+    val lastOwnMessageId = remember(shownMessages, uiState.currentUserId, uiState.settings.myName) {
+        shownMessages.lastOrNull { msg ->
+            msg.userId == uiState.currentUserId ||
+                (msg.userId.isBlank() && msg.senderName.equals(uiState.settings.myName, ignoreCase = true))
+        }?.id
+    }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { /* graceful: notifications stay off if denied */ }
@@ -450,8 +492,9 @@ fun CrewChatScreen(
             .onSuccess {
                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
             }
-            .onFailure {
-                Toast.makeText(context, "Could not start voice recording", Toast.LENGTH_SHORT).show()
+            .onFailure { err ->
+                val detail = err.localizedMessage?.takeIf { it.isNotBlank() } ?: "Microphone busy or unavailable."
+                Toast.makeText(context, "Could not start voice recording: $detail", Toast.LENGTH_LONG).show()
             }
     }
 
@@ -542,11 +585,15 @@ fun CrewChatScreen(
                                 }
                             }
                         }
+                        val onlineLabel = when {
+                            uiState.isGuestMode || !uiState.isDeviceOnline -> "offline"
+                            else -> "$onlineCount online"
+                        }
                         Text(
                             text = if (tokens.isSunny) {
-                                "${uiState.memberNames.size} online"
+                                onlineLabel
                             } else {
-                                "# general · ${uiState.memberNames.size} online"
+                                "# general · $onlineLabel"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = tokens.muted,
@@ -623,7 +670,7 @@ fun CrewChatScreen(
                 }
 
             ActiveStatusRowBar(
-                presences = uiState.memberPresences,
+                presences = livePresences,
                 myName = uiState.settings.myName,
                 onUpdateMyStatus = { showStatusDialog = true },
                 onReplyToFriendNote = { friendName, reply ->
@@ -948,7 +995,15 @@ fun CrewChatScreen(
                                         isVoiceActive = attachment != null && playingVoiceUri == attachment.uriString && isVoicePlaying,
                                         voiceProgress = if (attachment != null && playingVoiceUri == attachment.uriString) voiceProgress else 0f,
                                         voicePositionSec = if (attachment != null && playingVoiceUri == attachment.uriString) voicePositionSec else 0,
+                                        voicePlaybackSpeed = voicePlaybackSpeed,
                                         voiceErrorMessage = if (attachment != null && voiceErrorUri == attachment.uriString) voiceErrorMessage else null,
+                                        seenByNames = if (isMe && msg.id == lastOwnMessageId && msg.createdAtMs > 0L) {
+                                            uiState.readReceipts
+                                                .filter { it.userId != uiState.currentUserId && it.lastReadAtMs >= msg.createdAtMs }
+                                                .map { it.displayName.ifBlank { "Member" } }
+                                                .distinct()
+                                        } else emptyList(),
+                                        onOpenMap = onOpenMap,
                                         onReact = { emoji ->
                                             haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                             viewModel.toggleReaction(msg, emoji)
@@ -968,6 +1023,13 @@ fun CrewChatScreen(
                                         onVoiceToggle = { voiceAtt ->
                                             haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                             voicePlayer.toggle(context, voiceAtt.uriString, scope)
+                                        },
+                                        onVoiceSeek = { fraction ->
+                                            voicePlayer.seekTo(fraction)
+                                        },
+                                        onVoiceCycleSpeed = {
+                                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                            voicePlayer.cycleSpeed()
                                         }
                                     )
                             }
@@ -1165,8 +1227,8 @@ fun CrewChatScreen(
                                             label = "Voice Message",
                                             sourceUriString = saved.first,
                                             senderName = activeSender,
-                                            extensionHint = "m4a",
-                                            mimeTypeHint = "audio/mp4",
+                                            extensionHint = voiceRecorder.lastOutputExtension(),
+                                            mimeTypeHint = voiceRecorder.lastOutputMimeType(),
                                             durationSec = saved.second,
                                             replyToId = replyTarget?.id,
                                             replyToSender = replyTarget?.senderName,
@@ -2200,12 +2262,17 @@ private fun DiscordMessageRow(
     isVoiceActive: Boolean,
     voiceProgress: Float,
     voicePositionSec: Int,
+    voicePlaybackSpeed: Float = 1.0f,
     voiceErrorMessage: String?,
+    seenByNames: List<String> = emptyList(),
+    onOpenMap: () -> Unit = {},
     onReact: (String) -> Unit,
     onOpenFullEmojiPicker: () -> Unit,
     onImageClick: (String) -> Unit,
     onFileClick: (ChatAttachment) -> Unit,
-    onVoiceToggle: (ChatAttachment) -> Unit
+    onVoiceToggle: (ChatAttachment) -> Unit,
+    onVoiceSeek: (Float) -> Unit = {},
+    onVoiceCycleSpeed: () -> Unit = {}
 ) {
     val tokens = CrewTheme.tokens
     val isEvent = message.chatKind != ChatKind.TEXT
@@ -2235,29 +2302,91 @@ private fun DiscordMessageRow(
                 .testTag("chat_message_row_${message.id}"),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(
+            if (message.chatKind == ChatKind.COME_THROUGH) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (tokens.isSunny) tokens.card else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, eventAccent.copy(alpha = 0.35f)),
                     modifier = Modifier
-                        .width(2.dp)
-                        .height(22.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(eventAccent)
-                )
-                Text(
-                    text = message.content,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = tokens.muted,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = baseTimestamp,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = tokens.muted
-                )
+                        .fillMaxWidth()
+                        .testTag("chat_meetup_card_${message.id}")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(eventAccent.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CrewIcon(
+                                name = "nav-map",
+                                contentDescription = "Meetup",
+                                tint = eventAccent,
+                                size = 18.dp
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Meetup",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = eventAccent
+                            )
+                            Text(
+                                text = message.content,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.text,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        TextButton(
+                            onClick = onOpenMap,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("meetup_view_on_map_${message.id}")
+                        ) {
+                            Text(
+                                text = "Map",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = eventAccent
+                            )
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(2.dp)
+                            .height(22.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(eventAccent)
+                    )
+                    Text(
+                        text = message.content,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.muted,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = baseTimestamp,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.muted
+                    )
+                }
             }
             ChatReactionsRow(
                 messageId = message.id,
@@ -2514,27 +2643,39 @@ private fun DiscordMessageRow(
                                             trackColor = trackColor
                                         )
                                     } else {
-                                        LinearProgressIndicator(
-                                            progress = { if (isVoiceActive) voiceProgress else 0f },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(4.dp)
-                                                .clip(RoundedCornerShape(4.dp)),
-                                            color = barColor,
-                                            trackColor = trackColor
+                                        VoiceWaveformBar(
+                                            seed = message.id,
+                                            progress = if (isVoiceActive) voiceProgress else 0f,
+                                            activeColor = barColor,
+                                            inactiveColor = trackColor,
+                                            interactive = isVoiceActive,
+                                            onSeek = onVoiceSeek
                                         )
                                     }
-                                    Text(
-                                        text = when {
-                                            isVoiceLoading -> "Loading..."
-                                            isVoiceActive && attachment.durationSec > 0 ->
-                                                "${ChatMediaHelper.formatDuration(voicePositionSec)} / ${ChatMediaHelper.formatDuration(attachment.durationSec)}"
-                                            isVoiceActive -> ChatMediaHelper.formatDuration(voicePositionSec)
-                                            else -> ChatMediaHelper.formatDuration(attachment.durationSec)
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (isMe) tokens.bubbleSelfText.copy(alpha = 0.85f) else tokens.muted
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = when {
+                                                isVoiceLoading -> "Loading..."
+                                                isVoiceActive && attachment.durationSec > 0 ->
+                                                    "${ChatMediaHelper.formatDuration(voicePositionSec)} / ${ChatMediaHelper.formatDuration(attachment.durationSec)}"
+                                                isVoiceActive -> ChatMediaHelper.formatDuration(voicePositionSec)
+                                                else -> ChatMediaHelper.formatDuration(attachment.durationSec)
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isMe) tokens.bubbleSelfText.copy(alpha = 0.85f) else tokens.muted
+                                        )
+                                        VoiceSpeedChip(
+                                            speed = voicePlaybackSpeed,
+                                            tint = barColor,
+                                            bgColor = trackColor,
+                                            onClick = onVoiceCycleSpeed,
+                                            testTag = "voice_speed_${message.id}"
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -2579,6 +2720,21 @@ private fun DiscordMessageRow(
                     reactions = message.reactions,
                     onToggleReaction = onReact,
                     onOpenQuickBar = onToggleReactionPicker
+                )
+            }
+            if (isMe && seenByNames.isNotEmpty()) {
+                val seenLabel = when {
+                    seenByNames.size == 1 -> "Seen by ${seenByNames.first()}"
+                    seenByNames.size == 2 -> "Seen by ${seenByNames[0]} & ${seenByNames[1]}"
+                    else -> "Seen by ${seenByNames.first()} +${seenByNames.size - 1}"
+                }
+                Text(
+                    text = seenLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.muted,
+                    modifier = Modifier
+                        .padding(top = 2.dp, end = 4.dp)
+                        .testTag("chat_seen_by_${message.id}")
                 )
             }
         }
@@ -2845,27 +3001,39 @@ private fun DiscordMessageRow(
                                             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                                         )
                                     } else {
-                                        LinearProgressIndicator(
-                                            progress = { if (isVoiceActive) voiceProgress else 0f },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(4.dp)
-                                                .clip(RoundedCornerShape(4.dp)),
-                                            color = MaterialTheme.colorScheme.primary,
-                                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                                        VoiceWaveformBar(
+                                            seed = message.id,
+                                            progress = if (isVoiceActive) voiceProgress else 0f,
+                                            activeColor = MaterialTheme.colorScheme.primary,
+                                            inactiveColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                            interactive = isVoiceActive,
+                                            onSeek = onVoiceSeek
                                         )
                                     }
-                                    Text(
-                                        text = when {
-                                            isVoiceLoading -> "Loading..."
-                                            isVoiceActive && attachment.durationSec > 0 ->
-                                                "${ChatMediaHelper.formatDuration(voicePositionSec)} / ${ChatMediaHelper.formatDuration(attachment.durationSec)}"
-                                            isVoiceActive -> ChatMediaHelper.formatDuration(voicePositionSec)
-                                            else -> ChatMediaHelper.formatDuration(attachment.durationSec)
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = when {
+                                                isVoiceLoading -> "Loading..."
+                                                isVoiceActive && attachment.durationSec > 0 ->
+                                                    "${ChatMediaHelper.formatDuration(voicePositionSec)} / ${ChatMediaHelper.formatDuration(attachment.durationSec)}"
+                                                isVoiceActive -> ChatMediaHelper.formatDuration(voicePositionSec)
+                                                else -> ChatMediaHelper.formatDuration(attachment.durationSec)
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        VoiceSpeedChip(
+                                            speed = voicePlaybackSpeed,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            bgColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                            onClick = onVoiceCycleSpeed,
+                                            testTag = "voice_speed_${message.id}"
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -3301,3 +3469,87 @@ private fun MessageActionBottomSheet(
     }
 }
 
+@Composable
+private fun VoiceWaveformBar(
+    seed: String,
+    progress: Float,
+    activeColor: Color,
+    inactiveColor: Color,
+    interactive: Boolean,
+    onSeek: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bars = remember(seed) {
+        val count = 20
+        val base = seed.hashCode()
+        List(count) { idx ->
+            val v = kotlin.math.abs((base * 31 + idx * 97) % 100)
+            0.28f + (v / 100f) * 0.72f
+        }
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(26.dp)
+            .pointerInput(interactive) {
+                if (interactive) {
+                    detectTapGestures { offset ->
+                        if (size.width > 0) {
+                            onSeek((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
+                        }
+                    }
+                }
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        bars.forEachIndexed { idx, amp ->
+            val barFraction = (idx + 0.5f) / bars.size.toFloat()
+            val played = progress > 0f && barFraction <= progress
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height((amp * 22f).dp.coerceAtLeast(4.dp))
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (played) activeColor else inactiveColor)
+            )
+        }
+    }
+}
+
+@Composable
+private fun VoiceSpeedChip(
+    speed: Float,
+    tint: Color,
+    bgColor: Color,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val label = when (speed) {
+        1.5f -> "1.5x"
+        2.0f -> "2x"
+        else -> "1x"
+    }
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = bgColor
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = tint,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+            )
+        }
+    }
+}

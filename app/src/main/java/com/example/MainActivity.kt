@@ -337,8 +337,7 @@ class MainActivity : ComponentActivity() {
 
                         else -> {
                             CrewAuthScreen(
-                                onAuthSuccess = { isGuestMode = false },
-                                onContinueAsGuest = { isGuestMode = true }
+                                onAuthSuccess = { isGuestMode = false }
                             )
                         }
                     }
