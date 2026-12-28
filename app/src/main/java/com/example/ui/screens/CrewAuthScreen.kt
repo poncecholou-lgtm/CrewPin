@@ -503,7 +503,7 @@ fun CrewAuthScreen(
                 text = if (hasFirebase) {
                     "Requires internet for live crew sync & music streaming."
                 } else {
-                    "Local preview ready — internet needed for music & cloud sync."
+                    "Sign in with Google requires an active internet connection and Firebase setup."
                 },
                 fontSize = 11.sp,
                 lineHeight = 15.sp,

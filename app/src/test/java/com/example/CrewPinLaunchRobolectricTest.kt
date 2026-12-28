@@ -195,7 +195,7 @@ class CrewPinLaunchRobolectricTest {
 
         composeRule.onNodeWithTag("nav_crew").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("guest_sign_in_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("guest_sign_in_button").assertDoesNotExist()
         composeRule.onAllNodes(androidx.compose.ui.test.hasText("Maya"), useUnmergedTree = true)
             .onFirst()
             .performClick()

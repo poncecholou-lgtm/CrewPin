@@ -206,7 +206,6 @@ fun ProfileAvatarTrigger(
 fun ProfileAndSettingsOverlay(
     uiState: CrewPinUiState,
     viewModel: CrewPinViewModel,
-    onExitGuestMode: () -> Unit,
     onClose: () -> Unit
 ) {
     var showSettings by remember { mutableStateOf(false) }
@@ -236,8 +235,7 @@ fun ProfileAndSettingsOverlay(
                 onCloseAll = onClose,
                 onOpenEditProfile = { showEditProfile = true },
                 onOpenStatus = { showStatusDialog = true },
-                onOpenMusicLinks = { showMusicDialog = true },
-                onExitGuestMode = onExitGuestMode
+                onOpenMusicLinks = { showMusicDialog = true }
             )
         } else {
             ProfileHubDialog(
@@ -252,8 +250,7 @@ fun ProfileAndSettingsOverlay(
                 onLeaveCrew = {
                     viewModel.leaveActiveCrew()
                     onClose()
-                },
-                onExitGuestMode = onExitGuestMode
+                }
             )
         }
     }
@@ -297,18 +294,11 @@ fun ProfileAndSettingsOverlay(
             onSignOut = {
                 showEditProfile = false
                 onClose()
-                if (uiState.isGuestMode) {
-                    onExitGuestMode()
-                } else {
-                    signOut(editCredManager, editScope)
-                }
+                signOut(editCredManager, editScope)
             },
             onAccountDeleted = {
                 showEditProfile = false
                 onClose()
-                if (uiState.isGuestMode) {
-                    onExitGuestMode()
-                }
             },
             onBack = { showEditProfile = false }
         )
@@ -361,8 +351,7 @@ private fun ProfileHubDialog(
     onOpenStatus: () -> Unit,
     onOpenMusicLinks: () -> Unit,
     onOpenAdminControls: () -> Unit,
-    onLeaveCrew: () -> Unit,
-    onExitGuestMode: () -> Unit
+    onLeaveCrew: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -378,7 +367,6 @@ private fun ProfileHubDialog(
     val handleText = when {
         settings.myUsername.isNotBlank() -> "@${settings.myUsername}"
         !uiState.currentUserEmail.isNullOrBlank() -> "@" + uiState.currentUserEmail.substringBefore("@")
-        uiState.isGuestMode -> "@guest_preview"
         else -> "@crewpin_member"
     }
 
@@ -741,13 +729,12 @@ private fun ProfileHubDialog(
                                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                                         SettingsNavRow(
                                             icon = Icons.AutoMirrored.Filled.Logout,
-                                            title = if (uiState.isGuestMode) "Exit Guest Mode" else "Sign Out",
-                                            subtitle = if (uiState.isGuestMode) "Return to sign-in screen" else (uiState.currentUserEmail ?: ""),
+                                            title = "Sign Out",
+                                            subtitle = uiState.currentUserEmail ?: "",
                                             tint = MaterialTheme.colorScheme.error,
                                             onClick = {
                                                 onClose()
-                                                if (uiState.isGuestMode) onExitGuestMode()
-                                                else signOut(credentialManager, scope)
+                                                signOut(credentialManager, scope)
                                             }
                                         )
                                     }
@@ -801,8 +788,7 @@ private fun OrganizedSettingsDialog(
     onCloseAll: () -> Unit,
     onOpenEditProfile: () -> Unit,
     onOpenStatus: () -> Unit,
-    onOpenMusicLinks: () -> Unit,
-    onExitGuestMode: () -> Unit
+    onOpenMusicLinks: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1091,7 +1077,7 @@ private fun OrganizedSettingsDialog(
                         val showRegion = matches("region hits chart music country")
                         val showCache = matches("cache artwork refresh music")
                         val showRecap = matches("share recap export")
-                        val showLogout = matches("sign out logout exit guest account")
+                        val showLogout = matches("sign out logout account")
                         if (showRegion || showCache || showRecap || showLogout) {
                             item {
                                 SettingsSection(title = "Music & Data") {
@@ -1127,12 +1113,11 @@ private fun OrganizedSettingsDialog(
                                     if (showLogout) {
                                         SettingsNavRow(
                                             icon = Icons.AutoMirrored.Filled.Logout,
-                                            title = if (uiState.isGuestMode) "Exit Guest Mode" else "Sign Out",
+                                            title = "Sign Out",
                                             tint = MaterialTheme.colorScheme.error,
                                             onClick = {
                                                 onCloseAll()
-                                                if (uiState.isGuestMode) onExitGuestMode()
-                                                else signOut(credentialManager, scope)
+                                                signOut(credentialManager, scope)
                                             }
                                         )
                                     }

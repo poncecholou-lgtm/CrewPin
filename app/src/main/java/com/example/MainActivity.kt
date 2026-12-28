@@ -36,8 +36,6 @@ import com.example.data.firebase.authStateFlow
 import com.example.data.firebase.signOut
 import com.example.data.prefs.CrewPreferencesRepository
 import com.example.data.repository.CrewPinRepository
-import com.example.data.repository.GUEST_USER_ID
-import com.example.data.repository.GuestCrewPinStore
 import com.example.ui.CrewPinApp
 import com.example.ui.CrewPinViewModel
 import com.example.ui.components.EarlyDevNoticeDialog
@@ -181,12 +179,7 @@ class MainActivity : ComponentActivity() {
                     }
                     val currentUser by (firebaseAuth?.authStateFlow() ?: flowOf(null))
                         .collectAsStateWithLifecycle(initialValue = firebaseAuth?.currentUser)
-                    var isGuestMode by rememberSaveable { mutableStateOf(false) }
-
                     val user = currentUser
-                    LaunchedEffect(user?.uid) {
-                        if (user != null) isGuestMode = false
-                    }
 
                     val currentVersionCode = BuildConfig.VERSION_CODE
                     var showEarlyDevNotice by remember {
@@ -294,50 +287,9 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        isGuestMode -> {
-                            key(GUEST_USER_ID) {
-                                val guestViewModel: CrewPinViewModel = viewModel(
-                                    key = GUEST_USER_ID,
-                                    factory = viewModelFactory {
-                                        initializer {
-                                            val app = checkNotNull(this[APPLICATION_KEY])
-                                            val symbol = runCatching {
-                                                Currency.getInstance(Locale.getDefault()).symbol
-                                            }.getOrDefault("$")
-                                            CrewPinViewModel(
-                                                repository = null,
-                                                currentUserId = GUEST_USER_ID,
-                                                initialDisplayName = "Guest",
-                                                initialEmail = null,
-                                                guestStore = GuestCrewPinStore(symbol),
-                                                prefsRepo = CrewPreferencesRepository(app),
-                                                spotifyTokenVault = com.example.data.music.SpotifyTokenVault(app)
-                                            )
-                                        }
-                                    }
-                                )
-                                SideEffect {
-                                    activeCommitCallback.value = { next ->
-                                        guestViewModel.setIsSunny(next)
-                                    }
-                                }
-                                LaunchedEffect(pendingSpotifyCallbackUri) {
-                                    val uri = pendingSpotifyCallbackUri ?: return@LaunchedEffect
-                                    pendingSpotifyCallbackUri = null
-                                    guestViewModel.handleSpotifyAuthCallback(uri)
-                                }
-                                CrewPinApp(
-                                    viewModel = guestViewModel,
-                                    onExitGuestMode = { isGuestMode = false },
-                                    pendingOpenRoute = pendingOpenRoute,
-                                    onConsumeOpenRoute = { pendingOpenRoute = null }
-                                )
-                            }
-                        }
-
                         else -> {
                             CrewAuthScreen(
-                                onAuthSuccess = { isGuestMode = false }
+                                onAuthSuccess = { }
                             )
                         }
                     }

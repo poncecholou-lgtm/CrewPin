@@ -192,7 +192,7 @@ fun AccountProfileCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = uiState.currentUserEmail ?: if (uiState.isGuestMode) "Guest Preview Account" else "Signed in with Google",
+                        text = uiState.currentUserEmail ?: "Signed in with Google",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

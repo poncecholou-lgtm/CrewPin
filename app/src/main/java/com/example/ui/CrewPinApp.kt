@@ -164,7 +164,6 @@ fun crewNavTabDescriptors(): List<NavTabDescriptor> =
 @Composable
 fun CrewPinApp(
     viewModel: CrewPinViewModel,
-    onExitGuestMode: () -> Unit = {},
     pendingOpenRoute: String? = null,
     onConsumeOpenRoute: () -> Unit = {}
 ) {
@@ -653,7 +652,6 @@ fun CrewPinApp(
                             CrewScreen(
                                 uiState = uiState,
                                 viewModel = viewModel,
-                                onExitGuestMode = onExitGuestMode,
                                 onOpenVault = { goToTab(ROUTE_VAULT) }
                             )
                         }
@@ -667,7 +665,6 @@ fun CrewPinApp(
         ProfileAndSettingsOverlay(
             uiState = uiState,
             viewModel = viewModel,
-            onExitGuestMode = onExitGuestMode,
             onClose = { showProfileOverlay = false }
         )
     }
@@ -711,17 +708,10 @@ fun CrewPinApp(
             onDisconnectSpotify = { viewModel.disconnectSpotifyAuth() },
             onSignOut = {
                 showEditProfileDirect = false
-                if (uiState.isGuestMode) {
-                    onExitGuestMode()
-                } else {
-                    signOut(credentialManager, appScope)
-                }
+                signOut(credentialManager, appScope)
             },
             onAccountDeleted = {
                 showEditProfileDirect = false
-                if (uiState.isGuestMode) {
-                    onExitGuestMode()
-                }
             },
             onBack = { showEditProfileDirect = false }
         )

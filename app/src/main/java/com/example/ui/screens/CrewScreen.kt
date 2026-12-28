@@ -112,7 +112,6 @@ import java.util.Locale
 fun CrewScreen(
     uiState: CrewPinUiState,
     viewModel: CrewPinViewModel,
-    onExitGuestMode: () -> Unit = {},
     onOpenVault: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -385,49 +384,10 @@ fun CrewScreen(
                 }
             }
 
-            // Invite code box, Guest preview sign-in row, or Create/Join empty card
+            // Invite code box or Create/Join empty card
             item {
                 val cardShape = RoundedCornerShape(tokens.cardRadius)
-                if (uiState.isGuestMode) {
-                    Surface(
-                        shape = cardShape,
-                        color = if (tokens.isSunny) tokens.card else MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(
-                            1.dp,
-                            if (tokens.isSunny) tokens.borderSubtle else MaterialTheme.colorScheme.outlineVariant
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .crewCardShadow(cardShape, tokens)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Preview mode",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Local only until you sign in.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = onExitGuestMode,
-                                modifier = Modifier.testTag("guest_sign_in_button")
-                            ) {
-                                Text("Sign in to sync", maxLines = 1)
-                            }
-                        }
-                    }
-                } else if (activeCrew != null) {
+                if (activeCrew != null) {
                     Surface(
                         shape = cardShape,
                         color = if (tokens.isSunny) tokens.card else MaterialTheme.colorScheme.surfaceContainer,

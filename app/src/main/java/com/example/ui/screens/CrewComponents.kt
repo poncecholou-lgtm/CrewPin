@@ -237,7 +237,6 @@ fun CrewEmptyCard(
 
 @Composable
 fun LocalModeBanner(
-    isGuestMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -246,12 +245,7 @@ fun LocalModeBanner(
 
     val tokens = CrewTheme.tokens
     val badgeColor = if (isOnline) tokens.onlineDot else tokens.liveCoral
-    val statusText = if (isOnline) {
-        if (isGuestMode) "Synced · Preview mode"
-        else "Synced"
-    } else {
-        "Offline · Check connection"
-    }
+    val statusText = if (isOnline) "Synced" else "Offline · Check connection"
 
     Surface(
         modifier = modifier.fillMaxWidth(),

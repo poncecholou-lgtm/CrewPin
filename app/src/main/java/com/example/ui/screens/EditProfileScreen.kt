@@ -435,7 +435,7 @@ fun EditProfileFullScreen(
                             )
                         }
                         Text(
-                            text = if (uiState.isGuestMode) "Preview" else "Signed in",
+                            text = "Signed in",
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.onSurfaceVariant
                         )
