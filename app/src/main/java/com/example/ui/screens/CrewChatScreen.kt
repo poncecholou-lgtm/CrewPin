@@ -218,7 +218,9 @@ fun CrewChatScreen(
     }
 
     val listState = rememberLazyListState()
-    val shownMessages = uiState.visibleChatMessages
+    val shownMessages = remember(uiState.chatMessages) {
+        uiState.visibleChatMessages.distinctBy { it.id.ifBlank { "${it.createdAtMs}_${it.senderName}_${it.content.hashCode()}" } }
+    }
     val pinnedMessages = uiState.pinnedMessages
     var pinnedBannerIndex by remember { mutableStateOf(0) }
     var nowTypingMs by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -835,7 +837,10 @@ fun CrewChatScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(if (tokens.isSunny) 8.dp else 2.dp)
                 ) {
-                    itemsIndexed(shownMessages, key = { _, msg -> msg.id }) { index, msg ->
+                    itemsIndexed(
+                        items = shownMessages,
+                        key = { index, msg -> msg.id.ifBlank { "msg_${index}_${msg.createdAtMs}" } }
+                    ) { index, msg ->
                         val showDateDivider = index == 0 ||
                             !isSameCalendarDay(shownMessages[index - 1].createdAtMs, msg.createdAtMs)
                         val showFullDate = isAtLeastTwoWeeksAgo(msg.createdAtMs, nowMs)
@@ -969,7 +974,10 @@ fun CrewChatScreen(
                         }
                     }
 
-                    items(pendingMessages, key = { it.id }) { pendingMsg ->
+                    items(
+                        items = pendingMessages.distinctBy { it.id },
+                        key = { "pending_msg_${it.id}" }
+                    ) { pendingMsg ->
                         PendingChatMessageRow(
                             pending = pendingMsg,
                             senderEmoji = uiState.settings.myEmoji,
@@ -985,7 +993,10 @@ fun CrewChatScreen(
                         )
                     }
 
-                    items(pendingUploads, key = { it.id }) { pending ->
+                    items(
+                        items = pendingUploads.distinctBy { it.id },
+                        key = { "pending_upload_${it.id}" }
+                    ) { pending ->
                         PendingChatUploadRow(
                             pending = pending,
                             senderEmoji = uiState.settings.myEmoji,
@@ -1609,7 +1620,7 @@ private fun CrewSwitcherBottomSheet(
                 val initials = name.trim().split(" ")
                     .filter { it.isNotBlank() }
                     .take(2)
-                    .joinToString("") { it.first().uppercase() }
+                    .joinToString("") { it.firstOrNull()?.uppercase().orEmpty() }
                     .ifBlank { "C" }
                 Surface(
                     onClick = { if (crews.isNotEmpty()) onSelectCrew(id) else onDismiss() },
@@ -1987,7 +1998,7 @@ private fun CrewServerRail(
                 name.trim().split(" ")
                     .filter { it.isNotBlank() }
                     .take(2)
-                    .joinToString("") { it.first().uppercase() }
+                    .joinToString("") { it.firstOrNull()?.uppercase().orEmpty() }
                     .ifBlank { "C" }
             }
             Box(

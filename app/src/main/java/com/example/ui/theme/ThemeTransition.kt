@@ -5,7 +5,6 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -44,22 +43,13 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -69,15 +59,11 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.hypot
-import kotlin.math.max
 
-private val RippleEasing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
 private val IconBounceEasing = CubicBezierEasing(0.34f, 1.56f, 0.64f, 1f)
 
 @Stable
@@ -114,14 +100,13 @@ fun ThemeTransitionHost(
     content: @Composable (activeIsSunny: Boolean) -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val graphicsLayer = rememberGraphicsLayer()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val isLowEnd = remember(context) {
+        com.example.CrewPinApplication.detectLowEndDevice(context)
+    }
 
     var displayIsSunny by remember { mutableStateOf(isSunny) }
     var isTransitioning by remember { mutableStateOf(false) }
-    var oldSnapshot by remember { mutableStateOf<ImageBitmap?>(null) }
-    var revealOrigin by remember { mutableStateOf(Offset.Unspecified) }
-    var useFadeForCurrent by remember { mutableStateOf(false) }
-    var hostSize by remember { mutableStateOf(IntSize.Zero) }
     var hostPositionInRoot by remember { mutableStateOf(Offset.Zero) }
     val progress = remember { Animatable(1f) }
 
@@ -132,61 +117,30 @@ fun ThemeTransitionHost(
         }
     }
 
-    val startTransition: (Boolean, Offset?) -> Unit = { targetIsSunny, originInRoot ->
+    val startTransition: (Boolean, Offset?) -> Unit = { targetIsSunny, _ ->
         if (!isTransitioning && targetIsSunny != displayIsSunny) {
             val mode = ThemeTransitionMode.fromStorageKey(transitionMode)
-            if (mode == ThemeTransitionMode.OFF) {
+            if (mode == ThemeTransitionMode.OFF || isLowEnd) {
                 displayIsSunny = targetIsSunny
                 onCommitTheme(targetIsSunny)
             } else {
-            isTransitioning = true
-            val resolvedFade = reduceMotion || mode == ThemeTransitionMode.FADE
-            useFadeForCurrent = resolvedFade
-
-            val localOrigin = if (originInRoot != null && originInRoot != Offset.Unspecified) {
-                Offset(
-                    x = (originInRoot.x - hostPositionInRoot.x).coerceIn(0f, hostSize.width.toFloat().coerceAtLeast(1f)),
-                    y = (originInRoot.y - hostPositionInRoot.y).coerceIn(0f, hostSize.height.toFloat().coerceAtLeast(1f))
-                )
-            } else {
-                Offset(hostSize.width / 2f, (70f * 2.5f).coerceAtMost(hostSize.height / 2f))
-            }
-            revealOrigin = localOrigin
-
-            scope.launch {
-                val captured = runCatching {
-                    if (hostSize.width > 0 && hostSize.height > 0) {
-                        graphicsLayer.toImageBitmap()
-                    } else null
-                }.getOrNull()
-
-                if (captured != null) {
-                    oldSnapshot = captured
-                    progress.snapTo(0f)
-                    displayIsSunny = targetIsSunny
-
-                    val durationMs = when {
-                        reduceMotion -> 120
-                        resolvedFade -> 260
-                        else -> 520
-                    }
-                    progress.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(
-                            durationMillis = durationMs,
-                            easing = if (resolvedFade) CubicBezierEasing(0.2f, 0f, 0f, 1f) else RippleEasing
+                isTransitioning = true
+                scope.launch {
+                    try {
+                        progress.snapTo(0f)
+                        displayIsSunny = targetIsSunny
+                        progress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(
+                                durationMillis = if (reduceMotion) 120 else 220,
+                                easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+                            )
                         )
-                    )
-                    oldSnapshot = null
-                    isTransitioning = false
-                    onCommitTheme(targetIsSunny)
-                } else {
-                    // Fallback when snapshot isn't available (e.g., initial layout)
-                    displayIsSunny = targetIsSunny
-                    isTransitioning = false
-                    onCommitTheme(targetIsSunny)
+                    } finally {
+                        isTransitioning = false
+                        onCommitTheme(targetIsSunny)
+                    }
                 }
-            }
             }
         }
     }
@@ -207,50 +161,12 @@ fun ThemeTransitionHost(
                 .onGloballyPositioned { coords ->
                     hostPositionInRoot = coords.positionInRoot()
                 }
-                .onSizeChanged { hostSize = it }
         ) {
-            // Keep the outgoing theme snapshot visible underneath until the new theme covers it
-            val snap = oldSnapshot
-            if (isTransitioning && snap != null) {
-                Image(
-                    bitmap = snap,
-                    contentDescription = null,
-                    contentScale = ContentScale.FillBounds,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-
-            // Live new theme layer, revealed via expanding circle or cross-fade
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        if (isTransitioning && useFadeForCurrent) {
-                            alpha = progress.value
-                        } else {
-                            alpha = 1f
-                        }
-                    }
-                    .drawWithContent {
-                        if (isTransitioning && !useFadeForCurrent && snap != null) {
-                            val w = size.width
-                            val h = size.height
-                            val cx = if (revealOrigin != Offset.Unspecified) revealOrigin.x else w / 2f
-                            val cy = if (revealOrigin != Offset.Unspecified) revealOrigin.y else h / 2f
-                            val maxRadius = hypot(max(cx, w - cx).toDouble(), max(cy, h - cy).toDouble()).toFloat()
-                            val currentRadius = (maxRadius * progress.value).coerceAtLeast(0.5f)
-                            val revealPath = Path().apply {
-                                addOval(Rect(cx - currentRadius, cy - currentRadius, cx + currentRadius, cy + currentRadius))
-                            }
-                            clipPath(revealPath) {
-                                this@drawWithContent.drawContent()
-                            }
-                        } else {
-                            graphicsLayer.record {
-                                this@drawWithContent.drawContent()
-                            }
-                            drawLayer(graphicsLayer)
-                        }
+                        alpha = if (isTransitioning) progress.value else 1f
                     }
             ) {
                 CrewPinTheme(isSunny = displayIsSunny) {

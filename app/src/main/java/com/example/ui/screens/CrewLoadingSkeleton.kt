@@ -64,22 +64,25 @@ fun CrewLoadingSkeleton(modifier: Modifier = Modifier) {
             ) == 0f
         }.getOrDefault(false)
     }
-    val shimmerWidth = with(LocalDensity.current) { 420.dp.toPx() }
-    val transition = rememberInfiniteTransition(label = "crew_loading_shimmer")
-    val shimmerPos by transition.animateFloat(
-        initialValue = -1f,
-        targetValue = 2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "crew_loading_shimmer_pos"
-    )
+    val isLowEnd = remember(context) {
+        com.example.CrewPinApplication.detectLowEndDevice(context)
+    }
     val base = tokens.border
     val highlight = tokens.cardAlt
-    val brush: Brush = if (reduceMotion) {
+    val brush: Brush = if (reduceMotion || isLowEnd) {
         SolidColor(base)
     } else {
+        val shimmerWidth = with(LocalDensity.current) { 420.dp.toPx() }
+        val transition = rememberInfiniteTransition(label = "crew_loading_shimmer")
+        val shimmerPos by transition.animateFloat(
+            initialValue = -1f,
+            targetValue = 2f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "crew_loading_shimmer_pos"
+        )
         Brush.linearGradient(
             colors = listOf(base, highlight, base),
             start = Offset(shimmerPos * shimmerWidth, 0f),

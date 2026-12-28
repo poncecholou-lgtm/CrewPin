@@ -221,6 +221,8 @@ internal fun preloadNearbyTiles(
     zoomLevel: Int
 ) {
     runCatching {
+        val onlineSource = mapView.tileProvider.tileSource as? OnlineTileSourceBase ?: return
+        if (!onlineSource.tileSourcePolicy.acceptsBulkDownload()) return
         val safeZoom = zoomLevel.coerceIn(13, 16)
         val delta = when (safeZoom) {
             13 -> 0.028
@@ -236,7 +238,7 @@ internal fun preloadNearbyTiles(
         )
         val cacheManager = CacheManager(mapView)
         cacheManager.downloadAreaAsyncNoUI(
-            mapView.context,
+            mapView.context.applicationContext,
             box,
             safeZoom,
             safeZoom,
@@ -408,7 +410,25 @@ internal fun createCrewAvatarPinDrawable(
     val innerRadius = radius - (if (isSelected) 3.5f else 2.8f) * density
     if (photoBitmap != null && !photoBitmap.isRecycled) {
         val circular = clipCircularBitmap(photoBitmap, (innerRadius * 2).toInt().coerceAtLeast(16))
-        canvas.drawBitmap(circular, cx - innerRadius, cy - innerRadius, Paint(Paint.ANTI_ALIAS_FLAG))
+        if (circular != null) {
+            canvas.drawBitmap(circular, cx - innerRadius, cy - innerRadius, Paint(Paint.ANTI_ALIAS_FLAG))
+        } else {
+            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = accentColor.toArgb()
+                style = Paint.Style.FILL
+            }
+            canvas.drawCircle(cx, cy, innerRadius, fillPaint)
+            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.WHITE
+                textAlign = Paint.Align.CENTER
+                textSize = (if (isSelected) 13.5f else 11.5f) * density
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            val textBounds = Rect()
+            val label = initials.take(2).ifBlank { "CR" }
+            textPaint.getTextBounds(label, 0, label.length, textBounds)
+            canvas.drawText(label, cx, cy - textBounds.exactCenterY(), textPaint)
+        }
     } else {
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = accentColor.toArgb()
@@ -562,15 +582,23 @@ internal fun createDroppedPinDrawable(
     return BitmapDrawable(context.resources, bitmap)
 }
 
-private fun clipCircularBitmap(source: Bitmap, targetPx: Int): Bitmap {
-    val scaled = Bitmap.createScaledBitmap(source, targetPx, targetPx, true)
-    val out = Bitmap.createBitmap(targetPx, targetPx, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(out)
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    val rect = Rect(0, 0, targetPx, targetPx)
-    canvas.drawARGB(0, 0, 0, 0)
-    canvas.drawCircle(targetPx / 2f, targetPx / 2f, targetPx / 2f, paint)
-    paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
-    canvas.drawBitmap(scaled, rect, rect, paint)
-    return out
+private fun clipCircularBitmap(source: Bitmap, targetPx: Int): Bitmap? {
+    if (source.isRecycled || targetPx <= 0) return null
+    return runCatching {
+        val softwareSource = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && source.config == Bitmap.Config.HARDWARE) {
+            source.copy(Bitmap.Config.ARGB_8888, false) ?: return@runCatching null
+        } else {
+            source
+        }
+        val scaled = Bitmap.createScaledBitmap(softwareSource, targetPx, targetPx, true)
+        val out = Bitmap.createBitmap(targetPx, targetPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rect = Rect(0, 0, targetPx, targetPx)
+        canvas.drawARGB(0, 0, 0, 0)
+        canvas.drawCircle(targetPx / 2f, targetPx / 2f, targetPx / 2f, paint)
+        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+        canvas.drawBitmap(scaled, rect, rect, paint)
+        out
+    }.getOrNull()
 }

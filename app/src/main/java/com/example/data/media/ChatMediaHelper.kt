@@ -230,8 +230,9 @@ object ChatMediaHelper {
 
     fun toShareableUri(context: Context, uriString: String): Uri? = runCatching {
         val parsed = Uri.parse(uriString)
-        if (parsed.scheme == "file" && parsed.path != null) {
-            val file = File(parsed.path!!)
+        val filePath = parsed.path
+        if (parsed.scheme == "file" && filePath != null) {
+            val file = File(filePath)
             if (file.exists()) FileProvider.getUriForFile(context, authority(context), file) else null
         } else {
             parsed
@@ -500,7 +501,8 @@ class VoiceMessagePlayer {
                     mp.setDataSource(cleanUri)
                 }
                 else -> {
-                    mp.setDataSource(context.applicationContext, parsed!!)
+                    val safeUri = parsed ?: throw IllegalArgumentException("Invalid audio URI")
+                    mp.setDataSource(context.applicationContext, safeUri)
                 }
             }
             mp.prepareAsync()

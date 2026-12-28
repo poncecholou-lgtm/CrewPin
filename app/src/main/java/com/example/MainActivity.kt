@@ -214,11 +214,15 @@ class MainActivity : ComponentActivity() {
                                     factory = viewModelFactory {
                                         initializer {
                                             val app = checkNotNull(this[APPLICATION_KEY])
-                                            val db = FirebaseFirestore.getInstance(
-                                                app.getString(R.string.firestore_database_id)
-                                            )
+                                            val sharedRepo = (app as? CrewPinApplication)?.repository
+                                                ?: runCatching {
+                                                    val db = FirebaseFirestore.getInstance(
+                                                        app.getString(R.string.firestore_database_id)
+                                                    )
+                                                    CrewPinRepository(db)
+                                                }.getOrNull()
                                             CrewPinViewModel(
-                                                repository = CrewPinRepository(db),
+                                                repository = sharedRepo,
                                                 currentUserId = user.uid,
                                                 initialDisplayName = user.displayName ?: "You",
                                                 initialEmail = user.email,

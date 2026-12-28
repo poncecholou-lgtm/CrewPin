@@ -60,6 +60,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -520,10 +521,23 @@ class CrewPinViewModel(
     private var spotifyPollJob: Job? = null
 
     private var appContext: Context? = null
-    private val seenMessageIds = mutableSetOf<String>()
+    private val seenMessageIds = LinkedHashSet<String>()
     private var messagesNotifSeeded = false
-    private val seenPingIds = mutableSetOf<String>()
+    private val seenPingIds = LinkedHashSet<String>()
     private var pingsNotifSeeded = false
+
+    private fun recordSeenId(set: LinkedHashSet<String>, id: String, maxSize: Int = 500): Boolean {
+        if (id.isBlank()) return false
+        val added = set.add(id)
+        if (added && set.size > maxSize) {
+            val it = set.iterator()
+            if (it.hasNext()) {
+                it.next()
+                it.remove()
+            }
+        }
+        return added
+    }
     private var lastNotifCrewId: String? = null
     private var lastTypingWriteMs: Long = 0L
     private var lastTypingCrewId: String? = null
@@ -551,7 +565,7 @@ class CrewPinViewModel(
         }
 
     private val profileFlow: Flow<UserProfileDoc?> =
-        guestStore?.profile
+        (guestStore?.profile
             ?: requireNotNull(repository).observeUserProfile(currentUserId)
                 .catch { error ->
                     val firestoreError = unwrapFirestoreError(error)
@@ -559,21 +573,30 @@ class CrewPinViewModel(
                     val root = firestoreError ?: error
                     errorFlow.value = root.message ?: "Failed to load profile"
                     emit(null)
-                }
+                })
+            .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), replay = 1)
 
     private val crewsFlow: Flow<List<CrewDoc>> =
-        guestStore?.crews
+        (guestStore?.crews
             ?: requireNotNull(repository).observeMyCrews(currentUserId)
-                .catchFirestore("Failed to load crews")
+                .catchFirestore("Failed to load crews"))
+            .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), replay = 1)
 
     private val publicProfilesFlow: Flow<List<PublicProfileDoc>> =
-        guestStore?.publicProfiles
+        (guestStore?.publicProfiles
             ?: requireNotNull(repository).observeCrewPublicProfiles(currentUserId)
-                .catchFirestore("Failed to load profiles")
+                .catchFirestore("Failed to load profiles"))
+            .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), replay = 1)
 
     private val blockedByUidsFlow: Flow<Set<String>> =
-        if (guestStore != null) flowOf(emptySet())
+        (if (guestStore != null) flowOf(emptySet())
         else requireNotNull(repository).observeBlockedByUids(currentUserId)
+            .catch { error ->
+                val firestoreError = unwrapFirestoreError(error)
+                if (firestoreError == null && error is CancellationException) throw error
+                emit(emptySet())
+            })
+            .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), replay = 1)
 
     private val activeCrewFlow: Flow<CrewDoc?> = combine(
         profileFlow,
@@ -583,16 +606,21 @@ class CrewPinViewModel(
         crews.firstOrNull { it.id == selectedId }
             ?: crews.firstOrNull { it.id == profile?.activeCrewId }
             ?: crews.firstOrNull()
-    }
+    }.distinctUntilChanged { old, new -> old?.id == new?.id && old?.memberUids == new?.memberUids && old?.name == new?.name && old?.adminUids == new?.adminUids }
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), replay = 1)
 
     private fun <T> crewListFlow(loader: (String) -> Flow<List<T>>, label: String): Flow<List<T>> =
-        activeCrewFlow.flatMapLatest { crew ->
-            if (crew == null) flowOf(emptyList())
-            else loader(crew.id).catchFirestore(label)
-        }
+        activeCrewFlow
+            .map { it?.id }
+            .distinctUntilChanged()
+            .flatMapLatest { crewId ->
+                if (crewId == null) flowOf(emptyList())
+                else loader(crewId).catchFirestore(label)
+            }
 
     private val friendsFlow = guestStore?.friends ?: crewListFlow({ requireNotNull(repository).observeFriends(it, currentUserId) }, "Failed to load crew")
-    private val pingsFlow = guestStore?.pings ?: crewListFlow({ requireNotNull(repository).observePings(it, currentUserId) }, "Failed to load map pins")
+    private val pingsFlow = (guestStore?.pings ?: crewListFlow({ requireNotNull(repository).observePings(it, currentUserId) }, "Failed to load map pins"))
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), replay = 1)
     private val spotsFlow = guestStore?.spots ?: crewListFlow({ requireNotNull(repository).observeSpots(it, currentUserId) }, "Failed to load spots")
     private val memoriesFlow = guestStore?.memories ?: crewListFlow({ requireNotNull(repository).observeMemories(it, currentUserId) }, "Failed to load memories")
     private val quotesFlow = guestStore?.quotes ?: crewListFlow({ requireNotNull(repository).observeQuotes(it, currentUserId) }, "Failed to load quotes")
@@ -602,7 +630,8 @@ class CrewPinViewModel(
     private val moviesFlow = guestStore?.movies ?: crewListFlow({ requireNotNull(repository).observeMovies(it, currentUserId) }, "Failed to load movies")
     private val pollsFlow = guestStore?.polls ?: crewListFlow({ requireNotNull(repository).observePolls(it, currentUserId) }, "Failed to load polls")
     private val countdownsFlow = guestStore?.countdowns ?: crewListFlow({ requireNotNull(repository).observeCountdowns(it, currentUserId) }, "Failed to load countdowns")
-    private val messagesFlow = guestStore?.messages ?: crewListFlow({ requireNotNull(repository).observeMessages(it, currentUserId) }, "Failed to load chat")
+    private val messagesFlow = (guestStore?.messages ?: crewListFlow({ requireNotNull(repository).observeMessages(it, currentUserId) }, "Failed to load chat"))
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), replay = 1)
     private val typingStatusesFlow = guestStore?.typingStatuses ?: crewListFlow({ requireNotNull(repository).observeTypingStatuses(it, currentUserId) }, "Failed to load typing")
     private val expensesFlow = guestStore?.expenses ?: crewListFlow({ requireNotNull(repository).observeExpenses(it, currentUserId) }, "Failed to load expenses")
 
@@ -830,19 +859,19 @@ class CrewPinViewModel(
                 val currentCrewId = state.activeCrew?.id
                 if (currentCrewId == null) return@collect
                 if (!messagesNotifSeeded) {
-                    seenMessageIds.addAll(list.map { it.id })
+                    list.takeLast(500).forEach { recordSeenId(seenMessageIds, it.id) }
                     messagesNotifSeeded = true
                     return@collect
                 }
                 val ctx = appContext ?: run {
-                    seenMessageIds.addAll(list.map { it.id })
+                    list.takeLast(500).forEach { recordSeenId(seenMessageIds, it.id) }
                     return@collect
                 }
                 val myMuted = state.myMutedUids
                 val crewMuted = state.isActiveCrewMuted
                 val suppressInChat = isAppForeground && activeRoute == "crew_chat"
                 list.forEach { msg ->
-                    if (seenMessageIds.add(msg.id)) {
+                    if (recordSeenId(seenMessageIds, msg.id)) {
                         val isRealChat = !msg.refLabel.startsWith("STATUS:") && !msg.refLabel.startsWith("NOTE:")
                         val isFromOther = msg.userId.isNotBlank() && msg.userId != currentUserId
                         val isAllowed = msg.userId !in myMuted && !state.isHiddenMember(msg.userId)
@@ -868,19 +897,19 @@ class CrewPinViewModel(
                 val currentCrewId = state.activeCrew?.id
                 if (currentCrewId == null) return@collect
                 if (!pingsNotifSeeded) {
-                    seenPingIds.addAll(list.map { it.id })
+                    list.takeLast(500).forEach { recordSeenId(seenPingIds, it.id) }
                     pingsNotifSeeded = true
                     return@collect
                 }
                 val ctx = appContext ?: run {
-                    seenPingIds.addAll(list.map { it.id })
+                    list.takeLast(500).forEach { recordSeenId(seenPingIds, it.id) }
                     return@collect
                 }
                 val myMuted = state.myMutedUids
                 val crewMuted = state.isActiveCrewMuted
                 val suppressInMap = isAppForeground && activeRoute == "crew_map"
                 list.forEach { ping ->
-                    if (seenPingIds.add(ping.id)) {
+                    if (recordSeenId(seenPingIds, ping.id)) {
                         val isFromOther = ping.userId.isNotBlank() && ping.userId != currentUserId
                         val isAllowed = ping.userId !in myMuted && !state.isHiddenMember(ping.userId)
                         if (isFromOther && isAllowed && !crewMuted && !suppressInMap && !isAppForeground) {

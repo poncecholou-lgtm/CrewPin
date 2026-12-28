@@ -130,7 +130,7 @@ fun EarlyDevNoticeDialog(
                     ) {
                         NoticeBulletRow(
                             icon = Icons.Outlined.AutoAwesome,
-                            text = "One-tap crew invite links, live synced member presence, faster crew onboarding, and unified card polish across tabs."
+                            text = "Fixed the Map tab crash, improved stability and speed for low-RAM phones, plus Crew Arcade mini-games and refreshed Vault sheets."
                         )
                         NoticeBulletRow(
                             icon = Icons.Outlined.Info,

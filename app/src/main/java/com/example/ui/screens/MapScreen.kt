@@ -347,8 +347,10 @@ fun MapScreen(
     }
     val anchorGeoPoint = remember(filteredPins, userGeoPoint) {
         val firstRealPin = filteredPins.firstOrNull { it.lat != null && it.lng != null }
+        val firstLat = firstRealPin?.lat
+        val firstLng = firstRealPin?.lng
         when {
-            firstRealPin != null -> GeoPoint(firstRealPin.lat!!, firstRealPin.lng!!)
+            firstLat != null && firstLng != null -> GeoPoint(firstLat, firstLng)
             userGeoPoint != null -> userGeoPoint
             else -> GeoPoint(14.5995, 120.9842)
         }
@@ -1338,7 +1340,7 @@ private fun InteractiveCrewMap(
         Configuration.getInstance().apply {
             osmdroidBasePath = osmdroidBase
             osmdroidTileCache = osmdroidTiles
-            userAgentValue = "CrewPin/0.4.0 (android; ${context.packageName})"
+            userAgentValue = "CrewPin/0.4.1 (android; ${context.packageName})"
             tileFileSystemCacheMaxBytes = 64L * 1024L * 1024L
             tileFileSystemCacheTrimBytes = 48L * 1024L * 1024L
         }
@@ -1380,7 +1382,8 @@ private fun InteractiveCrewMap(
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             minZoomLevel = 3.0
             maxZoomLevel = 20.0
-            tileProvider.ensureCapacity(36)
+            val isLowEndMap = com.example.CrewPinApplication.detectLowEndDevice(context)
+            tileProvider.ensureCapacity(if (isLowEndMap) 18 else 30)
             overlayManager.tilesOverlay.apply {
                 setColorFilter(
                     if (isDark) CrewMapTileSources.buildMidnightTileColorFilter()
@@ -1441,9 +1444,11 @@ private fun InteractiveCrewMap(
         mapView.invalidate()
     }
 
-    // Politely preload nearby tiles around the active anchor point into cacheDir
+    // Politely preload nearby tiles around the active anchor point into cacheDir (skip on low-RAM devices)
     LaunchedEffect(anchorPoint.latitude, anchorPoint.longitude, isDark, mapView) {
-        preloadNearbyTiles(mapView, anchorPoint, mapView.zoomLevelDouble.roundToInt())
+        if (!com.example.CrewPinApplication.detectLowEndDevice(context)) {
+            preloadNearbyTiles(mapView, anchorPoint, mapView.zoomLevelDouble.roundToInt())
+        }
     }
 
     LaunchedEffect(recenterSignal) {

@@ -2033,8 +2033,9 @@ fun UploadSongDialog(
             val canUploadLink = imported != null
             Button(
                 onClick = {
-                    if (canUploadFile) {
-                        onUploadAudioFile(titleInput, artistInput, pickedFileUri!!, mood, addedBy)
+                    val uri = pickedFileUri
+                    if (canUploadFile && uri != null) {
+                        onUploadAudioFile(titleInput, artistInput, uri, mood, addedBy)
                     } else if (imported != null) {
                         val finalTitle = titleInput.trim().ifBlank { imported.title }
                         val finalArtist = artistInput.trim().ifBlank { imported.artist }

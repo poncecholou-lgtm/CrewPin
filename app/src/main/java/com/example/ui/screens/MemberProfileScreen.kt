@@ -98,7 +98,7 @@ fun MemberProfileScreen(
     val resolvedUid = if (isSelf) uiState.currentUserId else publicDoc?.userId?.ifBlank { target.userId } ?: target.userId
     val displayName = when {
         isSelf -> uiState.settings.myName
-        !publicDoc?.displayName.isNullOrBlank() -> publicDoc!!.displayName
+        !publicDoc?.displayName.isNullOrBlank() -> publicDoc.displayName
         else -> target.fallbackName.ifBlank { "Member" }
     }
     val username = when {
