@@ -1,6 +1,8 @@
 package com.example
 
+import android.app.ActivityManager
 import android.app.Application
+import android.content.Context
 import android.os.Build
 import coil.ImageLoader
 import coil.ImageLoaderFactory
@@ -43,12 +45,8 @@ class CrewPinApplication : Application(), ImageLoaderFactory {
             }
             .build()
 
-        val memory = android.app.ActivityManager.MemoryInfo()
-        val activityManager = getSystemService(android.app.ActivityManager::class.java)
-        activityManager?.getMemoryInfo(memory)
         // Phones with about 3 GB of RAM or less
-        val lowEnd = activityManager?.isLowRamDevice == true ||
-            memory.totalMem in 1L..3_500_000_000L
+        val lowEnd = detectLowEndDevice(this)
 
         return ImageLoader.Builder(this)
             .allowRgb565(lowEnd)
@@ -73,5 +71,18 @@ class CrewPinApplication : Application(), ImageLoaderFactory {
             }
             .crossfade(!lowEnd)
             .build()
+    }
+
+    companion object {
+        fun detectLowEndDevice(context: Context): Boolean {
+            return runCatching {
+                val am = context.getSystemService(ActivityManager::class.java) ?: return@runCatching false
+                val memory = ActivityManager.MemoryInfo()
+                am.getMemoryInfo(memory)
+                am.isLowRamDevice ||
+                    am.memoryClass <= 192 ||
+                    memory.totalMem in 1L..3_500_000_000L
+            }.getOrDefault(false)
+        }
     }
 }
