@@ -146,6 +146,7 @@ data class CrewThemeTokens(
     val previewAvatarPurple: Color,
     val statusWarning: Color,
     val onAmberDark: Color,
+    val starYellow: Color = Color(0xFFFFC83D),
     val chillStationSwatches: List<Color>,
     val chatBgPresets: List<Color>
 ) {
@@ -275,6 +276,7 @@ val SunnyTokens = CrewThemeTokens(
     previewAvatarPurple = Color(0xFFEFC9F7),
     statusWarning = Color(0xFF7A5200),
     onAmberDark = Color(0xFF231600),
+    starYellow = Color(0xFFFFC83D),
     chillStationSwatches = listOf(
         Color(0xFFEDE7FF),
         Color(0xFFFFDCEA),
@@ -373,6 +375,7 @@ val MidnightTokens = CrewThemeTokens(
     previewAvatarPurple = Color(0xFF9ED4E8),
     statusWarning = Color(0xFFFBBF24),
     onAmberDark = Color(0xFF231600),
+    starYellow = Color(0xFFE5A93B),
     chillStationSwatches = listOf(
         Color(0xFF334A60),
         Color(0xFF593D49),

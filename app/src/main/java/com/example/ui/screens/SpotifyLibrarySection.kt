@@ -213,45 +213,63 @@ fun SpotifyLibrarySection(
             }
         }
 
-        // Category pills
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            SpotifyLibraryTab.entries.forEach { tab ->
-                val active = selectedTab == tab
-                val bgColor = when {
-                    tokens.isSunny && active -> tokens.primary
-                    tokens.isSunny -> tokens.cardAlt
-                    active -> SpotifyGreen
-                    else -> MaterialTheme.colorScheme.surfaceContainerHigh
+        // Category pills with right-edge fade hint
+        Box(modifier = Modifier.fillMaxWidth()) {
+            val tabScrollState = rememberScrollState()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(tabScrollState)
+                    .padding(end = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SpotifyLibraryTab.entries.forEach { tab ->
+                    val active = selectedTab == tab
+                    val bgColor = when {
+                        tokens.isSunny && active -> tokens.primary
+                        tokens.isSunny -> tokens.cardAlt
+                        active -> SpotifyGreen
+                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    }
+                    val fgColor = when {
+                        tokens.isSunny && active -> tokens.onPrimary
+                        tokens.isSunny -> tokens.text
+                        active -> MaterialTheme.colorScheme.onPrimary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .background(bgColor)
+                            .clickable { selectedTab = tab }
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .testTag("spotify_tab_${tab.name.lowercase()}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = tab.label,
+                            fontSize = 12.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = fgColor,
+                            maxLines = 1
+                        )
+                    }
                 }
-                val fgColor = when {
-                    tokens.isSunny && active -> tokens.onPrimary
-                    tokens.isSunny -> tokens.text
-                    active -> MaterialTheme.colorScheme.onPrimary
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                }
+            }
+            val fadeBg = if (tokens.isSunny) tokens.card else MaterialTheme.colorScheme.surfaceContainerLow
+            if (tabScrollState.canScrollForward) {
                 Box(
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .background(bgColor)
-                        .clickable { selectedTab = tab }
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                        .testTag("spotify_tab_${tab.name.lowercase()}"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = tab.label,
-                        fontSize = 12.sp,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                        color = fgColor,
-                        maxLines = 1
-                    )
-                }
+                        .align(Alignment.CenterEnd)
+                        .width(28.dp)
+                        .height(48.dp)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                colors = listOf(androidx.compose.ui.graphics.Color.Transparent, fadeBg)
+                            )
+                        )
+                )
             }
         }
 
@@ -699,6 +717,7 @@ private fun SpotifyTrackList(
                         }
                     )
                 } else {
+                    LaunchedEffect(track.id) { onResolveMissingArtwork(track) }
                     artFallback()
                 }
 

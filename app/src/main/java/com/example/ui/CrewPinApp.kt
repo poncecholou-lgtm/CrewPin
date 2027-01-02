@@ -32,9 +32,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -115,6 +117,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.network.NetworkConnectivityObserver
+import com.example.ui.screens.CrewCenteredDialog
 import com.example.ui.screens.CrewChatScreen
 import com.example.ui.screens.CrewIcon
 import com.example.ui.screens.CrewScreen
@@ -368,6 +371,8 @@ fun CrewPinApp(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
+                    .imePadding()
             ) {
                 AnimatedVisibility(visible = !isOnline) {
                     Row(
@@ -729,49 +734,61 @@ fun CrewPinApp(
 
     if (spotifyAuthState.showStoppedListeningSheet) {
         val lastTrack = spotifyAuthState.lastPlayedTrack
-        AlertDialog(
-            onDismissRequest = { viewModel.dismissStoppedListeningSheet() },
-            modifier = Modifier.testTag("stopped_listening_sheet"),
-            icon = {
-                CrewIcon(
-                    name = "listening",
-                    contentDescription = null,
-                    size = 24.dp,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            title = { Text("Stopped listening") },
-            text = {
-                Text(
-                    text = if (lastTrack != null) {
-                        "Your note is dimmed to \"Last played: ${lastTrack.title}, ${lastTrack.artist}\"."
-                    } else {
-                        "Your listening note has paused and is dimmed to Last played."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.dismissStoppedListeningSheet()
-                        showNewNoteFromStopped = true
-                    },
-                    modifier = Modifier.testTag("stopped_leave_new_note_button")
-                ) {
-                    Text("Leave a new note")
-                }
-            },
-            dismissButton = {
+        val sheetTokens = CrewTheme.tokens
+        CrewCenteredDialog(
+            onDismiss = { viewModel.dismissStoppedListeningSheet() },
+            testTag = "stopped_listening_sheet"
+        ) { dismiss ->
+            CrewIcon(
+                name = "listening",
+                contentDescription = null,
+                size = 24.dp,
+                tint = sheetTokens.accentText
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Stopped listening",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = sheetTokens.text
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = if (lastTrack != null) {
+                    "Your note is dimmed to \"Last played: ${lastTrack.title}, ${lastTrack.artist}\"."
+                } else {
+                    "Your listening note has paused and is dimmed to Last played."
+                },
+                fontSize = 13.sp,
+                color = sheetTokens.muted
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 TextButton(
                     onClick = { viewModel.clearMyActiveNote() },
                     modifier = Modifier.testTag("stopped_delete_note_button")
                 ) {
-                    Text("Delete note", color = MaterialTheme.colorScheme.error)
+                    Text("Delete note", color = sheetTokens.liveCoral)
+                }
+                Button(
+                    onClick = {
+                        dismiss()
+                        showNewNoteFromStopped = true
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = sheetTokens.primary,
+                        contentColor = sheetTokens.onPrimary
+                    ),
+                    modifier = Modifier.testTag("stopped_leave_new_note_button")
+                ) {
+                    Text("Leave a new note")
                 }
             }
-        )
+        }
     }
 
     if (showNewNoteFromStopped) {
@@ -878,10 +895,10 @@ private fun CrewAnimatedBottomNav(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(15.dp))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
-                                indication = ripple(bounded = false, radius = 32.dp),
+                                indication = ripple(bounded = true, color = tokens.primary.copy(alpha = 0.22f)),
                                 role = Role.Tab,
                                 onClick = { onSelectTab(tab.route) }
                             )
@@ -893,7 +910,10 @@ private fun CrewAnimatedBottomNav(
                     ) {
                         val badgeCount = if (isSelected) 0 else (badgeCounts[tab.route] ?: 0)
                         Box(
-                            modifier = Modifier.height(30.dp),
+                            modifier = Modifier
+                                .width(56.dp)
+                                .height(30.dp)
+                                .clip(RoundedCornerShape(15.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             CrewIcon(
@@ -911,7 +931,7 @@ private fun CrewAnimatedBottomNav(
                                     count = badgeCount,
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
-                                        .offset(x = 12.dp, y = (-2).dp)
+                                        .offset(x = (-2).dp, y = 2.dp)
                                         .testTag("${tab.testTag}_badge")
                                 )
                             }
@@ -924,7 +944,7 @@ private fun CrewAnimatedBottomNav(
                                 lineHeight = 14.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                 color = tint
                             )
                         }

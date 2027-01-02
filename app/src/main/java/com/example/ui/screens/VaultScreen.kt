@@ -98,12 +98,9 @@ import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
 import com.example.ui.components.CrewAsyncImage
 import com.example.ui.theme.BadgeTextStyle
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
 import com.example.ui.theme.CrewTheme
-import com.example.ui.theme.ElectricSky
-import com.example.ui.theme.GoldenAmber
-import com.example.ui.theme.LavenderPop
-import com.example.ui.theme.MintPulse
-import com.example.ui.theme.SunsetCoral
 import com.example.ui.theme.crewCardShadow
 import com.example.ui.theme.crewFabShadow
 import kotlinx.coroutines.launch
@@ -155,73 +152,84 @@ fun VaultScreen(
                 .fillMaxSize()
                 .widthIn(max = 700.dp)
         ) {
-            ScrollableTabRow(
-                selectedTabIndex = tabIndex,
-                edgePadding = 16.dp,
-                containerColor = if (tokens.isSunny) tokens.background else MaterialTheme.colorScheme.background,
-                contentColor = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.primary,
-                indicator = { tabPositions ->
-                    if (tabIndex in tabPositions.indices) {
-                        TabRowDefaults.SecondaryIndicator(
-                            modifier = Modifier.tabIndicatorOffset(tabPositions[tabIndex]),
-                            height = if (tokens.isSunny) 3.dp else 2.dp,
-                            color = if (tokens.isSunny) tokens.primary else MaterialTheme.colorScheme.primary
+            val tabBarBg = if (tokens.isSunny) tokens.background else MaterialTheme.colorScheme.background
+            Box(modifier = Modifier.fillMaxWidth()) {
+                ScrollableTabRow(
+                    selectedTabIndex = tabIndex,
+                    edgePadding = 16.dp,
+                    containerColor = tabBarBg,
+                    contentColor = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.primary,
+                    indicator = { tabPositions ->
+                        if (tabIndex in tabPositions.indices) {
+                            TabRowDefaults.SecondaryIndicator(
+                                modifier = Modifier.tabIndicatorOffset(tabPositions[tabIndex]),
+                                height = if (tokens.isSunny) 3.dp else 2.dp,
+                                color = if (tokens.isSunny) tokens.primary else MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    },
+                    divider = {
+                        HorizontalDivider(
+                            thickness = 1.dp,
+                            color = if (tokens.isSunny) tokens.border else MaterialTheme.colorScheme.outlineVariant
                         )
                     }
-                },
-                divider = {
-                    HorizontalDivider(
-                        thickness = 1.dp,
-                        color = if (tokens.isSunny) tokens.border else MaterialTheme.colorScheme.outlineVariant
-                    )
-                }
-            ) {
-                tabs.forEachIndexed { idx, title ->
-                    val count = when (idx) {
-                        0 -> uiState.crewNotes.size
-                        1 -> uiState.memories.size
-                        2 -> uiState.quotes.size
-                        3 -> uiState.jokes.size
-                        else -> uiState.capsules.size
-                    }
-                    val selected = tabIndex == idx
-                    Tab(
-                        selected = selected,
-                        onClick = { tabIndex = idx },
-                        text = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Text(
-                                    text = title,
-                                    fontSize = if (tokens.isSunny) 14.sp else 14.sp,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (tokens.isSunny) {
-                                        if (selected) tokens.accentText else tokens.muted
-                                    } else {
-                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                                if (count > 0) {
+                ) {
+                    tabs.forEachIndexed { idx, title ->
+                        val count = when (idx) {
+                            0 -> uiState.crewNotes.size
+                            1 -> uiState.memories.size
+                            2 -> uiState.quotes.size
+                            3 -> uiState.jokes.size
+                            else -> uiState.capsules.size
+                        }
+                        val selected = tabIndex == idx
+                        Tab(
+                            selected = selected,
+                            onClick = { tabIndex = idx },
+                            text = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                ) {
                                     Text(
-                                        text = count.toString(),
-                                        fontSize = 11.sp,
-                                        fontWeight = if (selected && tokens.isSunny) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (tokens.isSunny) {
-                                            if (selected) tokens.accentText else tokens.muted
-                                        } else {
-                                            if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                                        }
+                                        text = title,
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) tokens.accentText else tokens.muted
                                     )
+                                    if (count > 0) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (selected) tokens.softAccent else tokens.cardAlt
+                                        ) {
+                                            Text(
+                                                text = count.toString(),
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (selected) tokens.accentText else tokens.muted,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
                                 }
-                            }
-                        },
-                        modifier = Modifier.testTag("vault_tab_${title.lowercase()}")
-                    )
+                            },
+                            modifier = Modifier.testTag("vault_tab_${title.lowercase()}")
+                        )
+                    }
                 }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .width(28.dp)
+                        .height(48.dp)
+                        .background(Brush.horizontalGradient(listOf(Color.Transparent, tabBarBg)))
+                )
             }
 
             LazyColumn(
@@ -418,7 +426,7 @@ fun VaultScreen(
                                         colors = CardDefaults.cardColors(
                                             containerColor = if (spotTokens.isSunny) spotTokens.badgeBg else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
                                         ),
-                                        border = if (spotTokens.isSunny) null else BorderStroke(1.dp, GoldenAmber.copy(alpha = 0.35f)),
+                                        border = if (spotTokens.isSunny) null else BorderStroke(1.dp, spotTokens.border),
                                         shape = MaterialTheme.shapes.medium
                                     ) {
                                         Row(
@@ -440,7 +448,7 @@ fun VaultScreen(
                                                 Text(
                                                     text = "Throwback Spotlight",
                                                     style = MaterialTheme.typography.labelLarge,
-                                                    color = if (spotTokens.isSunny) spotTokens.badgeText else GoldenAmber
+                                                    color = spotTokens.badgeText
                                                 )
                                                 Text(
                                                     text = "${oldest.title} • ${formatDateShort(oldest.createdAtMs)}",
@@ -1005,24 +1013,11 @@ private fun VaultSunnyChip(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    val tokens = CrewTheme.tokens
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = if (selected) tokens.softAccent else tokens.card,
-        border = if (selected) null else BorderStroke(1.dp, tokens.border),
-        modifier = Modifier.minimumInteractiveComponentSize()
-    ) {
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            lineHeight = 15.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) tokens.accentText else tokens.muted,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)
-        )
-    }
+    CrewChip(
+        label = label,
+        selected = selected,
+        onClick = onClick
+    )
 }
 
 @Composable
@@ -1156,7 +1151,7 @@ private fun MemoryCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TagPill(text = memory.tag, accent = SunsetCoral)
+                    TagPill(text = memory.tag, accent = CrewTheme.tokens.accentText)
                     Text(
                         text = formatDateShort(memory.createdAtMs),
                         style = MaterialTheme.typography.labelSmall,
@@ -1336,7 +1331,7 @@ private fun InsideJokeCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(joke.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                TagPill(text = "${joke.useCount}x said", accent = GoldenAmber)
+                TagPill(text = "${joke.useCount}x said", accent = CrewTheme.tokens.badgeText)
             }
             if (joke.backstory.isNotBlank()) {
                 Spacer(modifier = Modifier.height(6.dp))
@@ -1461,9 +1456,9 @@ private fun TimeCapsuleCard(
     }
 
     val accent = when {
-        capsule.opened -> MintPulse
-        canUnlock -> GoldenAmber
-        else -> LavenderPop
+        capsule.opened -> CrewTheme.tokens.onlineDot
+        canUnlock -> CrewTheme.tokens.badgeText
+        else -> CrewTheme.tokens.accentText
     }
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -2123,7 +2118,7 @@ private fun GuessSpeakerQuizDialog(
                         text = if (correct) "🎯 Spot on! It was ${current.speakerName}." else "😅 Nope! It was ${current.speakerName}.",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
-                        color = if (correct) MintPulse else SunsetCoral
+                        color = if (correct) CrewTheme.tokens.onlineDot else CrewTheme.tokens.liveCoral
                     )
                 }
             }

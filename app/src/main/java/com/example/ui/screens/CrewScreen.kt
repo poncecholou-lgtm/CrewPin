@@ -100,8 +100,6 @@ import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
 import com.example.ui.theme.CrewTheme
-import com.example.ui.theme.ElectricSky
-import com.example.ui.theme.SunsetCoral
 import com.example.ui.theme.crewCardShadow
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -137,6 +135,7 @@ fun CrewScreen(
     var showRecapDialog by remember { mutableStateOf(false) }
     var showInviteCodeCard by remember { mutableStateOf(false) }
     var showLeaderboardDialog by remember { mutableStateOf(false) }
+    var showPlayScreen by remember { mutableStateOf(false) }
     var heldMemberTarget by remember { mutableStateOf<MemberProfileTarget?>(null) }
 
     val tokens = CrewTheme.tokens
@@ -1216,33 +1215,13 @@ fun CrewScreen(
                     Column(modifier = Modifier.fillMaxWidth()) {
                         HorizontalDivider(color = rowTokens.borderSubtle)
                         CrewFeatureRow(
-                            icon = Icons.Default.GridView,
-                            crewIconName = "bingo",
-                            title = "Hangout bingo",
-                            subtitle = "${checkedTiles.size}/9 checked",
-                            tileIndex = 0,
-                            testTag = "open_bingo_row",
-                            onClick = { showBingoDialog = true }
-                        )
-                        HorizontalDivider(color = rowTokens.borderSubtle)
-                        CrewFeatureRow(
-                            icon = Icons.Default.Casino,
-                            crewIconName = "shuffle",
-                            title = "Pick for us",
-                            subtitle = "Spin the wheel for the crew",
-                            tileIndex = 2,
-                            testTag = "open_pick_wheel_row",
-                            onClick = { showPickDialog = true }
-                        )
-                        HorizontalDivider(color = rowTokens.borderSubtle)
-                        CrewFeatureRow(
                             icon = Icons.Default.SportsEsports,
-                            crewIconName = null,
-                            title = "Crew arcade",
-                            subtitle = "Reflex clash, Most likely & Match",
-                            tileIndex = 3,
-                            testTag = "open_crew_arcade_row",
-                            onClick = { showArcadeSheet = true }
+                            crewIconName = "bingo",
+                            title = "Play",
+                            subtitle = "Bingo, Pick for us, Arcade & Badges ($leaderboardEarned/6)",
+                            tileIndex = 0,
+                            testTag = "open_play_screen_row",
+                            onClick = { showPlayScreen = true }
                         )
                         HorizontalDivider(color = rowTokens.borderSubtle)
                         CrewFeatureRow(
@@ -1265,16 +1244,6 @@ fun CrewScreen(
                             testTag = "open_weekly_recap_button",
                             onClick = { showRecapDialog = true }
                         )
-                        HorizontalDivider(color = rowTokens.borderSubtle)
-                        CrewFeatureRow(
-                            icon = Icons.Default.AdminPanelSettings,
-                            crewIconName = "admin",
-                            title = "Leaderboard & badges",
-                            subtitle = "$leaderboardEarned/6 badges earned · ${uiState.settings.streakCount}d streak",
-                            tileIndex = 2,
-                            testTag = "open_leaderboard_row",
-                            onClick = { showLeaderboardDialog = true }
-                        )
                     }
                 } else {
                     Surface(
@@ -1285,33 +1254,13 @@ fun CrewScreen(
                     ) {
                         Column {
                             CrewFeatureRow(
-                                icon = Icons.Default.GridView,
-                                crewIconName = "bingo",
-                                title = "Hangout bingo",
-                                subtitle = "${checkedTiles.size}/9 checked",
-                                tileIndex = 0,
-                                testTag = "open_bingo_row",
-                                onClick = { showBingoDialog = true }
-                            )
-                            HorizontalDivider(color = rowTokens.borderSubtle)
-                            CrewFeatureRow(
-                                icon = Icons.Default.Casino,
-                                crewIconName = "shuffle",
-                                title = "Pick for us",
-                                subtitle = "Spin the wheel for the crew",
-                                tileIndex = 2,
-                                testTag = "open_pick_wheel_row",
-                                onClick = { showPickDialog = true }
-                            )
-                            HorizontalDivider(color = rowTokens.borderSubtle)
-                            CrewFeatureRow(
                                 icon = Icons.Default.SportsEsports,
-                                crewIconName = null,
-                                title = "Crew arcade",
-                                subtitle = "Reflex clash, Most likely & Match",
-                                tileIndex = 3,
-                                testTag = "open_crew_arcade_row",
-                                onClick = { showArcadeSheet = true }
+                                crewIconName = "bingo",
+                                title = "Play",
+                                subtitle = "Bingo, Pick for us, Arcade & Badges ($leaderboardEarned/6)",
+                                tileIndex = 0,
+                                testTag = "open_play_screen_row",
+                                onClick = { showPlayScreen = true }
                             )
                             HorizontalDivider(color = rowTokens.borderSubtle)
                             CrewFeatureRow(
@@ -1334,16 +1283,6 @@ fun CrewScreen(
                                 testTag = "open_weekly_recap_button",
                                 onClick = { showRecapDialog = true }
                             )
-                            HorizontalDivider(color = rowTokens.borderSubtle)
-                            CrewFeatureRow(
-                                icon = Icons.Default.AdminPanelSettings,
-                                crewIconName = "admin",
-                                title = "Leaderboard & badges",
-                                subtitle = "$leaderboardEarned/6 badges earned · ${uiState.settings.streakCount}d streak",
-                                tileIndex = 2,
-                                testTag = "open_leaderboard_row",
-                                onClick = { showLeaderboardDialog = true }
-                            )
                         }
                     }
                 }
@@ -1351,61 +1290,108 @@ fun CrewScreen(
 
             item { Spacer(modifier = Modifier.height(16.dp)) }
         }
+
+        if (showPlayScreen) {
+            val badgesEarned = remember(
+                uiState.memories,
+                uiState.spots,
+                uiState.chatMessages,
+                uiState.jamTracks,
+                uiState.settings.streakCount,
+                uiState.settings.bingoCheckedCsv
+            ) {
+                com.example.ui.computeMyCrewBadges(uiState).count { it.earned }
+            }
+            CrewPlayScreen(
+                bingoCheckedCount = checkedTiles.size,
+                badgesEarnedCount = badgesEarned,
+                streakDays = uiState.settings.streakCount,
+                onBack = { showPlayScreen = false },
+                onOpenBingo = { showBingoDialog = true },
+                onOpenPickWheel = { showPickDialog = true },
+                onOpenArcade = { showArcadeSheet = true },
+                onOpenLeaderboard = { showLeaderboardDialog = true },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 
     if (showAddCrewChooser) {
-        AlertDialog(
-            onDismissRequest = { showAddCrewChooser = false },
-            title = { Text("Add a crew") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            showAddCrewChooser = false
-                            showCreateCrewDialog = true
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("create_crew_button")
-                    ) {
-                        Text("Create a new crew")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            showAddCrewChooser = false
-                            showJoinCrewDialog = true
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("join_crew_button")
-                    ) {
-                        Text("Join with invite code")
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showAddCrewChooser = false }) { Text("Close") }
+        CrewCenteredDialog(
+            onDismiss = { showAddCrewChooser = false },
+            testTag = "add_crew_chooser_dialog"
+        ) { dismiss ->
+            Text("Add a crew", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = tokens.text)
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(
+                onClick = {
+                    dismiss()
+                    showCreateCrewDialog = true
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = tokens.primary,
+                    contentColor = tokens.onPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("create_crew_button")
+            ) {
+                Text("Create a new crew")
             }
-        )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = {
+                    dismiss()
+                    showJoinCrewDialog = true
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("join_crew_button")
+            ) {
+                Text("Join with invite code")
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            TextButton(onClick = dismiss) { Text("Cancel", color = tokens.muted) }
+        }
     }
 
     if (showBingoDialog) {
-        AlertDialog(
-            onDismissRequest = { showBingoDialog = false },
-            title = { Text("Hangout bingo") },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    CrewRitualsCard(uiState = uiState, viewModel = viewModel)
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showBingoDialog = false }) { Text("Done") }
+        CrewCenteredDialog(
+            onDismiss = { showBingoDialog = false },
+            testTag = "hangout_bingo_dialog"
+        ) { dismiss ->
+            Text("Hangout bingo", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = tokens.text)
+            Spacer(modifier = Modifier.height(10.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 540.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                CrewRitualsCard(uiState = uiState, viewModel = viewModel)
             }
-        )
+            Spacer(modifier = Modifier.height(10.dp))
+            Button(
+                onClick = dismiss,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = tokens.primary,
+                    contentColor = tokens.onPrimary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Done")
+            }
+        }
     }
 
     if (showPickDialog) {
-        CrewPickForUsDialog(onDismiss = { showPickDialog = false })
+        CrewPickForUsDialog(
+            choices = uiState.pickWheelChoices,
+            onAddChoice = { tab, label, emoji -> viewModel.addPickWheelChoice(tab, label, emoji) },
+            onEditChoice = { id, label, emoji -> viewModel.updatePickWheelChoice(id, label, emoji) },
+            onDeleteChoice = { id -> viewModel.deletePickWheelChoice(id) },
+            onDismiss = { showPickDialog = false }
+        )
     }
 
     if (showArcadeSheet) {
@@ -1416,13 +1402,17 @@ fun CrewScreen(
             arcadeScores = uiState.arcadeScores,
             mostLikelyRound = uiState.arcadeMostLikelyRound,
             mostLikelyVotes = uiState.arcadeMostLikelyVotes,
+            mostLikelyQuestions = uiState.mostLikelyQuestions,
             onRecordReflexScore = { ms -> viewModel.recordArcadeReflexScore(ms) },
             onResetMyReflexScore = { viewModel.resetMyArcadeReflexScore() },
             onRecordMatchScore = { moves, seconds -> viewModel.recordArcadeMatchScore(moves, seconds) },
             onCastMostLikelyVote = { roundId, target -> viewModel.castArcadeMostLikelyVote(roundId, target) },
-            onUpdateMostLikelyRound = { roundId, promptIdx, seed, revealed ->
-                viewModel.updateArcadeMostLikelyRound(roundId, promptIdx, seed, revealed)
+            onUpdateMostLikelyRound = { roundId, promptIdx, seed, revealed, promptId, promptText ->
+                viewModel.updateArcadeMostLikelyRound(roundId, promptIdx, seed, revealed, promptId, promptText)
             },
+            onAddMostLikelyQuestion = { text -> viewModel.addMostLikelyQuestion(text) },
+            onEditMostLikelyQuestion = { id, text -> viewModel.updateMostLikelyQuestion(id, text) },
+            onDeleteMostLikelyQuestion = { id -> viewModel.deleteMostLikelyQuestion(id) },
             onDismiss = { showArcadeSheet = false }
         )
     }
@@ -1994,9 +1984,10 @@ private fun FriendCard(
                     style = MaterialTheme.typography.titleMedium
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TagPill(friend.roleTag, SunsetCoral)
+                    val tokens = CrewTheme.tokens
+                    TagPill(friend.roleTag, tokens.accentText)
                     if (isAdmin) {
-                        TagPill("Admin", ElectricSky)
+                        TagPill("Admin", tokens.primary)
                     }
                 }
             }
@@ -2151,90 +2142,109 @@ private fun AddExpenseDialog(
     var splitSelection by remember { mutableStateOf(members.toSet()) }
     var place by remember { mutableStateOf("") }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Log Shared Bill") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+    val dialogTokens = CrewTheme.tokens
+    CrewCenteredDialog(
+        onDismiss = onDismiss,
+        testTag = "log_shared_bill_dialog"
+    ) { dismiss ->
+        Text(
+            text = "Log shared bill",
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = dialogTokens.text
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 380.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("What was it?") }, placeholder = { Text("e.g., Pizza, Grab ride") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = amountText,
+                onValueChange = { v -> amountText = v.filter { it.isDigit() || it == '.' } },
+                label = { Text("Amount ($currency)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = place,
+                onValueChange = { place = it },
+                label = { Text("Place / note (optional)") },
+                placeholder = { Text("e.g., Corner Ramen") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text("Paid by", style = MaterialTheme.typography.labelLarge, color = dialogTokens.text)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                members.forEach { m -> CrewChip(label = m, selected = payer == m, onClick = { payer = m }) }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("What was it?") }, placeholder = { Text("e.g., Pizza, Grab ride") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(
-                    value = amountText,
-                    onValueChange = { v -> amountText = v.filter { it.isDigit() || it == '.' } },
-                    label = { Text("Amount ($currency)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = place,
-                    onValueChange = { place = it },
-                    label = { Text("Place / note (optional)") },
-                    placeholder = { Text("e.g., Corner Ramen") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text("Paid by", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    members.forEach { m -> FilterChip(selected = payer == m, onClick = { payer = m }, label = { Text(m) }) }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Split among (${splitSelection.size})", style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TextButton(onClick = { splitSelection = members.toSet() }) {
-                            Text("All", fontSize = 12.sp)
-                        }
-                        TextButton(onClick = { splitSelection = setOf(payer) }) {
-                            Text("Only payer", fontSize = 12.sp)
-                        }
+                Text("Split among (${splitSelection.size})", style = MaterialTheme.typography.labelLarge, color = dialogTokens.text)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = { splitSelection = members.toSet() }) {
+                        Text("All", fontSize = 12.sp)
                     }
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    members.forEach { m ->
-                        val selected = m in splitSelection
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                splitSelection = if (selected && splitSelection.size > 1) splitSelection - m else splitSelection + m
-                            },
-                            label = { Text(m) }
-                        )
-                    }
-                }
-                val previewAmt = amountText.toDoubleOrNull() ?: 0.0
-                if (previewAmt > 0.0 && splitSelection.isNotEmpty()) {
-                    val share = previewAmt / splitSelection.size
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "${formatMoney(previewAmt, currency)} ÷ ${splitSelection.size} = ${formatMoney(share, currency)} each",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                        )
+                    TextButton(onClick = { splitSelection = setOf(payer) }) {
+                        Text("Only payer", fontSize = 12.sp)
                     }
                 }
             }
-        },
-        confirmButton = {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                members.forEach { m ->
+                    val selected = m in splitSelection
+                    CrewChip(
+                        label = m,
+                        selected = selected,
+                        onClick = {
+                            splitSelection = if (selected && splitSelection.size > 1) splitSelection - m else splitSelection + m
+                        }
+                    )
+                }
+            }
+            val previewAmt = amountText.toDoubleOrNull() ?: 0.0
+            if (previewAmt > 0.0 && splitSelection.isNotEmpty()) {
+                val share = previewAmt / splitSelection.size
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = dialogTokens.softAccent,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "${formatMoney(previewAmt, currency)} ÷ ${splitSelection.size} = ${formatMoney(share, currency)} each",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = dialogTokens.accentText,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = dismiss) { Text("Cancel", color = dialogTokens.muted) }
             val amt = amountText.toDoubleOrNull() ?: 0.0
             Button(
                 onClick = { onSave(title, payer, amt, splitSelection.toList(), place.trim()) },
-                enabled = title.isNotBlank() && amt > 0.0 && splitSelection.isNotEmpty()
+                enabled = title.isNotBlank() && amt > 0.0 && splitSelection.isNotEmpty(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = dialogTokens.primary,
+                    contentColor = dialogTokens.onPrimary
+                )
             ) {
                 Text("Save Bill")
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
+        }
+    }
 }

@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Mood
@@ -143,14 +144,6 @@ private val REGION_LABELS = mapOf(
 )
 
 private val CHAT_TINT_LABELS = listOf("Default", "Sage", "Slate", "Sand", "Clay", "Rose")
-private val CHAT_TINT_SWATCHES = listOf(
-    Color.Transparent,
-    Color(0xFF1F332B),
-    Color(0xFF1D2939),
-    Color(0xFF332D22),
-    Color(0xFF362421),
-    Color(0xFF35212B)
-)
 
 @Composable
 private fun presenceDotColor(
@@ -653,7 +646,7 @@ private fun ProfileHubDialog(
                                                 title = "Spotify",
                                                 value = settings.spotifyAccount.ifBlank { "Tap to connect" },
                                                 connected = settings.spotifyAccount.isNotBlank(),
-                                                accent = SpotifyGreen,
+                                                accent = if (CrewTheme.tokens.isSunny) CrewTheme.tokens.accentText else SpotifyGreen,
                                                 onClick = onOpenMusicLinks
                                             )
                                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
@@ -661,7 +654,19 @@ private fun ProfileHubDialog(
                                                 title = "YouTube",
                                                 value = settings.youtubeAccount.ifBlank { "Tap to connect" },
                                                 connected = settings.youtubeAccount.isNotBlank(),
-                                                accent = YouTubeRed,
+                                                accent = if (CrewTheme.tokens.isSunny) CrewTheme.tokens.accentText else YouTubeRed,
+                                                onClick = onOpenMusicLinks
+                                            )
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                                            val tasteSummary = listOfNotNull(
+                                                settings.favoriteGenres.takeIf { it.isNotBlank() },
+                                                settings.signatureAnthem.takeIf { it.isNotBlank() }
+                                            ).joinToString(" · ")
+                                            ConnectionRow(
+                                                title = "Your music taste & accounts",
+                                                value = tasteSummary.ifBlank { "Vibes, top artists & song on repeat" },
+                                                connected = tasteSummary.isNotBlank(),
+                                                accent = CrewTheme.tokens.accentText,
                                                 onClick = onOpenMusicLinks
                                             )
                                         }
@@ -1168,6 +1173,30 @@ private fun OrganizedSettingsDialog(
                             }
                         }
 
+                        // About / Media status
+                        if (matches("about media status uploads version quality limited")) {
+                            item {
+                                val mediaSummary = com.example.data.media.CrewMediaUploader.mediaStatusSummary()
+                                val lastErr = com.example.data.media.CrewMediaUploader.lastUploadError
+                                val subtitleText = if (!lastErr.isNullOrBlank()) {
+                                    "$mediaSummary · Last error: $lastErr"
+                                } else {
+                                    mediaSummary
+                                }
+                                SettingsSection(title = "About") {
+                                    SettingsNavRow(
+                                        icon = Icons.Default.Info,
+                                        title = "Media status",
+                                        subtitle = subtitleText,
+                                        testTag = "settings_media_status_row",
+                                        onClick = {
+                                            Toast.makeText(context, subtitleText, Toast.LENGTH_LONG).show()
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
                         item {
                             Text(
                                 text = "CrewPin v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
@@ -1268,7 +1297,7 @@ private fun OrganizedSettingsDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                val swatch = CHAT_TINT_SWATCHES.getOrElse(idx) { Color.Transparent }
+                                val swatch = CrewTheme.tokens.chatBgPresets.getOrElse(idx) { Color.Transparent }
                                 Surface(
                                     shape = CircleShape,
                                     color = if (swatch == Color.Transparent) MaterialTheme.colorScheme.surfaceContainerHigh else swatch,

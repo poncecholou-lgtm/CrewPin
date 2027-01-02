@@ -111,12 +111,6 @@ import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
 import com.example.ui.theme.BadgeTextStyle
 import com.example.ui.theme.CrewTheme
-import com.example.ui.theme.ElectricSky
-import com.example.ui.theme.GoldenAmber
-import com.example.ui.theme.LavenderPop
-import com.example.ui.theme.MintPulse
-import com.example.ui.theme.SoftRose
-import com.example.ui.theme.SunsetCoral
 import com.example.ui.theme.crewCardShadow
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
@@ -209,6 +203,14 @@ fun MapScreen(
         }
     }
 
+    val mapTokens = CrewTheme.tokens
+    val uiPrefs = remember(context) { context.getSharedPreferences("crewpin_ui_prefs", android.content.Context.MODE_PRIVATE) }
+    var hasDroppedPinOnce by remember { mutableStateOf(uiPrefs.getBoolean("map_has_dropped_pin", false)) }
+    val mapOpenCount = remember(uiPrefs) {
+        val next = uiPrefs.getInt("map_open_count", 0) + 1
+        uiPrefs.edit().putInt("map_open_count", next).apply()
+        next
+    }
     val focusedMapMemberUid by viewModel.focusedMapMemberUid.collectAsStateWithLifecycle()
 
     val pinNodes = remember(
@@ -228,7 +230,7 @@ fun MapScreen(
                         title = "${live.friendName} (You)",
                         subtitle = live.statusText,
                         emoji = live.emoji,
-                        accent = MintPulse,
+                        accent = mapTokens.onlineDot,
                         mapX = live.mapX.toFloat(),
                         mapY = live.mapY.toFloat(),
                         lat = live.latitude,
@@ -252,7 +254,7 @@ fun MapScreen(
                         title = "Come Through • ${ct.friendName}",
                         subtitle = ct.statusText,
                         emoji = ct.emoji.ifBlank { "📣" },
-                        accent = ElectricSky,
+                        accent = mapTokens.primary,
                         mapX = ct.mapX.toFloat(),
                         mapY = ct.mapY.toFloat(),
                         lat = ct.latitude,
@@ -275,7 +277,7 @@ fun MapScreen(
                         title = mem.title,
                         subtitle = mem.locationLabel.ifBlank { mem.story.take(40) },
                         emoji = "📸",
-                        accent = SunsetCoral,
+                        accent = mapTokens.liveCoral,
                         mapX = mem.mapX.toFloat(),
                         mapY = mem.mapY.toFloat(),
                         lat = mem.latitude,
@@ -292,7 +294,7 @@ fun MapScreen(
                         title = spot.name,
                         subtitle = spot.note.ifBlank { spot.spotCategory.label },
                         emoji = spot.spotCategory.emoji,
-                        accent = if (spot.spotCategory == SpotCategory.AVOID) SoftRose else GoldenAmber,
+                        accent = if (spot.spotCategory == SpotCategory.AVOID) mapTokens.liveCoral else mapTokens.starYellow,
                         mapX = spot.mapX.toFloat(),
                         mapY = spot.mapY.toFloat(),
                         lat = spot.latitude,
@@ -330,13 +332,12 @@ fun MapScreen(
         }
     }
 
-    val mapTokens = CrewTheme.tokens
-    var sheetExpanded by remember { mutableStateOf(false) }
+    var sheetSnap by remember { mutableIntStateOf(0) } // 0 = collapsed, 1 = half, 2 = full
     var recenterSignal by remember { mutableIntStateOf(0) }
     var zoomDeltaSignal by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var zoomSeq by remember { mutableIntStateOf(0) }
     LaunchedEffect(selectedPin, selectedClusterPins) {
-        if (selectedPin != null || selectedClusterPins.isNotEmpty()) sheetExpanded = true
+        if (selectedPin != null || selectedClusterPins.isNotEmpty()) sheetSnap = 1
     }
 
     val userLastLoc = remember(hasLocPerm, context) {
@@ -392,6 +393,10 @@ fun MapScreen(
                 selectedPin = null
                 selectedClusterPins = emptyList()
                 droppedGeoPoint = geo
+                if (!hasDroppedPinOnce) {
+                    hasDroppedPinOnce = true
+                    uiPrefs.edit().putBoolean("map_has_dropped_pin", true).apply()
+                }
             },
             modifier = Modifier.fillMaxSize()
         )
@@ -510,7 +515,7 @@ fun MapScreen(
                 }
             }
 
-            if (droppedGeoPoint == null) {
+            if (droppedGeoPoint == null && !hasDroppedPinOnce && mapOpenCount <= 3) {
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = if (mapTokens.isSunny) mapTokens.card else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -817,7 +822,7 @@ fun MapScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
-                            .clickable { sheetExpanded = !sheetExpanded }
+                            .clickable { sheetSnap = (sheetSnap + 1) % 3 }
                             .testTag("map_sheet_handle"),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
@@ -838,10 +843,14 @@ fun MapScreen(
                         Spacer(modifier = Modifier.width(4.dp))
                         CrewIcon(
                             name = "chevron-down",
-                            contentDescription = if (sheetExpanded) "Collapse map sheet" else "Expand map sheet",
+                            contentDescription = when (sheetSnap) {
+                                0 -> "Expand map sheet to half"
+                                1 -> "Expand map sheet to full"
+                                else -> "Collapse map sheet"
+                            },
                             tint = mapTokens.muted,
                             size = 14.dp,
-                            modifier = Modifier.rotate(if (sheetExpanded) 180f else 0f)
+                            modifier = Modifier.rotate(if (sheetSnap > 0) 180f else 0f)
                         )
                     }
 
@@ -941,12 +950,13 @@ fun MapScreen(
                         }
                     }
 
-                    // Expandable pin details & saved spots list (scrolls independently inside sheet)
-                    AnimatedVisibility(visible = sheetExpanded) {
+                    // Expandable pin details & saved spots list (3 snap heights: collapsed, half, full)
+                    AnimatedVisibility(visible = sheetSnap > 0) {
+                        val targetMax = if (sheetSnap == 1) (sheetMaxHeight * 0.6f).coerceAtLeast(180.dp) else sheetMaxHeight
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = sheetMaxHeight),
+                                .heightIn(max = targetMax),
                             contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -1396,8 +1406,8 @@ private fun InteractiveCrewMap(
                     if (isDark) CrewMapTileSources.buildMidnightTileColorFilter()
                     else CrewMapTileSources.buildSunnyTileColorFilter()
                 )
-                loadingBackgroundColor = android.graphics.Color.TRANSPARENT
-                loadingLineColor = android.graphics.Color.TRANSPARENT
+                loadingBackgroundColor = loadingBgArgb
+                loadingLineColor = loadingLineArgb
             }
             controller.setZoom(14.5)
             controller.setCenter(anchorPoint)
@@ -1445,8 +1455,8 @@ private fun InteractiveCrewMap(
                 if (isDark) CrewMapTileSources.buildMidnightTileColorFilter()
                 else CrewMapTileSources.buildSunnyTileColorFilter()
             )
-            loadingBackgroundColor = android.graphics.Color.TRANSPARENT
-            loadingLineColor = android.graphics.Color.TRANSPARENT
+            loadingBackgroundColor = loadingBgArgb
+            loadingLineColor = loadingLineArgb
         }
         mapView.invalidate()
     }
@@ -1481,7 +1491,7 @@ private fun InteractiveCrewMap(
     }
 
     val primaryColor = mapTokens.primary
-    val dropColor = SunsetCoral
+    val dropColor = mapTokens.liveCoral
 
     AndroidView(
         factory = { mapView },
@@ -1705,7 +1715,7 @@ private fun SpotCard(
         return
     }
 
-    val accent = if (spot.spotCategory == SpotCategory.AVOID) SoftRose else GoldenAmber
+    val accent = if (spot.spotCategory == SpotCategory.AVOID) tokens.liveCoral else tokens.starYellow
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -1742,7 +1752,7 @@ private fun SpotCard(
                         Icon(
                             imageVector = Icons.Default.Star,
                             contentDescription = null,
-                            tint = GoldenAmber,
+                            tint = tokens.starYellow,
                             modifier = Modifier.size(13.dp)
                         )
                     }
@@ -2043,6 +2053,18 @@ private fun AddSpotSheet(
         }
     }
 
+    LaunchedEffect(searchQuery) {
+        val q = searchQuery.trim()
+        if (q.length < 2) {
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(1000L)
+        isSearching = true
+        searchAttempted = true
+        searchResults = searchPlacesForSpot(context, q)
+        isSearching = false
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -2209,10 +2231,10 @@ private fun AddSpotSheet(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 SpotCategory.entries.forEach { cat ->
-                    FilterChip(
+                    CrewChip(
+                        label = "${cat.emoji} ${cat.label}",
                         selected = category == cat,
-                        onClick = { category = cat },
-                        label = { Text("${cat.emoji} ${cat.label}") }
+                        onClick = { category = cat }
                     )
                 }
             }
@@ -2246,7 +2268,7 @@ private fun AddSpotSheet(
                             Icon(
                                 imageVector = Icons.Default.Star,
                                 contentDescription = "$star stars",
-                                tint = if (star <= rating) GoldenAmber else tokens.border,
+                                tint = if (star <= rating) tokens.starYellow else tokens.border,
                                 modifier = Modifier.size(28.dp)
                             )
                         }
@@ -2324,8 +2346,8 @@ private fun SpotLocationPreview(
                     if (isDark) CrewMapTileSources.buildMidnightTileColorFilter()
                     else CrewMapTileSources.buildSunnyTileColorFilter()
                 )
-                loadingBackgroundColor = android.graphics.Color.TRANSPARENT
-                loadingLineColor = android.graphics.Color.TRANSPARENT
+                loadingBackgroundColor = loadingBg.toArgb()
+                loadingLineColor = borderColor.copy(alpha = 0.35f).toArgb()
             }
         }
     }

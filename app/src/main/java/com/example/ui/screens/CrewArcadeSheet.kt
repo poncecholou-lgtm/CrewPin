@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,8 +35,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Refresh
@@ -48,8 +52,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -85,10 +91,9 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.ArcadeRoundDoc
 import com.example.data.local.ArcadeScoreDoc
 import com.example.data.local.ArcadeVoteDoc
+import com.example.data.local.MostLikelyQuestionDoc
 import com.example.ui.theme.CrewTheme
-import com.example.ui.theme.GoldenAmber
-import com.example.ui.theme.MintPulse
-import com.example.ui.theme.SunsetCoral
+
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.random.Random
@@ -116,31 +121,15 @@ internal fun gradeReactionMs(ms: Long): ReactionRank = when {
     else -> ReactionRank("🐢", "Sleepy")
 }
 
-internal val CREW_MOST_LIKELY_PROMPTS = listOf(
-    "reply 'OTW' while still in bed",
-    "order two extra dishes 'for the table'",
-    "plan a spontaneous 2 AM food run",
-    "lose their phone while holding it",
-    "laugh so hard they stop making sound",
-    "fall asleep first on a group movie night",
-    "forget what they walked into the room for",
-    "turn a 15-minute errand into a 3-hour detour",
-    "become best friends with a random dog",
-    "bring snacks for everyone without being asked",
-    "win trivia purely by guessing",
-    "take 40 photos of the sunset and keep 1",
-    "send a 4-minute voice note instead of texting",
-    "accidentally spoil a show and immediately apologize",
-    "say 'I'm saving money' and buy iced coffee daily",
-    "remember everyone's exact coffee order",
-    "show up early and still apologize for being late",
-    "start a group chant over something tiny",
-    "keep the aux cord for the entire road trip",
-    "turn any hangout into a mini-tournament"
-)
+internal const val MAX_MOST_LIKELY_QUESTIONS = 50
+internal const val MAX_MOST_LIKELY_QUESTION_LENGTH = 200
 
-internal fun shuffledPrompts(seed: Long): List<String> {
-    return CREW_MOST_LIKELY_PROMPTS.shuffled(Random(seed))
+internal fun shuffledQuestions(
+    questions: List<MostLikelyQuestionDoc>,
+    seed: Long
+): List<MostLikelyQuestionDoc> {
+    if (questions.isEmpty()) return emptyList()
+    return questions.shuffled(Random(seed))
 }
 
 internal fun resolveVoteWinner(votes: Map<String, Int>): Pair<String, Int>? {
@@ -209,11 +198,15 @@ fun CrewArcadeSheet(
     arcadeScores: List<ArcadeScoreDoc> = emptyList(),
     mostLikelyRound: ArcadeRoundDoc? = null,
     mostLikelyVotes: List<ArcadeVoteDoc> = emptyList(),
+    mostLikelyQuestions: List<MostLikelyQuestionDoc> = emptyList(),
     onRecordReflexScore: (Long) -> Unit = {},
     onResetMyReflexScore: () -> Unit = {},
     onRecordMatchScore: (Int, Int) -> Unit = { _, _ -> },
     onCastMostLikelyVote: (Int, String) -> Unit = { _, _ -> },
-    onUpdateMostLikelyRound: (Int, Int, Long, Boolean) -> Unit = { _, _, _, _ -> },
+    onUpdateMostLikelyRound: (Int, Int, Long, Boolean, String, String) -> Unit = { _, _, _, _, _, _ -> },
+    onAddMostLikelyQuestion: (String) -> Unit = {},
+    onEditMostLikelyQuestion: (String, String) -> Unit = { _, _ -> },
+    onDeleteMostLikelyQuestion: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val tokens = CrewTheme.tokens
@@ -328,8 +321,12 @@ fun CrewArcadeSheet(
                     currentUserId = currentUserId,
                     round = mostLikelyRound,
                     votes = mostLikelyVotes,
+                    questions = mostLikelyQuestions,
                     onCastVote = onCastMostLikelyVote,
-                    onUpdateRound = onUpdateMostLikelyRound
+                    onUpdateRound = onUpdateMostLikelyRound,
+                    onAddQuestion = onAddMostLikelyQuestion,
+                    onEditQuestion = onEditMostLikelyQuestion,
+                    onDeleteQuestion = onDeleteMostLikelyQuestion
                 )
                 ArcadeGameMode.MATCH -> MemoryMatchGameTab(
                     currentUserId = currentUserId,
@@ -391,9 +388,9 @@ private fun ReflexGameTab(
     val padColor by animateColorAsState(
         targetValue = when (phase) {
             ReactionPhase.IDLE -> tokens.primary
-            ReactionPhase.WAITING -> GoldenAmber
-            ReactionPhase.GO -> MintPulse
-            ReactionPhase.TOO_EARLY -> SunsetCoral
+            ReactionPhase.WAITING -> if (tokens.isSunny) tokens.tileYellow.background else tokens.statusWarning
+            ReactionPhase.GO -> if (tokens.isSunny) tokens.tileMint.background else tokens.onlineDot
+            ReactionPhase.TOO_EARLY -> tokens.liveCoral
             ReactionPhase.RESULT -> if (tokens.isSunny) tokens.softAccent else MaterialTheme.colorScheme.secondaryContainer
         },
         animationSpec = tween(160),
@@ -402,7 +399,9 @@ private fun ReflexGameTab(
 
     val padContentColor = when (phase) {
         ReactionPhase.IDLE -> tokens.onPrimary
-        ReactionPhase.WAITING, ReactionPhase.GO, ReactionPhase.TOO_EARLY -> Color(0xFF14161F)
+        ReactionPhase.WAITING -> if (tokens.isSunny) tokens.tileYellow.content else tokens.onAmberDark
+        ReactionPhase.GO -> if (tokens.isSunny) tokens.tileMint.content else tokens.onPrimary
+        ReactionPhase.TOO_EARLY -> tokens.onLiveCoral
         ReactionPhase.RESULT -> if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.onSecondaryContainer
     }
 
@@ -656,17 +655,32 @@ private fun MostLikelyGameTab(
     currentUserId: String,
     round: ArcadeRoundDoc?,
     votes: List<ArcadeVoteDoc>,
+    questions: List<MostLikelyQuestionDoc>,
     onCastVote: (Int, String) -> Unit,
-    onUpdateRound: (Int, Int, Long, Boolean) -> Unit
+    onUpdateRound: (Int, Int, Long, Boolean, String, String) -> Unit,
+    onAddQuestion: (String) -> Unit,
+    onEditQuestion: (String, String) -> Unit,
+    onDeleteQuestion: (String) -> Unit
 ) {
     val tokens = CrewTheme.tokens
     val haptic = LocalHapticFeedback.current
 
+    var showManageDialog by remember { mutableStateOf(false) }
+    var showEditorDialog by remember { mutableStateOf(false) }
+    var editingQuestion by remember { mutableStateOf<MostLikelyQuestionDoc?>(null) }
+
     val activeRoundId = round?.roundId ?: 0
     val deckSeed = round?.deckSeed?.takeIf { it > 0L } ?: 1L
-    val prompts = remember(deckSeed) { shuffledPrompts(deckSeed) }
-    val promptIndex = ((round?.promptIndex ?: 0) % prompts.size + prompts.size) % prompts.size
+    val shuffled = remember(questions, deckSeed) { shuffledQuestions(questions, deckSeed) }
+    val safePromptIndex = if (shuffled.isNotEmpty()) {
+        ((round?.promptIndex ?: 0) % shuffled.size + shuffled.size) % shuffled.size
+    } else 0
     val revealed = round?.revealed ?: false
+
+    // Keep the active round's frozen promptText untouched when crew members edit or delete the list.
+    val activeQuestion = round?.promptText?.trim().orEmpty()
+    val hasActiveQuestion = activeQuestion.isNotBlank()
+    val activePromptId = round?.promptId.orEmpty()
 
     val roundVotes = remember(votes, activeRoundId) {
         votes.filter { it.roundId == activeRoundId }
@@ -679,86 +693,178 @@ private fun MostLikelyGameTab(
     }
     val totalVotes = roundVotes.size
     val winner = resolveVoteWinner(voteCounts)
-    val currentPrompt = prompts[promptIndex]
+    val canAddMore = questions.size < MAX_MOST_LIKELY_QUESTIONS
+
+    fun startOrAdvanceRound(nextIndex: Int, nextSeed: Long) {
+        val nextDeck = shuffledQuestions(questions, nextSeed)
+        if (nextDeck.isEmpty()) return
+        val safeIdx = ((nextIndex % nextDeck.size) + nextDeck.size) % nextDeck.size
+        val picked = nextDeck[safeIdx]
+        onUpdateRound(activeRoundId + 1, safeIdx, nextSeed, false, picked.id, picked.text)
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(
+                onClick = { showManageDialog = true },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("manage_questions_button")
+            ) {
+                Text(
+                    text = "Questions (${questions.size}/$MAX_MOST_LIKELY_QUESTIONS)",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.accentText
+                )
+            }
+            OutlinedButton(
+                onClick = {
+                    editingQuestion = null
+                    showEditorDialog = true
+                },
+                enabled = canAddMore,
+                shape = CircleShape,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("add_question_button")
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Add", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(16.dp),
             color = if (tokens.isSunny) tokens.softAccent else MaterialTheme.colorScheme.secondaryContainer,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "PROMPT ${promptIndex + 1} / ${prompts.size} · LIVE CREW",
-                    style = TabularNumStyle.copy(
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.onSecondaryContainer
+                if (hasActiveQuestion) {
+                    Text(
+                        text = if (questions.isNotEmpty()) {
+                            "QUESTION ${safePromptIndex + 1} / ${questions.size}"
+                        } else {
+                            "ROUND IN PROGRESS"
+                        },
+                        style = TabularNumStyle.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.onSecondaryContainer
+                        )
                     )
-                )
-                Text(
-                    text = "Who's most likely to $currentPrompt?",
-                    fontSize = 18.sp,
-                    lineHeight = 24.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSecondaryContainer
-                )
+                    Text(
+                        text = "Who's most likely to $activeQuestion?",
+                        fontSize = 17.sp,
+                        lineHeight = 23.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                } else if (questions.isEmpty()) {
+                    Text(
+                        text = "No questions yet. Add one for your crew to start playing.",
+                        fontSize = 13.sp,
+                        color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Button(
+                        onClick = {
+                            editingQuestion = null
+                            showEditorDialog = true
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.primary,
+                            contentColor = tokens.onPrimary
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("empty_add_question_button")
+                    ) {
+                        Text("Add", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                } else {
+                    Text(
+                        text = "Ready to play with ${questions.size} question${if (questions.size == 1) "" else "s"}.",
+                        fontSize = 13.sp,
+                        color = if (tokens.isSunny) tokens.text else MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Button(
+                        onClick = { startOrAdvanceRound(0, System.currentTimeMillis()) },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.primary,
+                            contentColor = tokens.onPrimary
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("start_most_likely_button")
+                    ) {
+                        Text("Start round", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         }
 
         if (!revealed) {
-            Text(
-                text = if (myVoteTarget != null) {
-                    "You voted for $myVoteTarget · $totalVotes voted"
-                } else {
-                    "Cast your vote · $totalVotes voted so far"
-                },
-                style = TabularNumStyle.copy(fontSize = 12.sp, color = tokens.muted)
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                roster.chunked(2).forEach { pair ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        pair.forEach { member ->
-                            val isSelected = myVoteTarget == member
-                            Surface(
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onCastVote(activeRoundId, member)
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (isSelected) {
-                                    if (tokens.isSunny) tokens.softAccent else MaterialTheme.colorScheme.secondaryContainer
-                                } else {
-                                    if (tokens.isSunny) tokens.background else MaterialTheme.colorScheme.surfaceContainerHigh
-                                },
-                                border = BorderStroke(
-                                    if (isSelected) 1.5.dp else 1.dp,
-                                    if (isSelected) tokens.primary else tokens.borderSubtle
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(52.dp)
-                                    .testTag("vote_member_${member.lowercase().replace(" ", "_")}")
-                            ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
-                                    Text(
-                                        text = if (isSelected) "✓ $member" else member,
-                                        fontSize = 14.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                        color = if (isSelected) tokens.primary else tokens.text,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+            if (hasActiveQuestion) {
+                Text(
+                    text = if (myVoteTarget != null) {
+                        "You voted for $myVoteTarget · $totalVotes voted"
+                    } else {
+                        "Cast your vote · $totalVotes voted so far"
+                    },
+                    style = TabularNumStyle.copy(fontSize = 12.sp, color = tokens.muted)
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    roster.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            pair.forEach { member ->
+                                val isSelected = myVoteTarget == member
+                                Surface(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onCastVote(activeRoundId, member)
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isSelected) {
+                                        if (tokens.isSunny) tokens.softAccent else MaterialTheme.colorScheme.secondaryContainer
+                                    } else {
+                                        if (tokens.isSunny) tokens.background else MaterialTheme.colorScheme.surfaceContainerHigh
+                                    },
+                                    border = BorderStroke(
+                                        if (isSelected) 1.5.dp else 1.dp,
+                                        if (isSelected) tokens.primary else tokens.borderSubtle
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(52.dp)
+                                        .testTag("vote_member_${member.lowercase().replace(" ", "_")}")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                                        Text(
+                                            text = if (isSelected) "✓ $member" else member,
+                                            fontSize = 14.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                            color = if (isSelected) tokens.primary else tokens.text,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
+                            if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                         }
-                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -767,23 +873,24 @@ private fun MostLikelyGameTab(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedButton(
-                    onClick = {
-                        onUpdateRound(activeRoundId + 1, (promptIndex + 1) % prompts.size, deckSeed, false)
-                    },
-                    shape = RoundedCornerShape(14.dp),
+                    onClick = { startOrAdvanceRound(safePromptIndex + 1, deckSeed) },
+                    enabled = hasActiveQuestion && questions.isNotEmpty(),
+                    shape = CircleShape,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
+                        .testTag("skip_question_button")
                 ) {
-                    Text("Skip")
+                    Text("Skip", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Button(
                     onClick = {
+                        if (!hasActiveQuestion) return@Button
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onUpdateRound(activeRoundId, promptIndex, deckSeed, true)
+                        onUpdateRound(activeRoundId, safePromptIndex, deckSeed, true, activePromptId, activeQuestion)
                     },
-                    enabled = totalVotes > 0,
-                    shape = RoundedCornerShape(14.dp),
+                    enabled = hasActiveQuestion && totalVotes > 0,
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = tokens.primary,
                         contentColor = tokens.onPrimary
@@ -793,7 +900,7 @@ private fun MostLikelyGameTab(
                         .height(48.dp)
                         .testTag("reveal_votes_button")
                 ) {
-                    Text("Reveal ($totalVotes)", fontWeight = FontWeight.SemiBold)
+                    Text("Reveal ($totalVotes)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         } else {
@@ -866,23 +973,21 @@ private fun MostLikelyGameTab(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedButton(
-                    onClick = {
-                        onUpdateRound(activeRoundId + 1, 0, System.currentTimeMillis(), false)
-                    },
-                    shape = RoundedCornerShape(14.dp),
+                    onClick = { startOrAdvanceRound(0, System.currentTimeMillis()) },
+                    enabled = questions.isNotEmpty(),
+                    shape = CircleShape,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Shuffle")
+                    Text("Shuffle", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Button(
-                    onClick = {
-                        onUpdateRound(activeRoundId + 1, (promptIndex + 1) % prompts.size, deckSeed, false)
-                    },
-                    shape = RoundedCornerShape(14.dp),
+                    onClick = { startOrAdvanceRound(safePromptIndex + 1, deckSeed) },
+                    enabled = questions.isNotEmpty(),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = tokens.primary,
                         contentColor = tokens.onPrimary
@@ -892,8 +997,177 @@ private fun MostLikelyGameTab(
                         .height(48.dp)
                         .testTag("next_prompt_button")
                 ) {
-                    Text("Next Prompt", fontWeight = FontWeight.SemiBold)
+                    Text("Next", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
+            }
+        }
+    }
+
+    if (showManageDialog) {
+        CrewCenteredDialog(
+            onDismiss = { showManageDialog = false },
+            testTag = "manage_questions_dialog"
+        ) { dismiss ->
+            Text(
+                text = "Most Likely questions",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = tokens.text
+            )
+            Text(
+                text = "${questions.size}/$MAX_MOST_LIKELY_QUESTIONS saved for your crew",
+                fontSize = 12.sp,
+                color = tokens.muted,
+                modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
+            )
+            if (questions.isEmpty()) {
+                Text(
+                    text = "No questions yet. Add one to get started.",
+                    fontSize = 13.sp,
+                    color = tokens.muted,
+                    modifier = Modifier.padding(vertical = 12.dp)
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 280.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    questions.forEach { item ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = tokens.background,
+                            border = BorderStroke(1.dp, tokens.borderSubtle),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = item.text,
+                                    fontSize = 13.sp,
+                                    color = tokens.text,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = {
+                                        editingQuestion = item
+                                        showEditorDialog = true
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = "Edit question",
+                                        tint = tokens.accentText,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onDeleteQuestion(item.id) }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = "Delete question",
+                                        tint = tokens.liveCoral,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(
+                onClick = {
+                    editingQuestion = null
+                    showEditorDialog = true
+                },
+                enabled = canAddMore,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = tokens.primary,
+                    contentColor = tokens.onPrimary
+                ),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Text("Add question", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+            TextButton(
+                onClick = dismiss,
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Text("Close", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = tokens.accentText)
+            }
+        }
+    }
+
+    if (showEditorDialog) {
+        val current = editingQuestion
+        var draft by remember(current?.id) { mutableStateOf(current?.text.orEmpty()) }
+        val cleanDraft = draft.trim()
+        CrewCenteredDialog(
+            onDismiss = { showEditorDialog = false },
+            testTag = "question_editor_dialog"
+        ) { dismiss ->
+            Text(
+                text = if (current == null) "Add question" else "Edit question",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = tokens.text
+            )
+            Text(
+                text = "Finish the line: \"Who's most likely to ...?\"",
+                fontSize = 12.sp,
+                color = tokens.muted,
+                modifier = Modifier.padding(top = 4.dp, bottom = 10.dp)
+            )
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { if (it.length <= MAX_MOST_LIKELY_QUESTION_LENGTH) draft = it },
+                placeholder = { Text("order fries for the table", fontSize = 13.sp) },
+                singleLine = false,
+                maxLines = 3,
+                supportingText = { Text("${draft.length}/$MAX_MOST_LIKELY_QUESTION_LENGTH", fontSize = 11.sp) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("question_text_input")
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Button(
+                onClick = {
+                    if (cleanDraft.isNotBlank()) {
+                        if (current == null) {
+                            onAddQuestion(cleanDraft)
+                        } else {
+                            onEditQuestion(current.id, cleanDraft)
+                        }
+                        dismiss()
+                    }
+                },
+                enabled = cleanDraft.isNotBlank() && (current != null || canAddMore),
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = tokens.primary,
+                    contentColor = tokens.onPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("save_question_button")
+            ) {
+                Text("Save", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+            TextButton(
+                onClick = dismiss,
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Text("Cancel", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = tokens.muted)
             }
         }
     }
@@ -1027,11 +1301,11 @@ private fun MemoryMatchGameTab(
                             onClick = { onCardTap(card) },
                             shape = RoundedCornerShape(16.dp),
                             color = when {
-                                card.isMatched -> if (tokens.isSunny) tokens.tileMint.background else MintPulse.copy(alpha = 0.2f)
+                                card.isMatched -> tokens.tileMint.background
                                 rotation >= 90f -> if (tokens.isSunny) tokens.softAccent else MaterialTheme.colorScheme.secondaryContainer
                                 else -> tokens.primary
                             },
-                            border = if (card.isMatched) BorderStroke(1.5.dp, MintPulse) else null,
+                            border = if (card.isMatched) BorderStroke(1.5.dp, tokens.onlineDot) else null,
                             modifier = Modifier
                                 .weight(1f)
                                 .aspectRatio(0.92f)
@@ -1071,8 +1345,8 @@ private fun MemoryMatchGameTab(
             val stars = calculateMatchStars(moves = moves, pairCount = 6)
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = if (tokens.isSunny) tokens.tileMint.background else MintPulse.copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, MintPulse),
+                color = tokens.tileMint.background,
+                border = BorderStroke(1.dp, tokens.onlineDot),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("match_victory_banner")
@@ -1094,7 +1368,7 @@ private fun MemoryMatchGameTab(
                                 Icon(
                                     imageVector = Icons.Default.Star,
                                     contentDescription = null,
-                                    tint = if (i < stars) GoldenAmber else tokens.borderSubtle,
+                                    tint = if (i < stars) tokens.starYellow else tokens.borderSubtle,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }

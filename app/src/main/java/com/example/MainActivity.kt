@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        com.example.data.media.CrewMediaUploader.verifyConfigAtStartup()
         // Read saved theme synchronously before super/first draw so there is zero flash of wrong colors
         val syncPrefs = getSharedPreferences("crewpin_theme_sync", MODE_PRIVATE)
         val initialIsSunny = syncPrefs.getBoolean("is_sunny", true)

@@ -80,12 +80,7 @@ import com.example.data.prefs.AppThemeMode
 import com.example.data.prefs.CrewSettings
 import com.example.ui.CrewPinUiState
 import com.example.ui.theme.CrewTheme
-import com.example.ui.theme.ElectricSky
-import com.example.ui.theme.GoldenAmber
-import com.example.ui.theme.LavenderPop
 import com.example.ui.theme.LocalThemeTransition
-import com.example.ui.theme.MintPulse
-import com.example.ui.theme.SunsetCoral
 import com.example.ui.theme.ThemePreviewCardPair
 import com.example.ui.theme.ThemeTransitionMode
 import kotlin.math.roundToInt
@@ -125,7 +120,7 @@ fun AccountProfileCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(
             1.dp,
-            Brush.horizontalGradient(listOf(ElectricSky.copy(alpha = 0.5f), LavenderPop.copy(alpha = 0.5f)))
+            CrewTheme.tokens.border
         ),
         shape = MaterialTheme.shapes.large
     ) {
@@ -156,7 +151,7 @@ fun AccountProfileCard(
                     )
                     Surface(
                         shape = CircleShape,
-                        color = SunsetCoral,
+                        color = CrewTheme.tokens.primary,
                         modifier = Modifier
                             .size(22.dp)
                             .align(Alignment.BottomEnd)
@@ -271,16 +266,7 @@ fun AppSettingsCard(
             5 to "Rose"
         )
     }
-    val chatBgSwatches = remember {
-        listOf(
-            Color.Transparent,
-            Color(0xFF1F332B),
-            Color(0xFF1D2939),
-            Color(0xFF332D22),
-            Color(0xFF362421),
-            Color(0xFF35212B)
-        )
-    }
+    val chatBgSwatches = CrewTheme.tokens.chatBgPresets
 
     Card(
         modifier = modifier
@@ -522,9 +508,17 @@ fun CrewSnapshotAndToolsCard(
             .fillMaxWidth()
             .testTag("crew_snapshot_card"),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        border = BorderStroke(1.dp, GoldenAmber.copy(alpha = 0.4f)),
+        border = BorderStroke(1.dp, CrewTheme.tokens.border),
         shape = MaterialTheme.shapes.large
     ) {
+        val tokens = CrewTheme.tokens
+        val recapStats = buildList {
+            if (uiState.memories.isNotEmpty()) add("📸 ${uiState.memories.size} Memories" to tokens.accentText)
+            if (uiState.quotes.isNotEmpty()) add("💬 ${uiState.quotes.size} Quotes" to tokens.primary)
+            if (uiState.jamTracks.isNotEmpty()) add("🎵 ${uiState.jamTracks.size} Songs" to tokens.badgeText)
+            if (uiState.movies.isNotEmpty()) add("🎬 ${uiState.movies.size} Movies" to tokens.accentText)
+            if (uiState.spots.isNotEmpty()) add("📍 ${uiState.spots.size} Spots" to tokens.statusHomeText)
+        }
         Column(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -533,19 +527,25 @@ fun CrewSnapshotAndToolsCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = GoldenAmber)
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = tokens.accentText)
                 Text("Crew Snapshot & Recap", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TagPill("📸 ${uiState.memories.size} Memories", SunsetCoral)
-                TagPill("💬 ${uiState.quotes.size} Quotes", LavenderPop)
-                TagPill("🎵 ${uiState.jamTracks.size} Songs", GoldenAmber)
-                TagPill("🎬 ${uiState.movies.size} Movies", ElectricSky)
-                TagPill("📍 ${uiState.spots.size} Spots", MintPulse)
+            if (recapStats.isEmpty()) {
+                Text(
+                    text = "No notes or memories yet this week.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.muted
+                )
+            } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    recapStats.forEach { (label, accent) ->
+                        TagPill(label, accent)
+                    }
+                }
             }
 
             Button(

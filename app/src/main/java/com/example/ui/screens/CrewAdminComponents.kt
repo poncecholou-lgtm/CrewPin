@@ -71,10 +71,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.local.CrewDoc
 import com.example.ui.CrewPinUiState
-import com.example.ui.theme.ElectricSky
-import com.example.ui.theme.GoldenAmber
-import com.example.ui.theme.MintPulse
-import com.example.ui.theme.SunsetCoral
+import com.example.ui.theme.CrewTheme
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -116,7 +113,7 @@ fun CrewAdminDialog(
                             Icon(
                                 imageVector = Icons.Default.AdminPanelSettings,
                                 contentDescription = null,
-                                tint = GoldenAmber
+                                tint = CrewTheme.tokens.accentText
                             )
                             Text("Admin Controls", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -203,7 +200,7 @@ fun CrewAdminDialog(
                                         text = crew.inviteCode,
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = MintPulse
+                                        color = CrewTheme.tokens.onlineDot
                                     )
                                 }
                                 Row {
@@ -253,7 +250,7 @@ fun CrewAdminDialog(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                TagPill("CREATOR", GoldenAmber)
+                                TagPill("CREATOR", CrewTheme.tokens.badgeText)
                             }
 
                             // Cloud synced members (non-owner)
@@ -347,15 +344,15 @@ fun CrewAdminDialog(
 
                     // Moderation & Danger Zone
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = SunsetCoral.copy(alpha = 0.08f)),
-                        border = BorderStroke(1.dp, SunsetCoral.copy(alpha = 0.35f)),
+                        colors = CardDefaults.cardColors(containerColor = CrewTheme.tokens.liveCoral.copy(alpha = 0.08f)),
+                        border = BorderStroke(1.dp, CrewTheme.tokens.liveCoral.copy(alpha = 0.35f)),
                         shape = MaterialTheme.shapes.large
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("Server Actions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = SunsetCoral)
+                            Text("Server Actions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = CrewTheme.tokens.liveCoral)
                             OutlinedButton(
                                 onClick = { confirmClearChat = true },
                                 modifier = Modifier
@@ -486,7 +483,7 @@ private fun MemberModerationRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 if (isTargetAdmin) {
-                    TagPill("ADMIN", ElectricSky)
+                    TagPill("ADMIN", CrewTheme.tokens.accentText)
                 }
             }
             Text(
@@ -500,7 +497,7 @@ private fun MemberModerationRow(
                 Icon(
                     imageVector = Icons.Default.Shield,
                     contentDescription = if (isTargetAdmin) "Demote $displayName from admin" else "Promote $displayName to admin",
-                    tint = if (isTargetAdmin) ElectricSky else MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = if (isTargetAdmin) CrewTheme.tokens.accentText else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -516,7 +513,7 @@ private fun MemberModerationRow(
                 Icon(
                     imageVector = Icons.Default.Block,
                     contentDescription = "Ban $displayName",
-                    tint = SunsetCoral
+                    tint = CrewTheme.tokens.liveCoral
                 )
             }
         }
@@ -686,9 +683,9 @@ fun MemberProfileActionSheet(
                                         fontWeight = FontWeight.Bold
                                     )
                                     if (target.isOwner) {
-                                        TagPill("CREATOR", GoldenAmber)
+                                        TagPill("CREATOR", CrewTheme.tokens.badgeText)
                                     } else if (target.isAdmin) {
-                                        TagPill("ADMIN", ElectricSky)
+                                        TagPill("ADMIN", CrewTheme.tokens.accentText)
                                     }
                                 }
                                 Text(
@@ -705,7 +702,7 @@ fun MemberProfileActionSheet(
                             SheetActionRow(
                                 icon = Icons.Default.Shield,
                                 label = if (target.isAdmin) "Remove Admin Role" else "Make Co-Admin",
-                                tint = if (target.isAdmin) MaterialTheme.colorScheme.onSurface else ElectricSky,
+                                tint = if (target.isAdmin) MaterialTheme.colorScheme.onSurface else CrewTheme.tokens.accentText,
                                 testTag = "member_action_toggle_admin",
                                 onClick = {
                                     onToggleAdminRole(!target.isAdmin)

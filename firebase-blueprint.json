@@ -389,6 +389,8 @@
         "promptIndex": { "type": "integer" },
         "deckSeed": { "type": "integer" },
         "revealed": { "type": "boolean" },
+        "promptId": { "type": "string" },
+        "promptText": { "type": "string" },
         "updatedBy": { "type": "string" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -405,6 +407,34 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "roundId", "targetName", "updatedAt"]
+    },
+    "MostLikelyQuestion": {
+      "title": "MostLikelyQuestion",
+      "description": "Crew-owned custom question for Most Likely.",
+      "type": "object",
+      "properties": {
+        "text": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["text", "createdBy", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "PickWheelChoice": {
+      "title": "PickWheelChoice",
+      "description": "Crew-owned custom choice for the Pick for us wheel.",
+      "type": "object",
+      "properties": {
+        "tab": { "type": "string", "enum": ["eat", "do"] },
+        "label": { "type": "string" },
+        "emoji": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tab", "label", "emoji", "createdBy", "updatedBy", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -431,6 +461,8 @@
     "/crews/{crewId}/expenses/{expenseId}": { "schema": { "$ref": "#/entities/Expense" }, "description": "Shared expenses." },
     "/crews/{crewId}/arcadeScores/{scoreUid}": { "schema": { "$ref": "#/entities/ArcadeScore" }, "description": "Per-user Crew Arcade leaderboards." },
     "/crews/{crewId}/arcadeRounds/{roundDocId}": { "schema": { "$ref": "#/entities/ArcadeRound" }, "description": "Shared Most Likely round state." },
-    "/crews/{crewId}/arcadeVotes/{voterUid}": { "schema": { "$ref": "#/entities/ArcadeVote" }, "description": "Per-user Most Likely votes." }
+    "/crews/{crewId}/arcadeVotes/{voterUid}": { "schema": { "$ref": "#/entities/ArcadeVote" }, "description": "Per-user Most Likely votes." },
+    "/crews/{crewId}/mostLikelyQuestions/{questionId}": { "schema": { "$ref": "#/entities/MostLikelyQuestion" }, "description": "Crew-owned Most Likely questions." },
+    "/crews/{crewId}/pickWheelChoices/{choiceId}": { "schema": { "$ref": "#/entities/PickWheelChoice" }, "description": "Crew-owned Pick for us wheel choices." }
   }
 }

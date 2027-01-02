@@ -622,6 +622,22 @@ class CrewPinRepository(
     fun observeArcadeVotes(crewId: String, uid: String): Flow<List<ArcadeVoteDoc>> =
         safeSnapshotFlow("crews/$crewId/arcadeVotes", crewCol(crewId, "arcadeVotes"), ArcadeVoteDoc::class.java, uid)
 
+    fun observeMostLikelyQuestions(crewId: String, uid: String): Flow<List<MostLikelyQuestionDoc>> =
+        safeSnapshotFlow(
+            "crews/$crewId/mostLikelyQuestions",
+            crewCol(crewId, "mostLikelyQuestions"),
+            MostLikelyQuestionDoc::class.java,
+            uid
+        ).map { list -> list.sortedWith(compareBy<MostLikelyQuestionDoc> { it.createdAtMs }.thenBy { it.id }) }
+
+    fun observePickWheelChoices(crewId: String, uid: String): Flow<List<PickWheelChoiceDoc>> =
+        safeSnapshotFlow(
+            "crews/$crewId/pickWheelChoices",
+            crewCol(crewId, "pickWheelChoices"),
+            PickWheelChoiceDoc::class.java,
+            uid
+        ).map { list -> list.sortedWith(compareBy<PickWheelChoiceDoc> { it.createdAtMs }.thenBy { it.id }) }
+
     fun observeExpenses(crewId: String, uid: String): Flow<List<ExpenseEntity>> =
         safeSnapshotFlow("crews/$crewId/expenses", crewCol(crewId, "expenses"), ExpenseEntity::class.java, uid)
             .map { list -> list.sortedByDescending { it.createdAtMs } }
@@ -1338,7 +1354,9 @@ class CrewPinRepository(
         roundId: Int,
         promptIndex: Int,
         deckSeed: Long,
-        revealed: Boolean
+        revealed: Boolean,
+        promptId: String = "",
+        promptText: String = ""
     ): Result<Unit> {
         val docPath = "crews/$crewId/arcadeRounds/mostLikely"
         return try {
@@ -1349,6 +1367,8 @@ class CrewPinRepository(
                     "promptIndex" to promptIndex.coerceIn(0, 1_000),
                     "deckSeed" to deckSeed.coerceAtLeast(0L),
                     "revealed" to revealed,
+                    "promptId" to promptId.trim().take(128),
+                    "promptText" to promptText.trim().take(200),
                     "updatedBy" to uid,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -1386,6 +1406,128 @@ class CrewPinRepository(
             Result.failure(e)
         }
     }
+
+    suspend fun addMostLikelyQuestion(crewId: String, text: String): Result<String> {
+        val clean = text.trim().take(200)
+        if (clean.isBlank()) return Result.failure(IllegalArgumentException("Question cannot be blank"))
+        var docPath = "crews/$crewId/mostLikelyQuestions"
+        return try {
+            val uid = requireUserId()
+            val ref = crewCol(crewId, "mostLikelyQuestions").document()
+            docPath = ref.path
+            ref.set(
+                mapOf(
+                    "text" to clean,
+                    "createdBy" to uid,
+                    "updatedBy" to uid,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateMostLikelyQuestion(crewId: String, id: String, text: String): Result<Unit> {
+        val clean = text.trim().take(200)
+        if (id.isBlank() || clean.isBlank()) {
+            return Result.failure(IllegalArgumentException("Question cannot be blank"))
+        }
+        val docPath = "crews/$crewId/mostLikelyQuestions/$id"
+        return try {
+            val uid = requireUserId()
+            crewCol(crewId, "mostLikelyQuestions").document(id).update(
+                mapOf(
+                    "text" to clean,
+                    "updatedBy" to uid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteMostLikelyQuestion(crewId: String, id: String): Result<Unit> =
+        deleteDoc(crewId, "mostLikelyQuestions", id)
+
+    suspend fun addPickWheelChoice(
+        crewId: String,
+        tab: String,
+        label: String,
+        emoji: String
+    ): Result<String> {
+        val cleanTab = if (tab == "do") "do" else "eat"
+        val cleanLabel = label.trim().take(60)
+        val cleanEmoji = emoji.trim().take(12)
+        if (cleanLabel.isBlank()) return Result.failure(IllegalArgumentException("Choice cannot be blank"))
+        var docPath = "crews/$crewId/pickWheelChoices"
+        return try {
+            val uid = requireUserId()
+            val ref = crewCol(crewId, "pickWheelChoices").document()
+            docPath = ref.path
+            ref.set(
+                mapOf(
+                    "tab" to cleanTab,
+                    "label" to cleanLabel,
+                    "emoji" to cleanEmoji,
+                    "createdBy" to uid,
+                    "updatedBy" to uid,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updatePickWheelChoice(
+        crewId: String,
+        id: String,
+        label: String,
+        emoji: String
+    ): Result<Unit> {
+        val cleanLabel = label.trim().take(60)
+        val cleanEmoji = emoji.trim().take(12)
+        if (id.isBlank() || cleanLabel.isBlank()) {
+            return Result.failure(IllegalArgumentException("Choice cannot be blank"))
+        }
+        val docPath = "crews/$crewId/pickWheelChoices/$id"
+        return try {
+            val uid = requireUserId()
+            crewCol(crewId, "pickWheelChoices").document(id).update(
+                mapOf(
+                    "label" to cleanLabel,
+                    "emoji" to cleanEmoji,
+                    "updatedBy" to uid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deletePickWheelChoice(crewId: String, id: String): Result<Unit> =
+        deleteDoc(crewId, "pickWheelChoices", id)
 
     suspend fun deleteChatMessage(crewId: String, id: String): Result<Unit> = deleteDoc(crewId, "messages", id)
 

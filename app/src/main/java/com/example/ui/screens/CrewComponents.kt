@@ -42,8 +42,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.CrewAsyncImage
 import com.example.ui.theme.CrewPalette
 import com.example.ui.theme.CrewTheme
-import com.example.ui.theme.MintPulse
-import com.example.ui.theme.SunsetCoral
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -176,6 +177,51 @@ fun TagPill(
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
             maxLines = 1
         )
+    }
+}
+
+/** Shared pill chip used across filters, tabs, and option pickers. */
+@Composable
+fun CrewChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: ImageVector? = null
+) {
+    val tokens = CrewTheme.tokens
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = if (selected) tokens.softAccent else tokens.card,
+        border = BorderStroke(1.dp, if (selected) tokens.primary else tokens.border),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 36.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (leadingIcon != null) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = if (selected) tokens.accentText else tokens.muted,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) tokens.accentText else tokens.muted,
+                maxLines = 1
+            )
+        }
     }
 }
 

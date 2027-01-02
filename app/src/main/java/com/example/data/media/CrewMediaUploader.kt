@@ -560,10 +560,15 @@ object CrewMediaUploader {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            lastUploadError = e.message?.take(140) ?: e.javaClass.simpleName
             Log.e(TAG, "Cloudinary media upload failed: ${e.javaClass.simpleName} ${e.message}", e)
             Result.failure(e)
         }
     }
+
+    @Volatile
+    var lastUploadError: String? = null
+        internal set
 
     fun isCloudinaryConfigured(): Boolean {
         val cloudName = BuildConfig.CLOUDINARY_CLOUD_NAME.trim()
@@ -572,6 +577,18 @@ object CrewMediaUploader {
         val presetOk = uploadPreset.isNotBlank() && !uploadPreset.startsWith("YOUR_", ignoreCase = true)
         return cloudOk && presetOk
     }
+
+    /** Logs media upload readiness at app start without touching upload behavior. */
+    fun verifyConfigAtStartup() {
+        if (isCloudinaryConfigured()) {
+            Log.i(TAG, "Media uploads configured: full quality")
+        } else {
+            Log.w(TAG, "Media uploads in limited mode: cloud name or upload preset missing/placeholder")
+        }
+    }
+
+    fun mediaStatusSummary(): String =
+        if (isCloudinaryConfigured()) "Uploads: full quality" else "Uploads: limited mode"
 
     private suspend fun prepareCompactInlineFallback(
         payload: PreparedImagePayload

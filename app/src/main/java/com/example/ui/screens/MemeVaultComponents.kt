@@ -456,10 +456,10 @@ fun MemeCard(
         }
     } else {
         val badgeAccent = when (parsed.kind) {
-            MemeMediaKind.STICKER -> SoftRose
-            MemeMediaKind.PHOTO -> ElectricSky
-            MemeMediaKind.GIF -> LavenderPop
-            MemeMediaKind.PLAIN -> GoldenAmber
+            MemeMediaKind.STICKER -> tokens.tilePink.content
+            MemeMediaKind.PHOTO -> tokens.accentText
+            MemeMediaKind.GIF -> tokens.primary
+            MemeMediaKind.PLAIN -> tokens.badgeText
         }
 
         Card(
@@ -486,12 +486,12 @@ fun MemeCard(
                         modifier = Modifier.weight(1f)
                     )
                     TagPill(text = badgeText, accent = badgeAccent)
-                    TagPill(text = "${meme.useCount}x", accent = GoldenAmber)
+                    TagPill(text = "${meme.useCount}x", accent = tokens.badgeText)
                 }
 
                 when (parsed.kind) {
                     MemeMediaKind.STICKER -> {
-                        val accent = MEME_STICKER_PACK.firstOrNull { it.emoji == parsed.mediaValue }?.accent ?: SoftRose
+                        val accent = MEME_STICKER_PACK.firstOrNull { it.emoji == parsed.mediaValue }?.accent ?: tokens.tilePink.content
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = accent.copy(alpha = 0.14f),

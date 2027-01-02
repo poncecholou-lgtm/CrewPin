@@ -265,9 +265,12 @@ private val placeSearchHttpClient: OkHttpClient by lazy {
         .build()
 }
 
+@Volatile
+private var lastNominatimRequestAtMs: Long = 0L
+
 /**
- * Searches real places using OpenStreetMap Nominatim (HTTPS, zero API keys, polite User-Agent)
- * with Android [Geocoder] fallback when Nominatim is unreachable.
+ * Searches real places using OpenStreetMap Nominatim (HTTPS, zero API keys, polite User-Agent,
+ * max 1 request/sec) with Android [Geocoder] fallback when Nominatim is unreachable.
  */
 internal suspend fun searchPlacesForSpot(
     context: Context,
@@ -275,6 +278,12 @@ internal suspend fun searchPlacesForSpot(
 ): List<PlaceSearchResult> = withContext(Dispatchers.IO) {
     val clean = query.trim()
     if (clean.length < 2) return@withContext emptyList()
+    val now = System.currentTimeMillis()
+    val elapsed = now - lastNominatimRequestAtMs
+    if (elapsed < 1000L) {
+        kotlinx.coroutines.delay(1000L - elapsed)
+    }
+    lastNominatimRequestAtMs = System.currentTimeMillis()
 
     val nominatimResults = runCatching {
         val encoded = URLEncoder.encode(clean, "UTF-8")

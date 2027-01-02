@@ -102,6 +102,8 @@ data class CrewPinUiState(
     val arcadeScores: List<ArcadeScoreDoc> = emptyList(),
     val arcadeMostLikelyRound: ArcadeRoundDoc? = null,
     val arcadeMostLikelyVotes: List<ArcadeVoteDoc> = emptyList(),
+    val mostLikelyQuestions: List<MostLikelyQuestionDoc> = emptyList(),
+    val pickWheelChoices: List<PickWheelChoiceDoc> = emptyList(),
     val expenses: List<ExpenseEntity> = emptyList(),
     val snackbarMessage: String? = null,
     val errorMessage: String? = null
@@ -665,9 +667,13 @@ class CrewPinViewModel(
     private val localArcadeScores = MutableStateFlow<List<ArcadeScoreDoc>>(emptyList())
     private val localArcadeRound = MutableStateFlow<ArcadeRoundDoc?>(null)
     private val localArcadeVotes = MutableStateFlow<List<ArcadeVoteDoc>>(emptyList())
+    private val localMostLikelyQuestions = MutableStateFlow<List<MostLikelyQuestionDoc>>(emptyList())
+    private val localPickWheelChoices = MutableStateFlow<List<PickWheelChoiceDoc>>(emptyList())
     private val arcadeScoresFlow = if (guestStore != null) localArcadeScores else crewListFlow({ requireNotNull(repository).observeArcadeScores(it, currentUserId) }, "Failed to load arcade scores")
     private val arcadeRoundFlow = if (guestStore != null) localArcadeRound else crewListFlow({ requireNotNull(repository).observeArcadeRounds(it, currentUserId) }, "Failed to load arcade round").map { list -> list.firstOrNull { it.id == "mostLikely" } ?: list.firstOrNull() }
     private val arcadeVotesFlow = if (guestStore != null) localArcadeVotes else crewListFlow({ requireNotNull(repository).observeArcadeVotes(it, currentUserId) }, "Failed to load arcade votes")
+    private val mostLikelyQuestionsFlow = if (guestStore != null) localMostLikelyQuestions else crewListFlow({ requireNotNull(repository).observeMostLikelyQuestions(it, currentUserId) }, "Couldn't load questions")
+    private val pickWheelChoicesFlow = if (guestStore != null) localPickWheelChoices else crewListFlow({ requireNotNull(repository).observePickWheelChoices(it, currentUserId) }, "Couldn't load wheel choices")
     private val expensesFlow = guestStore?.expenses ?: crewListFlow({ requireNotNull(repository).observeExpenses(it, currentUserId) }, "Failed to load expenses")
 
     private val localPrefsFlow = combine(
@@ -741,9 +747,11 @@ class CrewPinViewModel(
     private val arcadeFlow = combine(
         arcadeScoresFlow,
         arcadeRoundFlow,
-        arcadeVotesFlow
-    ) { scores, round, votes ->
-        ArcadeSlice(scores, round, votes)
+        arcadeVotesFlow,
+        mostLikelyQuestionsFlow,
+        pickWheelChoicesFlow
+    ) { scores, round, votes, questions, choices ->
+        ArcadeSlice(scores, round, votes, questions, choices)
     }
 
     private val userEmail: String? = initialEmail
@@ -859,6 +867,8 @@ class CrewPinViewModel(
             arcadeScores = arcade.scores,
             arcadeMostLikelyRound = arcade.round,
             arcadeMostLikelyVotes = arcade.votes,
+            mostLikelyQuestions = arcade.questions,
+            pickWheelChoices = arcade.choices,
             expenses = comm.expenses,
             snackbarMessage = comm.snackbar,
             errorMessage = comm.error
@@ -4211,12 +4221,16 @@ class CrewPinViewModel(
         roundId: Int,
         promptIndex: Int,
         deckSeed: Long,
-        revealed: Boolean
+        revealed: Boolean,
+        promptId: String = "",
+        promptText: String = ""
     ) {
         val uid = currentUserId.ifBlank { return }
         val safeRound = roundId.coerceIn(0, 1_000_000)
         val safePrompt = promptIndex.coerceIn(0, 1_000)
         val safeSeed = deckSeed.coerceAtLeast(0L)
+        val cleanPromptId = promptId.trim().take(128)
+        val cleanPromptText = promptText.trim().take(200)
         if (guestStore != null) {
             localArcadeRound.value = ArcadeRoundDoc(
                 id = "mostLikely",
@@ -4224,6 +4238,8 @@ class CrewPinViewModel(
                 promptIndex = safePrompt,
                 deckSeed = safeSeed,
                 revealed = revealed,
+                promptId = cleanPromptId,
+                promptText = cleanPromptText,
                 updatedBy = uid
             )
             return
@@ -4231,7 +4247,129 @@ class CrewPinViewModel(
         val crewId = uiState.value.activeCrew?.id ?: return
         val repo = repository ?: return
         viewModelScope.launch {
-            repo.saveArcadeMostLikelyRound(crewId, safeRound, safePrompt, safeSeed, revealed)
+            repo.saveArcadeMostLikelyRound(
+                crewId,
+                safeRound,
+                safePrompt,
+                safeSeed,
+                revealed,
+                cleanPromptId,
+                cleanPromptText
+            )
+        }
+    }
+
+    fun addMostLikelyQuestion(text: String) {
+        val clean = text.trim().take(200)
+        if (clean.isBlank()) return
+        if (uiState.value.mostLikelyQuestions.size >= 50) {
+            snackbarFlow.value = "Limit reached: up to 50 questions."
+            return
+        }
+        val uid = currentUserId.ifBlank { return }
+        if (guestStore != null) {
+            localMostLikelyQuestions.value = localMostLikelyQuestions.value + MostLikelyQuestionDoc(
+                id = java.util.UUID.randomUUID().toString(),
+                text = clean,
+                createdBy = uid,
+                updatedBy = uid
+            )
+            return
+        }
+        val crewId = activeCrewIdOrWarn() ?: return
+        val repo = repository ?: return
+        viewModelScope.launch {
+            reportResult(repo.addMostLikelyQuestion(crewId, clean), "Question added")
+        }
+    }
+
+    fun updateMostLikelyQuestion(id: String, text: String) {
+        val clean = text.trim().take(200)
+        if (id.isBlank() || clean.isBlank()) return
+        val uid = currentUserId.ifBlank { return }
+        if (guestStore != null) {
+            localMostLikelyQuestions.value = localMostLikelyQuestions.value.map {
+                if (it.id == id) it.copy(text = clean, updatedBy = uid) else it
+            }
+            return
+        }
+        val crewId = activeCrewIdOrWarn() ?: return
+        val repo = repository ?: return
+        viewModelScope.launch {
+            reportResult(repo.updateMostLikelyQuestion(crewId, id, clean), "Question updated")
+        }
+    }
+
+    fun deleteMostLikelyQuestion(id: String) {
+        if (id.isBlank()) return
+        if (guestStore != null) {
+            localMostLikelyQuestions.value = localMostLikelyQuestions.value.filterNot { it.id == id }
+            return
+        }
+        val crewId = activeCrewIdOrWarn() ?: return
+        val repo = repository ?: return
+        viewModelScope.launch {
+            reportResult(repo.deleteMostLikelyQuestion(crewId, id), "Question deleted")
+        }
+    }
+
+    fun addPickWheelChoice(tab: String, label: String, emoji: String) {
+        val cleanTab = if (tab == "do") "do" else "eat"
+        val cleanLabel = label.trim().take(60)
+        val cleanEmoji = emoji.trim().take(12)
+        if (cleanLabel.isBlank()) return
+        val tabCount = uiState.value.pickWheelChoices.count { it.tab == cleanTab }
+        if (tabCount >= 12) {
+            snackbarFlow.value = "Limit reached: up to 12 choices per tab."
+            return
+        }
+        val uid = currentUserId.ifBlank { return }
+        if (guestStore != null) {
+            localPickWheelChoices.value = localPickWheelChoices.value + PickWheelChoiceDoc(
+                id = java.util.UUID.randomUUID().toString(),
+                tab = cleanTab,
+                label = cleanLabel,
+                emoji = cleanEmoji,
+                createdBy = uid,
+                updatedBy = uid
+            )
+            return
+        }
+        val crewId = activeCrewIdOrWarn() ?: return
+        val repo = repository ?: return
+        viewModelScope.launch {
+            reportResult(repo.addPickWheelChoice(crewId, cleanTab, cleanLabel, cleanEmoji), "Choice added")
+        }
+    }
+
+    fun updatePickWheelChoice(id: String, label: String, emoji: String) {
+        val cleanLabel = label.trim().take(60)
+        val cleanEmoji = emoji.trim().take(12)
+        if (id.isBlank() || cleanLabel.isBlank()) return
+        val uid = currentUserId.ifBlank { return }
+        if (guestStore != null) {
+            localPickWheelChoices.value = localPickWheelChoices.value.map {
+                if (it.id == id) it.copy(label = cleanLabel, emoji = cleanEmoji, updatedBy = uid) else it
+            }
+            return
+        }
+        val crewId = activeCrewIdOrWarn() ?: return
+        val repo = repository ?: return
+        viewModelScope.launch {
+            reportResult(repo.updatePickWheelChoice(crewId, id, cleanLabel, cleanEmoji), "Choice updated")
+        }
+    }
+
+    fun deletePickWheelChoice(id: String) {
+        if (id.isBlank()) return
+        if (guestStore != null) {
+            localPickWheelChoices.value = localPickWheelChoices.value.filterNot { it.id == id }
+            return
+        }
+        val crewId = activeCrewIdOrWarn() ?: return
+        val repo = repository ?: return
+        viewModelScope.launch {
+            reportResult(repo.deletePickWheelChoice(crewId, id), "Choice deleted")
         }
     }
 
@@ -4838,6 +4976,8 @@ class CrewPinViewModel(
     private data class ArcadeSlice(
         val scores: List<ArcadeScoreDoc>,
         val round: ArcadeRoundDoc?,
-        val votes: List<ArcadeVoteDoc>
+        val votes: List<ArcadeVoteDoc>,
+        val questions: List<MostLikelyQuestionDoc>,
+        val choices: List<PickWheelChoiceDoc>
     )
 }

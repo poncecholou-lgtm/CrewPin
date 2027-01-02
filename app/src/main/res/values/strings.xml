@@ -108,7 +108,7 @@
     <string name="chat_attach_this_that">This/That</string>
     <string name="chat_attach_chess">Chess</string>
     <string name="chat_attach_games">Games</string>
-    <string name="chat_cloudinary_unconfigured">Cloudinary is not configured — photos and voice notes use compact inline fallback.</string>
+    <string name="chat_cloudinary_unconfigured">Uploads are in limited mode — photos use smaller copies and GIF preview only.</string>
 
     <string name="chat_cd_cancel_recording">Cancel recording</string>
     <string name="chat_recording_progress">Recording %1$s / %2$s</string>
@@ -188,4 +188,16 @@
     <string name="chat_moderation_make_admin">Make %1$s Admin</string>
     <string name="chat_moderation_kick">Kick %1$s</string>
     <string name="chat_moderation_ban">Ban %1$s</string>
+
+    <string name="play_title">Play</string>
+    <string name="play_subtitle">Games &amp; friendly competition for your crew</string>
+    <string name="play_back_cd">Back to Crew</string>
+    <string name="media_status_title">Media status</string>
+    <string name="media_status_full">Uploads: full quality</string>
+    <string name="media_status_limited">Uploads: limited mode</string>
+    <string name="media_gif_preview_only">GIF preview only</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_done">Done</string>
+    <string name="common_retry">Couldn\'t load. Tap to retry.</string>
+    <string name="common_send_failed_retry">Failed. Tap to retry</string>
 </resources>

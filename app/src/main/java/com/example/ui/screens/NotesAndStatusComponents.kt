@@ -97,13 +97,6 @@ import com.example.data.prefs.PresenceStatus
 import com.example.ui.CrewMemberPresence
 import com.example.ui.theme.BadgeTextStyle
 import com.example.ui.theme.CrewTheme
-import com.example.ui.theme.DiscordBlurple
-import com.example.ui.theme.ElectricSky
-import com.example.ui.theme.GoldenAmber
-import com.example.ui.theme.LavenderPop
-import com.example.ui.theme.MintPulse
-import com.example.ui.theme.SpotifyGreen
-import com.example.ui.theme.SunsetCoral
 import com.example.ui.theme.crewCardShadow
 
 val NOTE_CATEGORIES = listOf("Rant", "Life", "Doing", "Win")
@@ -127,14 +120,14 @@ fun statusAccentColor(status: PresenceStatus): Color {
     val tokens = CrewTheme.tokens
     return when (status) {
         PresenceStatus.ONLINE -> tokens.onlineDot
-        PresenceStatus.STUDYING -> if (tokens.isSunny) tokens.accentText else ElectricSky
+        PresenceStatus.STUDYING -> tokens.accentText
         PresenceStatus.BUSY -> tokens.liveCoral
-        PresenceStatus.SLEEPING -> if (tokens.isSunny) tokens.accentText else LavenderPop
+        PresenceStatus.SLEEPING -> tokens.accentText
         PresenceStatus.CHILLING -> tokens.onlineDot
-        PresenceStatus.WORKING -> if (tokens.isSunny) tokens.accentText else ElectricSky
-        PresenceStatus.GAMING -> if (tokens.isSunny) tokens.accentText else LavenderPop
-        PresenceStatus.EATING -> if (tokens.isSunny) tokens.badgeText else GoldenAmber
-        PresenceStatus.LISTENING -> if (tokens.isSunny) tokens.statusHomeText else SpotifyGreen
+        PresenceStatus.WORKING -> tokens.accentText
+        PresenceStatus.GAMING -> tokens.accentText
+        PresenceStatus.EATING -> tokens.badgeText
+        PresenceStatus.LISTENING -> tokens.accentText
         PresenceStatus.OFFLINE -> tokens.muted
     }
 }
@@ -152,12 +145,16 @@ fun statusVectorIcon(status: PresenceStatus): ImageVector = when (status) {
     PresenceStatus.OFFLINE -> Icons.Rounded.Circle
 }
 
-fun noteCategoryAccent(category: String): Color = when (category.lowercase()) {
-    "rant", "vent" -> SunsetCoral
-    "life" -> MintPulse
-    "doing" -> ElectricSky
-    "win" -> GoldenAmber
-    else -> LavenderPop
+@Composable
+fun noteCategoryAccent(category: String): Color {
+    val tokens = CrewTheme.tokens
+    return when (category.lowercase()) {
+        "rant", "vent" -> tokens.liveCoral
+        "life" -> tokens.accentText
+        "doing" -> tokens.primary
+        "win" -> tokens.badgeText
+        else -> tokens.accentText
+    }
 }
 
 fun noteCategoryDisplay(category: String): String = when (category.lowercase()) {
@@ -228,10 +225,10 @@ fun ActiveStatusRowBar(
     }
 
     val tokens = CrewTheme.tokens
-    val darkDashboardMod = if (!tokens.isSunny) {
+    val containerMod = if (!tokens.isSunny) {
         Modifier
-            .padding(horizontal = 10.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(16.dp))
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
@@ -240,106 +237,109 @@ fun ActiveStatusRowBar(
                     )
                 )
             )
-            .border(1.dp, tokens.borderSubtle, RoundedCornerShape(18.dp))
-            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .border(1.dp, tokens.borderSubtle, RoundedCornerShape(16.dp))
+            .padding(horizontal = 8.dp, vertical = 2.dp)
     } else {
         Modifier
+            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(tokens.card.copy(alpha = 0.92f))
+            .border(1.dp, tokens.borderSubtle, RoundedCornerShape(16.dp))
+            .padding(horizontal = 8.dp, vertical = 2.dp)
     }
 
-    Column(modifier = modifier.fillMaxWidth().then(darkDashboardMod)) {
-        if (!tokens.isSunny) {
+    Column(modifier = modifier.fillMaxWidth().then(containerMod)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { isExpanded = !isExpanded }
+                .padding(horizontal = 6.dp)
+                .testTag("notes_toggle_row"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { isExpanded = !isExpanded }
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
-                    .testTag("notes_toggle_row"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Box(
+                    modifier = Modifier.size(10.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier.size(12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (onlineCount > 0 && pulseProgressState != null) {
-                            val p = pulseProgressState.value
-                            Box(
-                                modifier = Modifier
-                                    .size(12.dp)
-                                    .graphicsLayer {
-                                        scaleX = 0.7f + p * 0.9f
-                                        scaleY = 0.7f + p * 0.9f
-                                        alpha = (1f - p) * 0.55f
-                                    }
-                                    .clip(CircleShape)
-                                    .background(tokens.onlineDot)
-                            )
-                        }
+                    if (onlineCount > 0 && pulseProgressState != null) {
+                        val p = pulseProgressState.value
                         Box(
                             modifier = Modifier
-                                .size(7.dp)
+                                .size(10.dp)
+                                .graphicsLayer {
+                                    scaleX = 0.7f + p * 0.9f
+                                    scaleY = 0.7f + p * 0.9f
+                                    alpha = (1f - p) * 0.55f
+                                }
                                 .clip(CircleShape)
-                                .background(if (onlineCount > 0) tokens.onlineDot else tokens.muted)
+                                .background(tokens.onlineDot)
                         )
                     }
-                    Text(
-                        text = if (activeCount > 0) "STATUS · $activeCount" else "STATUS",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            letterSpacing = 1.1.sp,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = tokens.text,
-                        fontWeight = FontWeight.SemiBold
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(if (onlineCount > 0) tokens.onlineDot else tokens.muted)
                     )
-                    if (onlineCount > 0) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = tokens.softAccent,
-                            border = BorderStroke(0.75.dp, tokens.onlineDot.copy(alpha = 0.35f))
-                        ) {
-                            Text(
-                                text = "$onlineCount live",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = tokens.accentText,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                            )
-                        }
+                }
+                Text(
+                    text = if (activeCount > 0) "NOTES · $activeCount" else "NOTES",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 1.0.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = tokens.text,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (onlineCount > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = tokens.softAccent,
+                        border = BorderStroke(0.75.dp, tokens.onlineDot.copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            text = "$onlineCount live",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = tokens.accentText,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                        )
                     }
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = if (isExpanded) "Hide" else "Show",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = tokens.muted
-                    )
-                    Icon(
-                        imageVector = Icons.Default.KeyboardArrowUp,
-                        contentDescription = if (isExpanded) "Hide notes" else "Show notes",
-                        tint = tokens.muted,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .rotate(arrowRotation)
-                    )
-                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = if (isExpanded) "Hide" else "Show",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.muted
+                )
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowUp,
+                    contentDescription = if (isExpanded) "Hide notes" else "Show notes",
+                    tint = tokens.muted,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .rotate(arrowRotation)
+                )
             }
         }
 
         AnimatedVisibility(
-            visible = isExpanded || tokens.isSunny,
+            visible = isExpanded,
             enter = expandVertically(
                 animationSpec = spring(
                     dampingRatio = 0.78f,
@@ -358,12 +358,12 @@ fun ActiveStatusRowBar(
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
                     .padding(
-                        start = if (tokens.isSunny) 16.dp else 4.dp,
-                        end = if (tokens.isSunny) 16.dp else 4.dp,
-                        top = if (tokens.isSunny) 4.dp else 6.dp,
-                        bottom = if (tokens.isSunny) 12.dp else 6.dp
+                        start = 2.dp,
+                        end = 2.dp,
+                        top = 0.dp,
+                        bottom = 6.dp
                     ),
-                horizontalArrangement = Arrangement.spacedBy(if (tokens.isSunny) 12.dp else 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
                 ordered.forEachIndexed { idx, presence ->
@@ -440,7 +440,7 @@ fun ActiveStatusRowBar(
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
-                            .width(if (tokens.isSunny) if (isMe) 78.dp else 64.dp else 74.dp)
+                            .width(if (isMe) 64.dp else 56.dp)
                             .alpha(if (isLastPlayed) 0.62f else 1f)
                             .minimumInteractiveComponentSize()
                             .then(
@@ -463,10 +463,10 @@ fun ActiveStatusRowBar(
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Bottom,
-                            modifier = Modifier.padding(top = 2.dp)
+                            modifier = Modifier.padding(top = 1.dp)
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(if (tokens.isSunny) 12.dp else 11.dp),
+                                shape = RoundedCornerShape(9.dp),
                                 color = bubbleBg,
                                 border = if (bubbleBorder != Color.Transparent) {
                                     BorderStroke(
@@ -474,14 +474,14 @@ fun ActiveStatusRowBar(
                                         color = bubbleBorder
                                     )
                                 } else null,
-                                modifier = Modifier.padding(horizontal = if (tokens.isSunny) 0.dp else 1.dp)
+                                modifier = Modifier.padding(horizontal = 1.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center,
                                     modifier = Modifier.padding(
-                                        horizontal = if (tokens.isSunny) 9.dp else 5.dp,
-                                        vertical = if (tokens.isSunny) 5.dp else 4.dp
+                                        horizontal = 6.dp,
+                                        vertical = 3.dp
                                     )
                                 ) {
                                     if (hasMusic && !presence.artworkUrl.isNullOrBlank()) {
@@ -490,10 +490,10 @@ fun ActiveStatusRowBar(
                                             contentDescription = "Album art",
                                             contentScale = ContentScale.Crop,
                                             aspectRatio = 1f,
-                                            shape = RoundedCornerShape(4.dp),
+                                            shape = RoundedCornerShape(3.dp),
                                             showRetryText = false,
                                             compactFallback = true,
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(12.dp)
                                         )
                                         Spacer(modifier = Modifier.width(3.dp))
                                     } else if (hasMusic) {
@@ -501,28 +501,24 @@ fun ActiveStatusRowBar(
                                             name = "listening",
                                             contentDescription = "Listening note",
                                             tint = bubbleTextColor,
-                                            size = 12.dp
+                                            size = 11.dp
                                         )
-                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Spacer(modifier = Modifier.width(2.dp))
                                     }
                                     Text(
                                         text = if (hasMusic && bubbleText.startsWith("🎵 ")) bubbleText.removePrefix("🎵 ") else bubbleText,
-                                        style = if (tokens.isSunny) {
-                                            MaterialTheme.typography.labelSmall.copy(lineHeight = 13.sp)
-                                        } else {
-                                            MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 9.5.sp,
-                                                lineHeight = 11.sp
-                                            )
-                                        },
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 9.5.sp,
+                                            lineHeight = 11.sp
+                                        ),
                                         color = bubbleTextColor,
                                         fontWeight = when {
-                                            tokens.isSunny -> FontWeight.Normal
+                                            tokens.isSunny -> FontWeight.Medium
                                             hasMusic && !isLastPlayed -> FontWeight.SemiBold
                                             isPlaceholder -> FontWeight.Normal
                                             else -> FontWeight.Medium
                                         },
-                                        maxLines = if (tokens.isSunny) 3 else 2,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                     )
@@ -530,13 +526,13 @@ fun ActiveStatusRowBar(
                             }
 
                             if (tokens.isSunny) {
-                                Spacer(modifier = Modifier.height(5.dp))
+                                Spacer(modifier = Modifier.height(2.dp))
                             } else {
                                 // Small thought-bubble connector dot bridging bubble to avatar (Midnight only)
                                 Box(
                                     modifier = Modifier
-                                        .padding(end = 16.dp)
-                                        .size(6.dp)
+                                        .padding(end = 12.dp)
+                                        .size(5.dp)
                                         .clip(CircleShape)
                                         .background(bubbleBg)
                                         .then(
@@ -547,11 +543,11 @@ fun ActiveStatusRowBar(
                                 )
                             }
 
-                            // Circular avatar (46dp) with subtle dark-mode online halo + bottom-right status badge
+                            // Compact circular avatar (34dp) with subtle online halo + bottom-right status badge
                             Box(contentAlignment = Alignment.BottomEnd) {
                                 Box(
                                     modifier = Modifier
-                                        .size(50.dp)
+                                        .size(38.dp)
                                         .clip(CircleShape)
                                         .then(
                                             if (!tokens.isSunny && isActuallyOnline) {
@@ -571,7 +567,7 @@ fun ActiveStatusRowBar(
                                     EmojiAvatar(
                                         emoji = presence.emoji,
                                         colorIndex = idx % 6,
-                                        size = 46.dp,
+                                        size = 34.dp,
                                         photoUri = resolvePhotoUrl?.invoke(presence) ?: presence.photoUri,
                                         userId = presence.userId,
                                         displayName = presence.name,
@@ -581,55 +577,51 @@ fun ActiveStatusRowBar(
                                 when {
                                     isMe && !hasMusic && isActuallyOnline -> Box(
                                         modifier = Modifier
-                                            .size(16.dp)
+                                            .size(14.dp)
                                             .clip(CircleShape)
                                             .background(tokens.primary)
-                                            .border(2.dp, tokens.card, CircleShape),
+                                            .border(1.5.dp, tokens.card, CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         CrewIcon(
                                             name = "add",
                                             contentDescription = "Add or edit note",
                                             tint = tokens.onPrimary,
-                                            size = 10.dp
+                                            size = 8.dp
                                         )
                                     }
                                     hasMusic && isActuallyOnline -> Box(
                                         modifier = Modifier
-                                            .size(16.dp)
+                                            .size(14.dp)
                                             .clip(CircleShape)
                                             .background(dotColor)
-                                            .border(2.dp, tokens.card, CircleShape),
+                                            .border(1.5.dp, tokens.card, CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         CrewIcon(
                                             name = "listening",
                                             contentDescription = if (isLastPlayed) "Last played" else "Listening now",
                                             tint = if (isLastPlayed) tokens.text else tokens.onPrimary,
-                                            size = 10.dp
+                                            size = 8.dp
                                         )
                                     }
                                     else -> Box(
                                         modifier = Modifier
-                                            .size(13.dp)
+                                            .size(10.dp)
                                             .clip(CircleShape)
                                             .background(dotColor)
-                                            .border(2.dp, if (tokens.isSunny) tokens.background else tokens.card, CircleShape)
+                                            .border(1.5.dp, tokens.card, CircleShape)
                                     )
                                 }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(3.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = if (isMe) "Your note" else presence.name.substringBefore(" "),
-                            style = if (tokens.isSunny) {
-                                MaterialTheme.typography.bodySmall
-                            } else {
-                                MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
-                            },
-                            fontWeight = if (!tokens.isSunny && isMe) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (!tokens.isSunny && isMe) tokens.text else tokens.muted,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            fontWeight = if (isMe) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (isMe) tokens.text else tokens.muted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1110,13 +1102,14 @@ private fun DiscordReactionChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = CrewTheme.tokens
     val bgColor = if (active) {
-        DiscordBlurple.copy(alpha = 0.22f)
+        tokens.softAccent
     } else {
         MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val borderColor = if (active) {
-        DiscordBlurple
+        tokens.primary
     } else {
         MaterialTheme.colorScheme.outlineVariant
     }
@@ -1188,13 +1181,13 @@ private fun VaultReactionPickerDialog(
                                     onClick = { onToggleReaction(emoji) },
                                     shape = RoundedCornerShape(8.dp),
                                     color = if (isActive) {
-                                        DiscordBlurple.copy(alpha = 0.24f)
+                                        CrewTheme.tokens.softAccent
                                     } else {
                                         MaterialTheme.colorScheme.surfaceContainerHigh
                                     },
                                     border = BorderStroke(
                                         width = if (isActive) 1.25.dp else 1.dp,
-                                        color = if (isActive) DiscordBlurple else MaterialTheme.colorScheme.outlineVariant
+                                        color = if (isActive) CrewTheme.tokens.primary else MaterialTheme.colorScheme.outlineVariant
                                     ),
                                     modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {

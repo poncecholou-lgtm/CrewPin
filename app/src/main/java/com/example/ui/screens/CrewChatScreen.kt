@@ -30,11 +30,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -106,6 +108,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -116,6 +119,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -155,10 +159,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import com.example.ui.theme.BadgeTextStyle
 import com.example.ui.theme.CrewTheme
 import com.example.ui.theme.CrewPalette
-import com.example.ui.theme.ElectricSky
-import com.example.ui.theme.GoldenAmber
-import com.example.ui.theme.MintPulse
-import com.example.ui.theme.SunsetCoral
+
 import com.example.ui.theme.crewCardShadow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -504,6 +505,26 @@ fun CrewChatScreen(
         }
     }
 
+    val density = LocalDensity.current
+    val imeInsets = WindowInsets.ime
+    val currentStickToBottom by rememberUpdatedState(stickToBottom)
+    LaunchedEffect(listState, imeInsets, density) {
+        var lastImeBottom = 0
+        var lastViewportHeight = 0
+        snapshotFlow {
+            imeInsets.getBottom(density) to listState.layoutInfo.viewportSize.height
+        }.collect { (imeBottom, viewportHeight) ->
+            val imeGrowing = imeBottom > lastImeBottom
+            val viewportShrinkingWithIme = imeBottom > 0 && lastViewportHeight > 0 && viewportHeight < lastViewportHeight
+            lastImeBottom = imeBottom
+            lastViewportHeight = viewportHeight
+            val total = listState.layoutInfo.totalItemsCount
+            if ((imeGrowing || viewportShrinkingWithIme) && currentStickToBottom && total > 0) {
+                listState.scrollToItem(total - 1)
+            }
+        }
+    }
+
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
@@ -680,7 +701,7 @@ fun CrewChatScreen(
                             .padding(
                                 start = if (tokens.isSunny) 16.dp else 12.dp,
                                 end = if (tokens.isSunny) 16.dp else 12.dp,
-                                bottom = if (tokens.isSunny) 10.dp else 2.dp,
+                                bottom = if (tokens.isSunny) 2.dp else 2.dp,
                                 top = if (tokens.isSunny) 0.dp else 2.dp
                             ),
                         verticalAlignment = Alignment.CenterVertically,
@@ -860,7 +881,10 @@ fun CrewChatScreen(
                 resolvePhotoUrl = { presence ->
                     uiState.resolveMemberPhotoUrl(presence.userId, presence.name) ?: presence.photoUri
                 },
-                modifier = if (tokens.isSunny) Modifier else Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                modifier = Modifier.padding(
+                    horizontal = if (tokens.isSunny) 4.dp else 10.dp,
+                    vertical = 2.dp
+                )
             )
             if (!tokens.isSunny) {
                 HorizontalDivider(color = tokens.borderSubtle.copy(alpha = 0.55f))
@@ -1079,7 +1103,7 @@ fun CrewChatScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .animateItem()
+                                .animateItem(fadeOutSpec = null)
                         ) {
                             if (showDateDivider) {
                                 ChatDateDivider(dateLabel = dayLabel)
@@ -2680,7 +2704,7 @@ private fun CrewServerRail(
                     Icon(
                         imageVector = Icons.Default.Add,
                         contentDescription = stringResource(R.string.chat_cd_create_join_crew),
-                        tint = MintPulse,
+                        tint = CrewTheme.tokens.onlineDot,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -2848,12 +2872,12 @@ private fun DiscordMessageRow(
     val tokens = CrewTheme.tokens
     val isEvent = message.chatKind != ChatKind.TEXT
     val eventAccent = when (message.chatKind) {
-        ChatKind.HOME_SAFE -> if (tokens.isSunny) tokens.onlineDot else MintPulse
-        ChatKind.COME_THROUGH -> if (tokens.isSunny) tokens.primary else ElectricSky
-        ChatKind.MEMORY -> if (tokens.isSunny) tokens.liveCoral else SunsetCoral
-        ChatKind.JAM -> if (tokens.isSunny) tokens.badgeYellowText else GoldenAmber
-        ChatKind.MOVIE -> if (tokens.isSunny) tokens.primary else ElectricSky
-        ChatKind.EXPENSE -> if (tokens.isSunny) tokens.badgeYellowText else GoldenAmber
+        ChatKind.HOME_SAFE -> tokens.onlineDot
+        ChatKind.COME_THROUGH -> tokens.primary
+        ChatKind.MEMORY -> tokens.liveCoral
+        ChatKind.JAM -> tokens.badgeText
+        ChatKind.MOVIE -> tokens.primary
+        ChatKind.EXPENSE -> tokens.badgeText
         ChatKind.TEXT -> MaterialTheme.colorScheme.primary
     }
     val baseTimestamp = if (showDate) formatDateTimeCompact(message.createdAtMs) else formatTimeOnly(message.createdAtMs)
@@ -4165,7 +4189,7 @@ private fun MessageActionBottomSheet(
                                     } else {
                                         stringResource(R.string.chat_moderation_make_admin, moderationTarget.displayName)
                                     },
-                                    tint = if (moderationTarget.isAdmin) MaterialTheme.colorScheme.onSurface else ElectricSky,
+                                    tint = if (moderationTarget.isAdmin) MaterialTheme.colorScheme.onSurface else CrewTheme.tokens.accentText,
                                     testTag = "message_action_toggle_admin",
                                     onClick = { onToggleAdminRole(moderationTarget, !moderationTarget.isAdmin) }
                                 )

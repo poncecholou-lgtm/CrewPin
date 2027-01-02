@@ -425,6 +425,8 @@ data class ArcadeRoundDoc(
     val promptIndex: Int = 0,
     val deckSeed: Long = 1L,
     val revealed: Boolean = false,
+    val promptId: String = "",
+    val promptText: String = "",
     val updatedBy: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -446,3 +448,44 @@ data class ArcadeVoteDoc(
     val updatedAtMs: Long
         get() = updatedAt?.toDate()?.time ?: 0L
 }
+
+@Keep
+@IgnoreExtraProperties
+data class MostLikelyQuestionDoc(
+    @DocumentId val id: String = "",
+    val text: String = "",
+    val createdBy: String = "",
+    val updatedBy: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    @get:Exclude
+    val createdAtMs: Long
+        get() = createdAt?.toDate()?.time ?: 0L
+
+    @get:Exclude
+    val updatedAtMs: Long
+        get() = updatedAt?.toDate()?.time ?: 0L
+}
+
+@Keep
+@IgnoreExtraProperties
+data class PickWheelChoiceDoc(
+    @DocumentId val id: String = "",
+    val tab: String = "eat",
+    val label: String = "",
+    val emoji: String = "",
+    val createdBy: String = "",
+    val updatedBy: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    @get:Exclude
+    val createdAtMs: Long
+        get() = createdAt?.toDate()?.time ?: 0L
+
+    @get:Exclude
+    val updatedAtMs: Long
+        get() = updatedAt?.toDate()?.time ?: 0L
+}
+

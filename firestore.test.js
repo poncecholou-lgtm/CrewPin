@@ -1080,7 +1080,121 @@ test("Crew Arcade enforces per-user score/vote ownership and allows shared Most 
       updatedAt: now,
     })
   );
+
+  // Arcade round accepts optional promptId + promptText snapshot
+  await assertSucceeds(
+    alice.collection("crews").doc(CREW_ID).collection("arcadeRounds").doc("mostLikely").set({
+      roundId: 2,
+      promptIndex: 0,
+      deckSeed: 555,
+      revealed: false,
+      promptId: "q1",
+      promptText: "forget their umbrella on a sunny day",
+      updatedBy: ALICE_UID,
+      updatedAt: now,
+    })
+  );
+
+  // Crew members can add, edit, read, and delete Most Likely questions
+  const qRef = alice.collection("crews").doc(CREW_ID).collection("mostLikelyQuestions").doc("q1");
+  await assertSucceeds(
+    qRef.set({
+      text: "leave their coffee half full",
+      createdBy: ALICE_UID,
+      updatedBy: ALICE_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bob.collection("crews").doc(CREW_ID).collection("mostLikelyQuestions").get()
+  );
+  await assertSucceeds(
+    bob.collection("crews").doc(CREW_ID).collection("mostLikelyQuestions").doc("q1").update({
+      text: "order fries for the whole table",
+      updatedBy: BOB_UID,
+      updatedAt: pastDate(1000),
+    })
+  );
+  await assertFails(
+    bob.collection("crews").doc(CREW_ID).collection("mostLikelyQuestions").doc("q_empty").set({
+      text: "",
+      createdBy: BOB_UID,
+      updatedBy: BOB_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    eve.collection("crews").doc(CREW_ID).collection("mostLikelyQuestions").get()
+  );
+  await assertFails(
+    eve.collection("crews").doc(CREW_ID).collection("mostLikelyQuestions").doc("q_eve").set({
+      text: "sneak in",
+      createdBy: EVE_UID,
+      updatedBy: EVE_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bob.collection("crews").doc(CREW_ID).collection("mostLikelyQuestions").doc("q1").delete()
+  );
+
+  // Crew members can add, edit, read, and delete Pick for us wheel choices
+  const cRef = alice.collection("crews").doc(CREW_ID).collection("pickWheelChoices").doc("c1");
+  await assertSucceeds(
+    cRef.set({
+      tab: "eat",
+      label: "Ramen",
+      emoji: "🍜",
+      createdBy: ALICE_UID,
+      updatedBy: ALICE_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bob.collection("crews").doc(CREW_ID).collection("pickWheelChoices").doc("c2").set({
+      tab: "do",
+      label: "Bowling",
+      emoji: "",
+      createdBy: BOB_UID,
+      updatedBy: BOB_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bob.collection("crews").doc(CREW_ID).collection("pickWheelChoices").doc("c1").update({
+      label: "Hot Ramen",
+      emoji: "🔥",
+      updatedBy: BOB_UID,
+      updatedAt: pastDate(1000),
+    })
+  );
+  await assertFails(
+    bob.collection("crews").doc(CREW_ID).collection("pickWheelChoices").doc("c_bad").set({
+      tab: "sleep",
+      label: "Nap",
+      emoji: "",
+      createdBy: BOB_UID,
+      updatedBy: BOB_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    eve.collection("crews").doc(CREW_ID).collection("pickWheelChoices").get()
+  );
+  await assertFails(
+    eve.collection("crews").doc(CREW_ID).collection("pickWheelChoices").doc("c1").delete()
+  );
+  await assertSucceeds(
+    bob.collection("crews").doc(CREW_ID).collection("pickWheelChoices").doc("c1").delete()
+  );
+  await assertFails(
+    testEnv.unauthenticatedContext().firestore()
+      .collection("crews").doc(CREW_ID).collection("pickWheelChoices").get()
+  );
 });
-
-
-

@@ -122,13 +122,6 @@ import com.example.ui.MusicSearchUiState
 import com.example.ui.SpotifyAuthUiState
 import com.example.ui.YouTubeAuthUiState
 import com.example.ui.theme.CrewTheme
-import com.example.ui.theme.ElectricSky
-import com.example.ui.theme.GoldenAmber
-import com.example.ui.theme.LavenderPop
-import com.example.ui.theme.MintPulse
-import com.example.ui.theme.SpotifyGreen
-import com.example.ui.theme.SunsetCoral
-import com.example.ui.theme.YouTubeRed
 
 private val HIT_REGIONS = listOf(
     "us" to "US / Global",
@@ -383,7 +376,7 @@ fun LiveStreamRoomCard(
                         if (canPlayFullYouTube && onPlayYouTubeInApp != null) {
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
-                                color = YouTubeRed,
+                                color = liveTokens.primary,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .height(36.dp)
@@ -539,7 +532,7 @@ fun LiveStreamRoomCard(
         border = BorderStroke(
             if (nowPlaying != null) 1.5.dp else 1.dp,
             if (nowPlaying != null) {
-                Brush.horizontalGradient(listOf(GoldenAmber, SunsetCoral, LavenderPop))
+                Brush.horizontalGradient(listOf(liveTokens.primary, liveTokens.softAccent, liveTokens.primary))
             } else {
                 Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.outlineVariant, MaterialTheme.colorScheme.outlineVariant))
             }
@@ -576,7 +569,7 @@ fun LiveStreamRoomCard(
                                                     transformOrigin = TransformOrigin(0.5f, 1f)
                                                 }
                                         .clip(RoundedCornerShape(2.dp))
-                                        .background(GoldenAmber)
+                                        .background(liveTokens.primary)
                                 )
                             }
                         }
@@ -594,7 +587,7 @@ fun LiveStreamRoomCard(
                             text = if (nowPlaying != null) "LIVE CREW STREAM · NOW PLAYING" else "LIVE CREW STREAM",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (nowPlaying != null) GoldenAmber else ElectricSky
+                            color = if (nowPlaying != null) liveTokens.accentText else liveTokens.muted
                         )
                         Text(
                             text = if (nowPlaying != null) {
@@ -618,7 +611,7 @@ fun LiveStreamRoomCard(
                         Icon(
                             imageVector = Icons.Default.SkipNext,
                             contentDescription = "Skip to next song in live stream",
-                            tint = GoldenAmber
+                            tint = liveTokens.accentText
                         )
                     }
                 }
@@ -634,7 +627,7 @@ fun LiveStreamRoomCard(
                             .size(56.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(
-                                Brush.linearGradient(listOf(GoldenAmber.copy(alpha = 0.28f), SunsetCoral.copy(alpha = 0.28f)))
+                                Brush.linearGradient(listOf(liveTokens.softAccent, liveTokens.cardAlt))
                             ),
                         contentAlignment = Alignment.Center
                     ) {
@@ -653,7 +646,7 @@ fun LiveStreamRoomCard(
                             Icon(
                                 imageVector = Icons.Default.MusicNote,
                                 contentDescription = null,
-                                tint = SpotifyGreen,
+                                tint = liveTokens.accentText,
                                 modifier = Modifier.size(26.dp)
                             )
                         }
@@ -683,7 +676,7 @@ fun LiveStreamRoomCard(
                             .fillMaxWidth()
                             .height(5.dp)
                             .clip(CircleShape),
-                        color = GoldenAmber,
+                        color = liveTokens.primary,
                         trackColor = MaterialTheme.colorScheme.outlineVariant
                     )
                 }
@@ -710,8 +703,8 @@ fun LiveStreamRoomCard(
                         Button(
                             onClick = onPlayYouTubeInApp,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = YouTubeRed,
-                                contentColor = liveTokens.whiteOnMedia
+                                containerColor = liveTokens.primary,
+                                contentColor = liveTokens.onPrimary
                             ),
                             modifier = Modifier.testTag("live_play_youtube_inapp_button")
                         ) {
@@ -724,8 +717,8 @@ fun LiveStreamRoomCard(
                         Button(
                             onClick = onToggleAudio,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = GoldenAmber,
-                                contentColor = liveTokens.onAmberDark
+                                containerColor = liveTokens.primary,
+                                contentColor = liveTokens.onPrimary
                             ),
                             modifier = Modifier.testTag("live_play_preview_button")
                         ) {
@@ -901,12 +894,12 @@ fun GoLiveListeningDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.Default.Podcasts, contentDescription = null, tint = YouTubeRed, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Podcasts, contentDescription = null, tint = CrewTheme.tokens.accentText, modifier = Modifier.size(18.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(res.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(res.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             }
-                            Text("Go Live", style = MaterialTheme.typography.labelMedium, color = SpotifyGreen, fontWeight = FontWeight.Bold)
+                            Text("Go Live", style = MaterialTheme.typography.labelMedium, color = CrewTheme.tokens.accentText, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1124,9 +1117,9 @@ fun MusicTasteAndConnectCard(
             1.dp,
             Brush.horizontalGradient(
                 listOf(
-                    SpotifyGreen.copy(alpha = 0.55f),
-                    LavenderPop.copy(alpha = 0.55f),
-                    YouTubeRed.copy(alpha = 0.55f)
+                    tokens.primary.copy(alpha = 0.45f),
+                    tokens.softAccent,
+                    tokens.primary.copy(alpha = 0.45f)
                 )
             )
         ),
@@ -1168,8 +1161,8 @@ fun MusicTasteAndConnectCard(
                 if (liveSp.isPlaying) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = SpotifyGreen.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.5f)),
+                        color = tokens.softAccent,
+                        border = BorderStroke(1.dp, tokens.primary.copy(alpha = 0.4f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -1180,14 +1173,14 @@ fun MusicTasteAndConnectCard(
                             Icon(
                                 imageVector = Icons.Default.MusicNote,
                                 contentDescription = null,
-                                tint = SpotifyGreen,
+                                tint = tokens.accentText,
                                 modifier = Modifier.size(18.dp)
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Streaming on Spotify · Auto-synced to Note",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = SpotifyGreen,
+                                    color = tokens.accentText,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
@@ -1222,7 +1215,7 @@ fun MusicTasteAndConnectCard(
                     Text(
                         text = "🔥 On Repeat: ${settings.signatureAnthem}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = GoldenAmber,
+                        color = tokens.accentText,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -1231,8 +1224,8 @@ fun MusicTasteAndConnectCard(
             FilledTonalButton(
                 onClick = onShareTasteInApp,
                 colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = LavenderPop.copy(alpha = 0.22f),
-                    contentColor = LavenderPop
+                    containerColor = tokens.softAccent,
+                    contentColor = tokens.accentText
                 ),
                 modifier = Modifier.testTag("share_taste_chat_button")
             ) {
@@ -1340,14 +1333,15 @@ fun SongHitsSectionCard(
     onOpenYouTube: (ChartHitTrack) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = CrewTheme.tokens
     var expandedAll by remember { mutableStateOf(false) }
 
     Card(
         modifier = modifier
             .fillMaxWidth()
             .testTag("song_hits_card"),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.45f)),
+        colors = CardDefaults.cardColors(containerColor = if (tokens.isSunny) tokens.card else MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, if (tokens.isSunny) tokens.borderSubtle else tokens.border),
         shape = MaterialTheme.shapes.large
     ) {
         Column(
@@ -1364,7 +1358,7 @@ fun SongHitsSectionCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Default.Whatshot, contentDescription = null, tint = SunsetCoral)
+                    Icon(Icons.Default.Whatshot, contentDescription = null, tint = tokens.accentText)
                     Column {
                         Text(
                             text = "Trending Song Hits",
@@ -1372,7 +1366,7 @@ fun SongHitsSectionCard(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Live top songs with 30s previews, Spotify & YouTube links",
+                            text = "Live top songs with previews and quick links",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1393,8 +1387,8 @@ fun SongHitsSectionCard(
                 FilledTonalButton(
                     onClick = onOpenSpotifyCharts,
                     colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = SpotifyGreen.copy(alpha = 0.18f),
-                        contentColor = SpotifyGreen
+                        containerColor = tokens.softAccent,
+                        contentColor = tokens.accentText
                     )
                 ) {
                     Text("Spotify Top 50", fontWeight = FontWeight.Bold)
@@ -1404,8 +1398,8 @@ fun SongHitsSectionCard(
                 FilledTonalButton(
                     onClick = onOpenYouTubeCharts,
                     colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = YouTubeRed.copy(alpha = 0.18f),
-                        contentColor = YouTubeRed
+                        containerColor = tokens.cardAlt,
+                        contentColor = tokens.text
                     )
                 ) {
                     Text("YouTube Top Charts", fontWeight = FontWeight.Bold)
@@ -1414,18 +1408,36 @@ fun SongHitsSectionCard(
                 }
             }
 
-            // Region selector chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                HIT_REGIONS.forEach { (code, label) ->
-                    FilterChip(
-                        selected = chartState.regionCode == code,
-                        onClick = { onSelectRegion(code) },
-                        label = { Text(label, maxLines = 1) }
+            // Region selector chips with right-edge fade hint
+            Box(modifier = Modifier.fillMaxWidth()) {
+                val regionScroll = rememberScrollState()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(regionScroll)
+                        .padding(end = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    HIT_REGIONS.forEach { (code, label) ->
+                        CrewChip(
+                            label = label,
+                            selected = chartState.regionCode == code,
+                            onClick = { onSelectRegion(code) }
+                        )
+                    }
+                }
+                if (regionScroll.canScrollForward) {
+                    val fadeBg = if (tokens.isSunny) tokens.card else MaterialTheme.colorScheme.surfaceContainerLow
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .width(28.dp)
+                            .height(48.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(androidx.compose.ui.graphics.Color.Transparent, fadeBg)
+                                )
+                            )
                     )
                 }
             }
@@ -1466,6 +1478,7 @@ fun SongHitsSectionCard(
                         if (index > 0) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                         }
+                        val hasPreview = !hit.track.previewUrl.isNullOrBlank()
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1477,7 +1490,7 @@ fun SongHitsSectionCard(
                                 text = "#${hit.rank}",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (hit.rank <= 3) GoldenAmber else ElectricSky,
+                                color = if (hit.rank <= 3) tokens.accentText else tokens.muted,
                                 modifier = Modifier.width(28.dp)
                             )
                             val hitArtFallback: @Composable () -> Unit = {
@@ -1485,10 +1498,10 @@ fun SongHitsSectionCard(
                                     modifier = Modifier
                                         .size(44.dp)
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(ElectricSky.copy(alpha = 0.16f)),
+                                        .background(tokens.softAccent),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Default.MusicNote, contentDescription = null, tint = ElectricSky)
+                                    Icon(Icons.Default.MusicNote, contentDescription = null, tint = tokens.accentText)
                                 }
                             }
                             if (!hit.track.artworkUrl.isNullOrBlank()) {
@@ -1521,14 +1534,17 @@ fun SongHitsSectionCard(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            IconButton(onClick = { onTogglePreview(hit) }) {
+                            IconButton(
+                                onClick = { onTogglePreview(hit) },
+                                enabled = hasPreview
+                            ) {
                                 if (isBuffering) {
                                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                                 } else {
                                     Icon(
                                         imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayCircle,
-                                        contentDescription = "Preview ${hit.track.title}",
-                                        tint = GoldenAmber
+                                        contentDescription = if (hasPreview) "Preview ${hit.track.title}" else "No 30s preview available",
+                                        tint = if (hasPreview) tokens.primary else tokens.muted.copy(alpha = 0.45f)
                                     )
                                 }
                             }
@@ -1536,7 +1552,7 @@ fun SongHitsSectionCard(
                                 Icon(
                                     imageVector = Icons.Default.Add,
                                     contentDescription = "Add ${hit.track.title} to Soundtrip",
-                                    tint = MintPulse
+                                    tint = tokens.accentText
                                 )
                             }
                         }
@@ -1547,21 +1563,17 @@ fun SongHitsSectionCard(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Open in Spotify",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = SpotifyGreen,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clickable { onOpenSpotify(hit) }
+                            OpenInPlatformMenuButton(
+                                onOpenSpotify = { onOpenSpotify(hit) },
+                                onOpenYouTube = { onOpenYouTube(hit) }
                             )
-                            Text("•", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                text = "YouTube",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = YouTubeRed,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clickable { onOpenYouTube(hit) }
-                            )
+                            if (!hasPreview) {
+                                Text(
+                                    text = "No preview",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tokens.muted
+                                )
+                            }
                         }
                     }
 
@@ -1626,8 +1638,8 @@ fun ConnectMusicAccountsDialog(
                 if (spotifyState.isConnected) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = SpotifyGreen.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.45f)),
+                        color = CrewTheme.tokens.softAccent,
+                        border = BorderStroke(1.dp, CrewTheme.tokens.primary.copy(alpha = 0.4f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -1641,10 +1653,10 @@ fun ConnectMusicAccountsDialog(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "🟢 Connected to Spotify",
+                                        text = "Connected to Spotify",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = SpotifyGreen
+                                        color = CrewTheme.tokens.accentText
                                     )
                                     Text(
                                         text = spotifyState.displayName.ifBlank { "Spotify Listener" },
@@ -1692,8 +1704,8 @@ fun ConnectMusicAccountsDialog(
                 if (youtubeState.isConnected) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = YouTubeRed.copy(alpha = 0.10f),
-                        border = BorderStroke(1.dp, YouTubeRed.copy(alpha = 0.40f)),
+                        color = CrewTheme.tokens.softAccent,
+                        border = BorderStroke(1.dp, CrewTheme.tokens.borderSubtle),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -1708,7 +1720,7 @@ fun ConnectMusicAccountsDialog(
                                     text = "Connected to YouTube",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = YouTubeRed
+                                    color = CrewTheme.tokens.accentText
                                 )
                                 Text(
                                     text = youtubeState.channelTitle.ifBlank { "YouTube Account" },
@@ -1914,7 +1926,7 @@ fun UploadSongDialog(
                 )
 
                 // Option A: Spotify / YouTube Link
-                Text("1. From Spotify or YouTube Link", style = MaterialTheme.typography.labelLarge, color = ElectricSky)
+                Text("1. From Spotify or YouTube Link", style = MaterialTheme.typography.labelLarge, color = CrewTheme.tokens.accentText)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1950,8 +1962,8 @@ fun UploadSongDialog(
                 importState.imported?.let { meta ->
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = MintPulse.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, MintPulse.copy(alpha = 0.5f)),
+                        color = CrewTheme.tokens.softAccent,
+                        border = BorderStroke(1.dp, CrewTheme.tokens.primary.copy(alpha = 0.4f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -1971,7 +1983,7 @@ fun UploadSongDialog(
                                     modifier = Modifier.size(44.dp)
                                 )
                             } else {
-                                Icon(Icons.Default.MusicNote, contentDescription = null, tint = MintPulse)
+                                Icon(Icons.Default.MusicNote, contentDescription = null, tint = CrewTheme.tokens.accentText)
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(meta.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1984,7 +1996,7 @@ fun UploadSongDialog(
                 HorizontalDivider()
 
                 // Option B: Device Audio File Picker (zero-permission SAF)
-                Text("2. Upload Audio File from Device", style = MaterialTheme.typography.labelLarge, color = SunsetCoral)
+                Text("2. Upload Audio File from Device", style = MaterialTheme.typography.labelLarge, color = CrewTheme.tokens.accentText)
                 OutlinedButton(
                     onClick = { audioPicker.launch(arrayOf("audio/*")) },
                     modifier = Modifier
@@ -2017,8 +2029,8 @@ fun UploadSongDialog(
 
                 if (pickedFileUri != null) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Default.AudioFile, contentDescription = null, tint = MintPulse, modifier = Modifier.size(16.dp))
-                        Text("Ready to play right inside CrewPin!", style = MaterialTheme.typography.labelSmall, color = MintPulse)
+                        Icon(Icons.Default.AudioFile, contentDescription = null, tint = CrewTheme.tokens.accentText, modifier = Modifier.size(16.dp))
+                        Text("Ready to play right inside CrewPin!", style = MaterialTheme.typography.labelSmall, color = CrewTheme.tokens.accentText)
                     }
                 }
 

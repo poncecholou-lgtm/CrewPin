@@ -86,13 +86,7 @@ import com.example.data.prefs.PresenceStatus
 import com.example.ui.CrewMemberPresence
 import com.example.ui.NoteMusicPickerUiState
 import com.example.ui.SpotifyAuthUiState
-import com.example.ui.theme.DiscordBlurple
-import com.example.ui.theme.LavenderPop
-import com.example.ui.theme.MintPulse
-import com.example.ui.theme.SoftRose
 import com.example.ui.theme.CrewTheme
-import com.example.ui.theme.SpotifyGreen
-import com.example.ui.theme.SunsetCoral
 
 private val NOTE_REPLY_QUICK_EMOJIS = listOf("😂", "😍", "😭", "🔥", "❤️")
 
@@ -1312,10 +1306,11 @@ fun FriendNoteReplyDialog(
 
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (hasMusic && musicPart.isNotBlank()) {
+                    val tokens = CrewTheme.tokens
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = SpotifyGreen.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.5f)),
+                        color = tokens.softAccent,
+                        border = BorderStroke(1.dp, tokens.primary.copy(alpha = 0.45f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -1326,14 +1321,14 @@ fun FriendNoteReplyDialog(
                             Icon(
                                 imageVector = Icons.Default.MusicNote,
                                 contentDescription = null,
-                                tint = SpotifyGreen,
+                                tint = tokens.accentText,
                                 modifier = Modifier.size(24.dp)
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Streaming on Spotify",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = SpotifyGreen,
+                                    color = tokens.accentText,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
@@ -1423,7 +1418,7 @@ fun FriendNoteReplyDialog(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Send,
                                 contentDescription = "Send reply",
-                                tint = if (replyText.isNotBlank()) DiscordBlurple else MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = if (replyText.isNotBlank()) CrewTheme.tokens.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     },

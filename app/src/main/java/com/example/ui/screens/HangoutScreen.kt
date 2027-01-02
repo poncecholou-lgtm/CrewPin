@@ -117,15 +117,7 @@ import com.example.ui.CrewPinUiState
 import com.example.ui.CrewPinViewModel
 import com.example.ui.CrewShareHelper
 import com.example.ui.MusicSearchUiState
-import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.CrewTheme
-import com.example.ui.theme.GoldenAmber
-import com.example.ui.theme.LavenderPop
-import com.example.ui.theme.MintPulse
-import com.example.ui.theme.SoftRose
-import com.example.ui.theme.SpotifyGreen
-import com.example.ui.theme.SunsetCoral
-import com.example.ui.theme.YouTubeRed
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -164,7 +156,10 @@ fun HangoutScreen(
     var showCountdownDialog by remember { mutableStateOf(false) }
     var spunMovie by remember { mutableStateOf<MovieNightEntity?>(null) }
     var reviewMovie by remember { mutableStateOf<MovieNightEntity?>(null) }
-    var devBannerDismissed by rememberSaveable { mutableStateOf(false) }
+    val uiPrefs = remember(context) { context.getSharedPreferences("crewpin_ui_prefs", android.content.Context.MODE_PRIVATE) }
+    var devBannerDismissed by remember {
+        mutableStateOf(uiPrefs.getBoolean("music_beta_chip_dismissed", false))
+    }
 
     LaunchedEffect(uiState.nowPlaying?.id, liveStreamState.tunedInLive) {
         uiState.nowPlaying?.let { viewModel.resolveArtworkIfNeeded(it) }
@@ -493,8 +488,8 @@ fun HangoutScreen(
                                             FilledTonalButton(
                                                 onClick = { viewModel.sharePlaylistToChat() },
                                                 colors = ButtonDefaults.filledTonalButtonColors(
-                                                    containerColor = ElectricSky.copy(alpha = 0.20f),
-                                                    contentColor = ElectricSky
+                                                    containerColor = tokens.softAccent,
+                                                    contentColor = tokens.accentText
                                                 ),
                                                 modifier = Modifier
                                                     .weight(1f)
@@ -586,7 +581,7 @@ fun HangoutScreen(
                             item {
                                 BeginnerQuickGuideCard(
                                     title = "Soundtrip Quick Start",
-                                    accent = ElectricSky,
+                                    accent = tokens.primary,
                                     steps = listOf(
                                         "🔎" to "Search real songs, check Trending Hits, or upload MP3/Spotify/YouTube tracks.",
                                         "🎧" to "Check the My Library sub-tab to browse your Spotify & YouTube playlists and share your taste.",
@@ -597,7 +592,38 @@ fun HangoutScreen(
                             }
                         }
 
-                        // 4. Trending Song Hits (discovery below crew queue)
+                        // 3. Your Spotify (before Trending Hits)
+                        item(key = "soundtrip_your_spotify") {
+                            SpotifyLibrarySection(
+                                spotifyState = spotifyAuthState,
+                                audioState = audioState,
+                                onConnectSpotify = { viewModel.connectSpotifyWithAuth(context) },
+                                onRefresh = { viewModel.refreshSpotifyLibrary(force = true) },
+                                onSelectTimeRange = { range -> viewModel.setSpotifyTopTimeRange(range) },
+                                onPlayTrack = { track -> viewModel.toggleTrackPreview(track) },
+                                onAddTrackToQueue = { track ->
+                                    viewModel.cacheTrackMetadata(track.title, track.artist, track)
+                                    viewModel.addJamTrack(
+                                        title = track.title,
+                                        artist = track.artist,
+                                        mood = "Spotify",
+                                        linkUrl = track.openSpotifyUrl,
+                                        addedBy = uiState.settings.myName
+                                    )
+                                },
+                                onOpenExternalUrl = { url ->
+                                    CrewShareHelper.openExternalUrl(context, url)
+                                },
+                                fallbackArtworkLookup = { track ->
+                                    trackMediaCache[trackCacheKey(track.title, track.artist)]?.artworkUrl
+                                },
+                                onResolveMissingArtwork = { track ->
+                                    viewModel.resolveArtworkForTrack(track.title, track.artist)
+                                }
+                            )
+                        }
+
+                        // 4. Trending Song Hits (discovery below crew queue & Your Spotify)
                         item {
                             SongHitsSectionCard(
                                 chartState = chartHitsState,
@@ -632,14 +658,13 @@ fun HangoutScreen(
                     }
 
                     1 -> {
-                        // My Library sub-tab: Music Taste + Your Spotify + Your YouTube
+                        // My Library sub-tab: Your Spotify + Your YouTube (music taste lives in Settings > Connections)
                         if (!devBannerDismissed) {
                             item(key = "music_dev_banner") {
                                 Surface(
                                     modifier = Modifier
-                                        .fillMaxWidth()
                                         .testTag("music_in_development_banner"),
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = CircleShape,
                                     color = if (tokens.isSunny) tokens.softAccent else MaterialTheme.colorScheme.surfaceContainerHigh,
                                     border = BorderStroke(
                                         1.dp,
@@ -647,21 +672,19 @@ fun HangoutScreen(
                                     )
                                 ) {
                                     Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                                        modifier = Modifier.padding(start = 12.dp, end = 2.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         val devLinkColor = if (tokens.isSunny) tokens.accentText else MaterialTheme.colorScheme.primary
                                         Icon(
                                             imageVector = Icons.Outlined.Info,
-                                            contentDescription = "Music in development notice",
+                                            contentDescription = "Music sync notice",
                                             tint = devLinkColor,
-                                            modifier = Modifier.size(15.dp)
+                                            modifier = Modifier.size(14.dp)
                                         )
                                         val compactNotice = buildAnnotatedString {
-                                            append("Beta: library sync needs allowlist · ")
+                                            append("Beta: music sync is limited · ")
                                             withLink(
                                                 LinkAnnotation.Url(
                                                     url = CrewShareHelper.DEVELOPER_CONTACT_URL,
@@ -677,20 +700,22 @@ fun HangoutScreen(
                                                     }
                                                 )
                                             ) {
-                                                append("Contact dev")
+                                                append("Ask to join")
                                             }
                                         }
                                         Text(
                                             text = compactNotice,
                                             fontSize = 11.5.sp,
-                                            lineHeight = 15.sp,
+                                            lineHeight = 14.sp,
                                             color = if (tokens.isSunny) tokens.muted else MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         IconButton(
-                                            onClick = { devBannerDismissed = true },
+                                            onClick = {
+                                                devBannerDismissed = true
+                                                uiPrefs.edit().putBoolean("music_beta_chip_dismissed", true).apply()
+                                            },
                                             modifier = Modifier
                                                 .minimumInteractiveComponentSize()
                                                 .testTag("dismiss_music_dev_banner")
@@ -705,15 +730,6 @@ fun HangoutScreen(
                                     }
                                 }
                             }
-                        }
-
-                        item {
-                            MusicTasteAndConnectCard(
-                                settings = uiState.settings,
-                                spotifyState = spotifyAuthState,
-                                onEditConnectClick = { showConnectAccountsDialog = true },
-                                onShareTasteInApp = { viewModel.shareMusicTasteToChat() }
-                            )
                         }
 
                         item {
@@ -780,7 +796,7 @@ fun HangoutScreen(
                             item {
                                 Button(
                                     onClick = { spunMovie = unwatched.random() },
-                                    colors = ButtonDefaults.buttonColors(containerColor = LavenderPop),
+                                    colors = ButtonDefaults.buttonColors(containerColor = tokens.primary, contentColor = tokens.onPrimary),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("spin_movie_wheel_button")
@@ -1018,13 +1034,13 @@ fun HangoutScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Default.Movie, contentDescription = null, tint = ElectricSky)
+                    Icon(Icons.Default.Movie, contentDescription = null, tint = CrewTheme.tokens.accentText)
                     Text("Tonight's Pick")
                 }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(pick.title, style = MaterialTheme.typography.headlineMedium, color = ElectricSky)
+                    Text(pick.title, style = MaterialTheme.typography.headlineMedium, color = CrewTheme.tokens.accentText)
                     Text("${pick.genre} • ${pick.platform} • Suggested by ${pick.suggestedBy}")
                 }
             },
@@ -1253,7 +1269,7 @@ private fun JamTrackCard(
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        border = BorderStroke(1.dp, if (track.playing) GoldenAmber else MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, if (track.playing) CrewTheme.tokens.primary else MaterialTheme.colorScheme.outlineVariant),
         shape = MaterialTheme.shapes.medium
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1266,7 +1282,7 @@ private fun JamTrackCard(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(GoldenAmber.copy(alpha = 0.16f)),
+                        .background(CrewTheme.tokens.softAccent),
                     contentAlignment = Alignment.Center
                 ) {
                     if (!artworkUrl.isNullOrBlank()) {
@@ -1281,7 +1297,7 @@ private fun JamTrackCard(
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
-                        Icon(Icons.Default.MusicNote, contentDescription = null, tint = GoldenAmber)
+                        Icon(Icons.Default.MusicNote, contentDescription = null, tint = CrewTheme.tokens.accentText)
                     }
                 }
 
@@ -1294,7 +1310,7 @@ private fun JamTrackCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        TagPill(track.mood, GoldenAmber)
+                        TagPill(track.mood, CrewTheme.tokens.accentText)
                     }
                     Text(
                         text = "${track.artist.ifBlank { "Unknown" }} • by ${track.addedBy}",
@@ -1309,7 +1325,7 @@ private fun JamTrackCard(
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
                         contentDescription = "Set now playing",
-                        tint = GoldenAmber
+                        tint = CrewTheme.tokens.primary
                     )
                 }
                 IconButton(onClick = onDelete) {
@@ -1368,7 +1384,7 @@ private fun MovieCard(
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        border = BorderStroke(1.dp, if (movie.watched) MintPulse.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, if (movie.watched) CrewTheme.tokens.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant),
         shape = MaterialTheme.shapes.large
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -1380,7 +1396,7 @@ private fun MovieCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(movie.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f, fill = false))
-                        TagPill(if (movie.watched) "WATCHED" else movie.platform, if (movie.watched) MintPulse else ElectricSky)
+                        TagPill(if (movie.watched) "WATCHED" else movie.platform, if (movie.watched) CrewTheme.tokens.accentText else CrewTheme.tokens.muted)
                     }
                     Text(
                         text = "${movie.genre} • Suggested by ${movie.suggestedBy}",
@@ -1399,7 +1415,7 @@ private fun MovieCard(
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     repeat(movie.ratingInt) {
-                        Icon(Icons.Default.Star, contentDescription = null, tint = GoldenAmber, modifier = Modifier.size(15.dp))
+                        Icon(Icons.Default.Star, contentDescription = null, tint = CrewTheme.tokens.starYellow, modifier = Modifier.size(15.dp))
                     }
                     if (movie.crewReview.isNotBlank()) {
                         Spacer(modifier = Modifier.width(8.dp))
@@ -1428,11 +1444,11 @@ private fun MovieCard(
                 }
                 OutlinedButton(
                     onClick = onWatchTrailer,
-                    border = BorderStroke(1.dp, YouTubeRed.copy(alpha = 0.55f))
+                    border = BorderStroke(1.dp, CrewTheme.tokens.border)
                 ) {
-                    Icon(Icons.Default.PlayCircle, contentDescription = "Play trailer", tint = YouTubeRed, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.PlayCircle, contentDescription = "Play trailer", tint = CrewTheme.tokens.accentText, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text("YouTube Trailer", color = YouTubeRed)
+                    Text("YouTube Trailer", color = CrewTheme.tokens.accentText)
                 }
             }
         }
@@ -1457,7 +1473,7 @@ private fun CountdownCard(cd: CountdownEntity, onDelete: () -> Unit) {
                 Text(cd.title, style = MaterialTheme.typography.titleMedium)
                 Text(formatDateShort(cd.targetAtMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            TagPill(formatRemaining(cd.targetAtMs), SunsetCoral)
+            TagPill(formatRemaining(cd.targetAtMs), CrewTheme.tokens.accentText)
             IconButton(onClick = onDelete) {
                 Icon(Icons.Default.DeleteOutline, contentDescription = "Delete countdown", modifier = Modifier.size(19.dp))
             }
@@ -1505,7 +1521,7 @@ private fun PollCard(
                 ) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(opt, style = MaterialTheme.typography.bodyMedium)
-                        Text("$votes", style = MaterialTheme.typography.labelMedium, color = SunsetCoral)
+                        Text("$votes", style = MaterialTheme.typography.labelMedium, color = CrewTheme.tokens.accentText)
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     LinearProgressIndicator(
@@ -1514,7 +1530,7 @@ private fun PollCard(
                             .fillMaxWidth()
                             .height(6.dp)
                             .clip(RoundedCornerShape(50)),
-                        color = SunsetCoral,
+                        color = CrewTheme.tokens.primary,
                         trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
                     )
                 }
@@ -1639,7 +1655,7 @@ private fun AddJamTrackDialog(
                     Text(
                         text = "Tap a song to queue (${searchState.results.size} found):",
                         style = MaterialTheme.typography.labelLarge,
-                        color = MintPulse
+                        color = CrewTheme.tokens.accentText
                     )
                     searchState.results.take(6).forEach { res ->
                         val isPlaying = audioState.activeTrackId == "search_${res.id}" && audioState.isPlaying
@@ -1660,7 +1676,7 @@ private fun AddJamTrackDialog(
                                     modifier = Modifier
                                         .size(44.dp)
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(GoldenAmber.copy(alpha = 0.16f)),
+                                        .background(CrewTheme.tokens.softAccent),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (!res.artworkUrl.isNullOrBlank()) {
@@ -1675,21 +1691,22 @@ private fun AddJamTrackDialog(
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     } else {
-                                        Icon(Icons.Default.MusicNote, contentDescription = null, tint = GoldenAmber)
+                                        Icon(Icons.Default.MusicNote, contentDescription = null, tint = CrewTheme.tokens.accentText)
                                     }
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(res.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(res.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                IconButton(onClick = { onTogglePreview(res) }) {
+                                val hasResPreview = !res.previewUrl.isNullOrBlank()
+                                IconButton(onClick = { onTogglePreview(res) }, enabled = hasResPreview) {
                                     Icon(
                                         imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayCircle,
-                                        contentDescription = "Preview 30s",
-                                        tint = GoldenAmber
+                                        contentDescription = if (hasResPreview) "Preview 30s" else "No preview available",
+                                        tint = if (hasResPreview) CrewTheme.tokens.primary else CrewTheme.tokens.muted.copy(alpha = 0.45f)
                                     )
                                 }
-                                Icon(Icons.Default.Add, contentDescription = "Queue song", tint = MintPulse)
+                                Icon(Icons.Default.Add, contentDescription = "Queue song", tint = CrewTheme.tokens.accentText)
                             }
                         }
                     }
@@ -1783,7 +1800,7 @@ private fun MarkWatchedDialog(
                 Row {
                     (1..5).forEach { s ->
                         IconButton(onClick = { rating = s }) {
-                            Icon(Icons.Default.Star, contentDescription = "$s stars", tint = if (s <= rating) GoldenAmber else MaterialTheme.colorScheme.outline)
+                            Icon(Icons.Default.Star, contentDescription = "$s stars", tint = if (s <= rating) CrewTheme.tokens.starYellow else MaterialTheme.colorScheme.outline)
                         }
                     }
                 }

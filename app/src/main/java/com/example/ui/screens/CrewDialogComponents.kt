@@ -5,7 +5,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -62,17 +64,23 @@ private fun CrewAnimatedDialog(
     val tokens = CrewTheme.tokens
     var started by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf(false) }
+    var dismissInvoked by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         started = true
         shown = true
     }
     LaunchedEffect(shown) {
-        if (started && !shown) {
+        if (started && !shown && !dismissInvoked) {
             delay(CREW_DIALOG_ANIM_MS.toLong())
+            dismissInvoked = true
             onDismiss()
         }
     }
-    val dismiss: () -> Unit = { shown = false }
+    val dismiss: () -> Unit = {
+        if (shown) {
+            shown = false
+        }
+    }
 
     val scrimAlpha by animateFloatAsState(
         targetValue = if (shown) 1f else 0f,
@@ -103,11 +111,9 @@ private fun CrewAnimatedDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(tokens.overlayScrim.copy(alpha = tokens.overlayScrim.alpha * scrimAlpha))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = dismiss
-                ),
+                .pointerInput(Unit) {
+                    detectTapGestures { dismiss() }
+                },
             contentAlignment = alignment
         ) {
             Box(
@@ -118,11 +124,9 @@ private fun CrewAnimatedDialog(
                         scaleY = contentScale
                         this.transformOrigin = transformOrigin
                     }
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {}
-                    )
+                    .pointerInput(Unit) {
+                        detectTapGestures { /* absorb background dismissal taps */ }
+                    }
                     .testTag(testTag)
             ) {
                 Column(content = { content(dismiss) })

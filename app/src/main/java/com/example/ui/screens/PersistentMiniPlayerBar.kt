@@ -40,7 +40,6 @@ import androidx.compose.ui.unit.sp
 import com.example.data.music.PreviewPlayerState
 import com.example.ui.components.CrewAsyncImage
 import com.example.ui.theme.CrewTheme
-import com.example.ui.theme.SpotifyGreen
 
 @Composable
 fun PersistentMiniPlayerBar(
@@ -237,13 +236,13 @@ fun PersistentMiniPlayerBar(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(SpotifyGreen.copy(alpha = 0.2f)),
+                            .background(CrewTheme.tokens.softAccent),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.MusicNote,
                             contentDescription = null,
-                            tint = SpotifyGreen,
+                            tint = CrewTheme.tokens.accentText,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -273,7 +272,7 @@ fun PersistentMiniPlayerBar(
                             .padding(horizontal = 12.dp)
                             .size(20.dp),
                         strokeWidth = 2.dp,
-                        color = SpotifyGreen
+                        color = CrewTheme.tokens.primary
                     )
                 } else {
                     IconButton(onClick = onTogglePlayPause) {
@@ -308,7 +307,7 @@ fun PersistentMiniPlayerBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(2.dp),
-                    color = SpotifyGreen,
+                    color = CrewTheme.tokens.primary,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                 )
             }

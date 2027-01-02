@@ -1,11 +1,13 @@
 package com.example
 
+import com.example.data.local.MostLikelyQuestionDoc
 import com.example.ui.screens.buildMemoryDeck
 import com.example.ui.screens.calculateMatchStars
 import com.example.ui.screens.gradeReactionMs
 import com.example.ui.screens.resolveCrewRoster
 import com.example.ui.screens.resolveVoteWinner
-import com.example.ui.screens.shuffledPrompts
+import com.example.ui.screens.selectedSectorIndex
+import com.example.ui.screens.shuffledQuestions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -56,10 +58,25 @@ class CrewArcadeLogicTest {
     }
 
     @Test
-    fun shuffledPrompts_preservesFullPromptSet() {
-        val p1 = shuffledPrompts(1L)
-        val p2 = shuffledPrompts(2L)
-        assertEquals(p1.size, p2.size)
+    fun shuffledQuestions_handlesEmptyAndPreservesFullSet() {
+        assertTrue(shuffledQuestions(emptyList(), 1L).isEmpty())
+        val questions = listOf(
+            MostLikelyQuestionDoc(id = "q1", text = "be late"),
+            MostLikelyQuestionDoc(id = "q2", text = "bring snacks"),
+            MostLikelyQuestionDoc(id = "q3", text = "pick the playlist")
+        )
+        val p1 = shuffledQuestions(questions, 1L)
+        val p2 = shuffledQuestions(questions, 2L)
+        assertEquals(questions.size, p1.size)
+        assertEquals(questions.toSet(), p1.toSet())
         assertEquals(p1.toSet(), p2.toSet())
+    }
+
+    @Test
+    fun selectedSectorIndex_handlesEmptyWheelWithoutDividingByZero() {
+        assertEquals(0, selectedSectorIndex(0f, 0))
+        assertEquals(0, selectedSectorIndex(180f, -2))
+        assertEquals(0, selectedSectorIndex(0f, 1))
+        assertEquals(3, selectedSectorIndex(10f, 4))
     }
 }
